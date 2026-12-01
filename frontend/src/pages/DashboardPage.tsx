@@ -1,3 +1,4 @@
+import { CollaborationInbox } from '../components/CollaborationInbox'
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 
@@ -138,6 +139,7 @@ export function DashboardPage() {
     <>
       {head}
 
+      <CollaborationInbox />
       <TodoCard todos={d.todos} />
 
       <div className="kpi-grid">

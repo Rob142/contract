@@ -128,6 +128,19 @@ function ClientDashboard({ wid, listOnly = false }: { wid: string; listOnly?: bo
       {projects.isPending && <p role="status">프로젝트를 불러오는 중…</p>}
       {!listOnly && (
         <>
+          <div className="cs-grid">
+            {data
+              .filter((p) => p.pending_chat?.can_respond)
+              .map((p) => (
+                <Link key={p.id} className="cs-card" to={`/client/projects/${p.id}?tab=conversation`}>
+                  <strong>프리랜서의 실시간 대화 요청</strong>
+                  <p>
+                    {p.name} · {p.pending_chat?.topic}
+                  </p>
+                  <span className="cs-link">대화·자료에서 수락·거절 →</span>
+                </Link>
+              ))}
+          </div>
           <div className="cs-kpis">
             <div>
               <strong>{data.filter((p) => p.status === 'active').length}</strong>
