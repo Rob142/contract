@@ -37,8 +37,10 @@ function ResultCard({
     <article className={`card result-card level-${result.review_level}`}>
       <div className="card-head">
         <h3 className="result-title">{result.title}</h3>
-        {isMustTalk(result) && <span className="badge badge-red">꼭 협의</span>}
-        <span className={badge.className}>{badge.label}</span>
+        <span className="badge-group">
+          {isMustTalk(result) && <span className="badge badge-red">꼭 협의</span>}
+          <span className={badge.className}>{badge.label}</span>
+        </span>
       </div>
       {result.explanation && <p className="result-text">{result.explanation}</p>}
 

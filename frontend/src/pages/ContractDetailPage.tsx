@@ -27,13 +27,23 @@ import { useAnalysis } from '../api/analysis'
 import { useProject } from '../api/projects'
 import { forgetLinkTarget, recallLinkTarget, rememberLinkTarget } from '../lib/linkTarget'
 import { TextField } from '../components/Field'
+import { PaymentTermsField } from '../components/PaymentTermsField'
 import { PdfViewer, type Highlight } from '../components/PdfViewer'
 import { FilterTabs, LoadError, Loading } from '../components/ui'
+import { contractReviewKey, getContractReviewBlockers, scrollAndFocusTarget } from '../lib/contractReview'
 import { FAILURE_REASONS, failureMessage, FIELD_LABELS, JOB_STAGE_LABELS, STATUS_BADGE } from '../lib/contractStatus'
 import { formatFullDate, formatWon, groupDigits, localDateOf } from '../lib/format'
+import { clampPage, parsePageParam } from '../lib/pdfPage'
 import { NotFoundPage } from './NotFoundPage'
 
 type FormValues = Record<FieldKey, string>
+
+const EMPTY_VALUES: FormValues = {
+  contract_amount: '',
+  final_due_date: '',
+  payment_terms: '',
+  revision_count: '',
+}
 
 function initialValues(fields: ContractField[]): FormValues {
   const value = (key: FieldKey) => {
@@ -108,10 +118,22 @@ function ProcessingCard({ contract }: { contract: ContractDetail }) {
 }
 
 /** 분석 전 확인: 원문과 비교해 금액·납기·지급 조건을 확정한다 */
-function ReviewCard({ contract, onShowEvidence }: { contract: ContractDetail; onShowEvidence: (field: ContractField) => void }) {
+function ReviewCard({
+  contract,
+  values,
+  onChangeValue,
+  checked,
+  onChangeChecked,
+  onShowEvidence,
+}: {
+  contract: ContractDetail
+  values: FormValues
+  onChangeValue: (key: FieldKey, value: string) => void
+  checked: boolean
+  onChangeChecked: (checked: boolean) => void
+  onShowEvidence: (field: ContractField) => void
+}) {
   const update = useUpdateFields(contract.id)
-  const [values, setValues] = useState<FormValues>(() => initialValues(contract.fields))
-  const [checked, setChecked] = useState(false)
   const [saved, setSaved] = useState(false)
   const confirmed = isConfirmed(contract.status)
   // 확인을 마친 뒤에는 한 줄 요약으로 접어 두고, 고칠 때만 펼친다
@@ -119,7 +141,7 @@ function ReviewCard({ contract, onShowEvidence }: { contract: ContractDetail; on
   const fieldByKey = Object.fromEntries(contract.fields.map((f) => [f.key, f])) as Partial<Record<FieldKey, ContractField>>
 
   const set = (key: FieldKey, value: string) => {
-    setValues((v) => ({ ...v, [key]: value }))
+    onChangeValue(key, value)
     setSaved(false)
   }
 
@@ -186,7 +208,7 @@ function ReviewCard({ contract, onShowEvidence }: { contract: ContractDetail; on
     return (
       <section className="card" aria-labelledby="review-title">
         <div className="card-head">
-          <h2 id="review-title" className="card-title">
+          <h2 id="review-title" tabIndex={-1} className="card-title">
             확인한 계약 조건
           </h2>
           <span className="badge badge-green">확인 완료</span>
@@ -219,7 +241,7 @@ function ReviewCard({ contract, onShowEvidence }: { contract: ContractDetail; on
   return (
     <section className="card" aria-labelledby="review-title">
       <div className="card-head">
-        <h2 id="review-title" className="card-title">
+        <h2 id="review-title" tabIndex={-1} className="card-title">
           {confirmed ? '계약 조건 수정' : '① 조건 확인'}
         </h2>
         <span className={confirmed ? 'badge badge-green' : 'badge badge-amber'}>{confirmed ? '확인 완료' : '확인 필요'}</span>
@@ -233,6 +255,7 @@ function ReviewCard({ contract, onShowEvidence }: { contract: ContractDetail; on
         <JobTypeSelect contract={contract} />
 
         <AmountField
+          id="review-contract-amount"
           label="계약 금액"
           value={values.contract_amount}
           onChange={(v) => set('contract_amount', v)}
@@ -241,17 +264,16 @@ function ReviewCard({ contract, onShowEvidence }: { contract: ContractDetail; on
           {hint('contract_amount')}
         </p>
 
-        <TextField label="최종 납기" type="date" value={values.final_due_date} onChange={(e) => set('final_due_date', e.target.value)} />
+        <TextField id="review-final-due-date" label="최종 납기" type="date" value={values.final_due_date} onChange={(e) => set('final_due_date', e.target.value)} />
         <p className={fieldByKey.final_due_date?.extracted_value ? 'field-hint review-hint' : 'field-hint review-hint is-missing'}>
           {hint('final_due_date')}
         </p>
 
-        <TextField
-          label="지급 조건"
-          placeholder="예: 계약 체결 후 선금 50% · 검수 완료 후 잔금 50%"
+        <PaymentTermsField
+          id="review-payment-terms"
           value={values.payment_terms}
           maxLength={200}
-          onChange={(e) => set('payment_terms', e.target.value)}
+          onChange={(value) => set('payment_terms', value)}
         />
         <p className={fieldByKey.payment_terms?.extracted_value ? 'field-hint review-hint' : 'field-hint review-hint is-missing'}>
           {hint('payment_terms')}
@@ -267,7 +289,7 @@ function ReviewCard({ contract, onShowEvidence }: { contract: ContractDetail; on
         <p className="field-hint review-hint">{hint('revision_count')}</p>
 
         <label className="checkbox">
-          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+          <input id="review-confirm" type="checkbox" checked={checked} onChange={(e) => onChangeChecked(e.target.checked)} />
           금액과 날짜를 원문에서 확인했습니다
         </label>
 
@@ -346,12 +368,22 @@ export function ContractDetailPage() {
   const [page, setPage] = useState(1)
   const [highlight, setHighlight] = useState<Highlight | null>(null)
   const status = contract.data?.status
+  const versionId = contract.data?.version_id
   const extracting = status === 'uploaded' || status === 'extracting'
   const extracted = Boolean(status) && !extracting && status !== 'failed'
-  const text = useContractText(contractId, extracted)
+  const text = useContractText(contractId, versionId, extracted)
   // 분석 결과(06)의 "원문 보기"에서 넘어오면 해당 줄을 표시한다: ?page=1&block=p1-b004
   const [searchParams] = useSearchParams()
   const [linked, setLinked] = useState<string | null>(null)
+  const [prevVersionId, setPrevVersionId] = useState<string | undefined>(versionId)
+  if (versionId && prevVersionId !== versionId) {
+    setPrevVersionId(versionId)
+    if (prevVersionId !== undefined) {
+      setPage(1)
+      setHighlight(null)
+      setLinked(null)
+    }
+  }
   // 프로젝트 화면에서 출발했으면 그 프로젝트를 기억한다 (다른 메뉴에 다녀와도 유지)
   const paramTarget = searchParams.get('project')
   const [targetProjectId, setTargetProjectId] = useState<string | null>(() => paramTarget ?? recallLinkTarget(contractId))
@@ -362,11 +394,12 @@ export function ContractDetailPage() {
   const targetProject = useProject(targetProjectId ?? '', Boolean(targetProjectId))
   const wantedBlock = searchParams.get('block')
   if (wantedBlock && text.data && linked !== wantedBlock) {
-    const pageNo = Number(searchParams.get('page') ?? '1')
+    const rawPage = parsePageParam(searchParams.get('page'))
+    const pageNo = clampPage(rawPage, contract.data?.page_count ?? 0)
     const block = text.data.pages.find((p) => p.page_no === pageNo)?.blocks.find((b) => b.key === wantedBlock)
     setLinked(wantedBlock)
     setPage(pageNo)
-    if (block?.bbox) setHighlight({ page: pageNo, bbox: block.bbox as Highlight['bbox'] })
+    setHighlight(block?.bbox ? { page: pageNo, bbox: block.bbox as Highlight['bbox'] } : null)
   }
   const remove = useDeleteContract(contractId)
   const analysis = useAnalysis(contractId)
@@ -374,6 +407,17 @@ export function ContractDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const removeVersion = useDeleteVersion(contractId)
   const [confirmVersionDelete, setConfirmVersionDelete] = useState(false)
+  const reviewKey = contract.data ? contractReviewKey(contract.data.version_id, contract.data.status) : ''
+  const [prevReviewKey, setPrevReviewKey] = useState(reviewKey)
+  const [reviewValues, setReviewValues] = useState<FormValues>(() =>
+    contract.data ? initialValues(contract.data.fields) : EMPTY_VALUES,
+  )
+  const [reviewChecked, setReviewChecked] = useState(false)
+  if (reviewKey && prevReviewKey !== reviewKey && contract.data) {
+    setPrevReviewKey(reviewKey)
+    setReviewValues(initialValues(contract.data.fields))
+    setReviewChecked(false)
+  }
 
   if (contract.isError && contract.error instanceof ApiError && contract.error.status === 404) return <NotFoundPage />
   if (contract.isPending) return <Loading />
@@ -388,6 +432,7 @@ export function ContractDetailPage() {
   const canDeleteVersion = (c.versions?.length ?? 0) > 1 && c.version_no !== c.project_version_no
   const previousVersionNo = c.versions?.find((v) => v.version_no < c.version_no)?.version_no
   const badge = STATUS_BADGE[c.status]
+  const reviewBlockers = getContractReviewBlockers(c.status, reviewValues, reviewChecked)
   const reviewPages = c.pages.filter((p) => p.needs_review)
 
   const showBlock = (pageNo: number, key: string) => {
@@ -413,6 +458,15 @@ export function ContractDetailPage() {
         </div>
         <div className="head-actions">
           <span className={badge.className}>{badge.label}</span>
+          {c.status === 'needs_review' && reviewBlockers.length > 0 && (
+            <button
+              type="button"
+              className="badge badge-amber badge-button"
+              onClick={() => scrollAndFocusTarget(reviewBlockers[0]!.targetId, 'review-title')}
+            >
+              미확정 {reviewBlockers.length}건 남음
+            </button>
+          )}
           <a className="btn btn-secondary" href={contractFileUrl(c.id, true)}>
             원본 다운로드
           </a>
@@ -485,7 +539,7 @@ export function ContractDetailPage() {
               // 같은 주소라도 버전이 바뀌면(수정본 삭제 등) PDF를 다시 읽는다
               key={c.version_id}
               url={contractFileUrl(c.id)}
-              page={page}
+              page={clampPage(page, c.page_count ?? 0)}
               onPageChange={(p) => {
                 setPage(p)
                 setHighlight(null)
@@ -502,8 +556,12 @@ export function ContractDetailPage() {
             <>
               {isConfirmed(c.status) && <AnalysisCard contract={c} />}
               <ReviewCard
-                key={`${c.version_id}-${isConfirmed(c.status)}`}
+                key={reviewKey}
                 contract={c}
+                values={reviewValues}
+                onChangeValue={(key, value) => setReviewValues((v) => ({ ...v, [key]: value }))}
+                checked={reviewChecked}
+                onChangeChecked={setReviewChecked}
                 onShowEvidence={(field) => field.evidence && showBlock(field.evidence.page_no, field.evidence.block_key)}
               />
             </>

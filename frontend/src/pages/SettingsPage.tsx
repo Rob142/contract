@@ -17,6 +17,7 @@ import { ApiError, fieldErrorsOf } from '../api/client'
 import { messageOf } from '../api/messages'
 import { SelectField, TextField } from '../components/Field'
 import { avatarInitial, JOB_TYPE_LABELS, LLM_MODE_LABELS } from '../lib/format'
+import { syncDefaultLlmMode } from '../lib/settingsSync'
 
 type FormState = {
   name: string
@@ -100,6 +101,13 @@ export function SettingsPage() {
   const initialTab = location.hash ? location.hash.replace('#', '') : 'profile'
   const [saved, setSaved] = useState(() => toForm(user))
   const [form, setForm] = useState(saved)
+  const [prevUserMode, setPrevUserMode] = useState(user.default_llm_mode)
+  if (prevUserMode !== user.default_llm_mode) {
+    setPrevUserMode(user.default_llm_mode)
+    const synced = syncDefaultLlmMode(prevUserMode, user.default_llm_mode, saved, form)
+    setSaved(synced.saved)
+    setForm(synced.form)
+  }
   const [activeSection, setActiveSection] = useState<string>(
     SECTIONS.some((s) => s.id === initialTab) ? initialTab : 'profile',
   )
@@ -258,11 +266,11 @@ export function SettingsPage() {
             <h2 id="ai-title" className="card-title" style={{ margin: 0 }}>
               AI 설정
             </h2>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span className={llm.data?.commercial?.available ? 'badge badge-green' : 'badge badge-gray'}>
+            <div className="badge-group" style={{ gap: 8 }}>
+              <span className={llm.data?.commercial?.available ? 'badge badge-green badge-wrap' : 'badge badge-gray badge-wrap'}>
                 상용: {llm.data?.commercial?.available ? `${llm.data.commercial.model ?? '연결됨'}` : '미등록'}
               </span>
-              <span className={llm.data?.local?.available ? 'badge badge-green' : 'badge badge-gray'}>
+              <span className={llm.data?.local?.available ? 'badge badge-green badge-wrap' : 'badge badge-gray badge-wrap'}>
                 로컬: {llm.data?.local?.available ? `${llm.data.local.model ?? '연결됨'}` : '미등록'}
               </span>
             </div>
@@ -309,8 +317,14 @@ function AiModelManagerSection({ user }: { user: User }) {
 
   const canAdd = modelName.trim() !== '' && !addModel.isPending
 
+  const resetModelFormFeedback = () => {
+    if (!testLlm.isIdle) testLlm.reset()
+    if (addModel.error) addModel.reset()
+  }
+
   const onTest = () => {
     if (!modelName.trim()) return
+    if (addModel.error) addModel.reset()
     testLlm.mutate({
       mode,
       model: modelName.trim(),
@@ -322,6 +336,7 @@ function AiModelManagerSection({ user }: { user: User }) {
   const onAdd = (e: FormEvent) => {
     e.preventDefault()
     if (!canAdd) return
+    if (!testLlm.isIdle) testLlm.reset()
     addModel.mutate(
       {
         mode,
@@ -358,7 +373,7 @@ function AiModelManagerSection({ user }: { user: User }) {
           value={mode}
           onChange={(e) => {
             setMode(e.target.value as 'commercial' | 'local')
-            testLlm.reset()
+            resetModelFormFeedback()
           }}
         />
         <TextField
@@ -367,7 +382,7 @@ function AiModelManagerSection({ user }: { user: User }) {
           value={modelName}
           onChange={(e) => {
             setModelName(e.target.value)
-            testLlm.reset()
+            resetModelFormFeedback()
           }}
           maxLength={200}
         />
@@ -381,7 +396,7 @@ function AiModelManagerSection({ user }: { user: User }) {
           value={apiBase}
           onChange={(e) => {
             setApiBase(e.target.value)
-            testLlm.reset()
+            resetModelFormFeedback()
           }}
           maxLength={500}
         />
@@ -393,13 +408,13 @@ function AiModelManagerSection({ user }: { user: User }) {
           value={apiKey}
           onChange={(e) => {
             setApiKey(e.target.value)
-            testLlm.reset()
+            resetModelFormFeedback()
           }}
           maxLength={500}
         />
 
-        <div className="span-2 between" style={{ marginTop: 4 }}>
-          <div style={{ flex: 1 }}>
+        <div className="span-2 between" style={{ marginTop: 4, flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 240px', minWidth: 0 }}>
             {testLlm.isSuccess && (
               <div className="alert alert-success" role="status">
                 {testLlm.data.message}
@@ -416,7 +431,7 @@ function AiModelManagerSection({ user }: { user: User }) {
               </div>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-secondary"
@@ -436,6 +451,11 @@ function AiModelManagerSection({ user }: { user: User }) {
         <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700 }}>
           등록된 모델 ({models.length})
         </h3>
+        {(activateModel.isError || deleteModel.isError) && (
+          <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+            {messageOf(activateModel.error ?? deleteModel.error)}
+          </div>
+        )}
         {models.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>
             아직 등록된 모델이 없어요. 위에서 사용할 모델을 추가해 주세요.
@@ -447,6 +467,7 @@ function AiModelManagerSection({ user }: { user: User }) {
                 key={item.id}
                 style={{
                   display: 'flex',
+                  flexWrap: 'wrap',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 12,
@@ -456,7 +477,7 @@ function AiModelManagerSection({ user }: { user: User }) {
                   background: item.is_active ? 'var(--color-primary-soft)' : 'var(--color-surface)',
                 }}
               >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 220px', overflowWrap: 'anywhere' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span className={item.mode === 'local' ? 'badge badge-amber' : 'badge badge-gray'}>
                       {item.mode === 'local' ? '로컬 LLM' : '상용 API'}
@@ -468,23 +489,30 @@ function AiModelManagerSection({ user }: { user: User }) {
                     Base URL: {item.api_base ?? '(공식 기본 엔드포인트)'} · API Key: {item.has_api_key ? '저장됨 (••••)' : '없음'}
                   </span>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                   {!item.is_active && (
                     <button
                       type="button"
-                      className="btn btn-secondary"
-                      style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
+                      className="btn btn-secondary btn-sm"
                       disabled={activateModel.isPending}
-                      onClick={() => activateModel.mutate(item.id)}
+                      onClick={() => {
+                        activateModel.reset()
+                        deleteModel.reset()
+                        activateModel.mutate(item.id)
+                      }}
                     >
                       사용하기
                     </button>
                   )}
                   <button
                     type="button"
-                    className="btn btn-danger-text small"
+                    className="btn btn-danger-text btn-sm"
                     disabled={deleteModel.isPending}
-                    onClick={() => deleteModel.mutate(item.id)}
+                    onClick={() => {
+                      activateModel.reset()
+                      deleteModel.reset()
+                      deleteModel.mutate(item.id)
+                    }}
                   >
                     삭제
                   </button>
@@ -513,7 +541,11 @@ function SecuritySection() {
   const tooShort = next !== '' && next.length < 8
   const mismatch = confirmPw !== '' && next !== confirmPw
   const code = change.error instanceof ApiError ? change.error.code : null
-  const canSubmit = current !== '' && !tooShort && !mismatch && next === confirmPw && !change.isPending
+  const canSubmit = current !== '' && next.length >= 8 && next === confirmPw && !change.isPending
+  const resetPasswordState = () => {
+    setDone(false)
+    if (change.error) change.reset()
+  }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -542,7 +574,11 @@ function SecuritySection() {
           type="password"
           autoComplete="current-password"
           value={current}
-          onChange={(e) => setCurrent(e.target.value)}
+          onChange={(e) => {
+            setCurrent(e.target.value)
+            resetPasswordState()
+          }}
+          fieldClassName="span-2"
           error={code === 'wrong_password' ? '현재 비밀번호가 올바르지 않아요.' : undefined}
         />
         <TextField
@@ -552,7 +588,7 @@ function SecuritySection() {
           value={next}
           onChange={(e) => {
             setNext(e.target.value)
-            setDone(false)
+            resetPasswordState()
           }}
           error={tooShort ? '8자 이상으로 입력해 주세요.' : code === 'same_password' ? '지금 쓰는 비밀번호와 같아요.' : undefined}
         />
@@ -561,10 +597,13 @@ function SecuritySection() {
           type="password"
           autoComplete="new-password"
           value={confirmPw}
-          onChange={(e) => setConfirmPw(e.target.value)}
+          onChange={(e) => {
+            setConfirmPw(e.target.value)
+            resetPasswordState()
+          }}
           error={mismatch ? '새 비밀번호와 같지 않아요.' : undefined}
         />
-        <div className="save-bar" style={{ alignSelf: 'end' }}>
+        <div className="security-actions span-2">
           <span className="save-status" role="status">
             {change.isError && code !== 'wrong_password' && code !== 'same_password'
               ? messageOf(change.error)

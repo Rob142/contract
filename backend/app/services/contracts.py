@@ -1,5 +1,6 @@
 """계약서 조회와 응답 조립. 모든 조회는 owner_id로 범위를 제한한다."""
 
+import re
 from typing import Any
 from uuid import UUID
 
@@ -154,6 +155,19 @@ def confirmed_values(db: Session, version_id: UUID) -> dict[str, str | None]:
         )
     ).all()
     return {key: value for key, value in rows}
+
+
+def confirmed_revision_count(db: Session, version_id: UUID) -> int | None:
+    """확인한 "수정 횟수" 값에서 숫자만 읽는다. 값이 없거나 숫자가 아니면 카운터를 쓰지 않는다."""
+    value = db.execute(
+        select(ContractField.confirmed_value).where(
+            ContractField.contract_version_id == version_id,
+            ContractField.field_key == "revision_count",
+            ContractField.status == "confirmed",
+        )
+    ).scalar_one_or_none()
+    match = re.search(r"\d+", value or "")
+    return int(match.group()) if match else None
 
 
 def latest_job(db: Session, version_id: UUID) -> AnalysisJob | None:

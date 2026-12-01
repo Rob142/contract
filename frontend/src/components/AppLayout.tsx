@@ -4,13 +4,15 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useLogout, type User } from '../api/auth'
 import { avatarInitial } from '../lib/format'
 import { ContractToast } from './Toast'
-import { BoardIcon, ChevronDownIcon, FileIcon, HomeIcon, ReceiptIcon } from './icons'
+import { BoardIcon, ChevronDownIcon, FileIcon, HomeIcon, LedgerIcon, PortfolioIcon, ReceiptIcon } from './icons'
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: '대시보드', Icon: HomeIcon },
   { to: '/contracts', label: '계약서', Icon: FileIcon },
   { to: '/projects', label: '프로젝트', Icon: BoardIcon },
   { to: '/invoices', label: '인보이스', Icon: ReceiptIcon },
+  { to: '/settlement', label: '서류·정산', Icon: LedgerIcon },
+  { to: '/portfolio', label: '포트폴리오', Icon: PortfolioIcon },
 ] as const
 
 function UserMenu({ user }: { user: User }) {
@@ -62,7 +64,7 @@ function UserMenu({ user }: { user: User }) {
       </button>
       {open && (
         <div className="user-menu-list" role="menu">
-          <Link to="/settings" role="menuitem">
+          <Link to="/settings" role="menuitem" onClick={() => setOpen(false)}>
             내 정보와 설정
           </Link>
           <button type="button" role="menuitem" onClick={handleLogout} disabled={logout.isPending}>
@@ -71,6 +73,35 @@ function UserMenu({ user }: { user: User }) {
         </div>
       )}
     </div>
+  )
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+  )
+
+  const toggle = () => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    try {
+      localStorage.setItem('fh-theme', next)
+    } catch {
+      /* ignore */
+    }
+    setTheme(next)
+  }
+
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      onClick={toggle}
+      aria-label={theme === 'dark' ? '라이트 모드로 전환' : '따뜻한 다크 모드로 전환'}
+      title={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
+    >
+      {theme === 'dark' ? '☀ 라이트' : '☾ 다크'}
+    </button>
   )
 }
 
@@ -90,7 +121,7 @@ export function AppLayout({ user }: { user: User }) {
             ))}
           </nav>
           <div className="header-right">
-            <span className="workspace-label">개인 워크스페이스</span>
+            <ThemeToggle />
             <UserMenu user={user} />
           </div>
         </div>

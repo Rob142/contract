@@ -70,11 +70,54 @@ const MESSAGES: Record<string, string> = {
   local_llm_not_configured: '로컬 LLM 모델이 설정되지 않았어요. 설정의 AI 탭에서 연결해 주세요.',
   llm_auth_failed: 'API 키가 거절됐어요. 설정의 AI 탭에서 API 키를 확인해 주세요.',
   llm_unavailable: '모델 서버에 연결하지 못했어요. 설정값과 네트워크 상태를 확인해 주세요.',
+  file_type_not_allowed: '올릴 수 없는 파일 형식이에요. 문서·이미지·압축 파일 등 일반 자료만 올려 주세요.',
+  feedback_disabled: '이 링크에서는 의견을 남길 수 없어요.',
+  too_many_requests: '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.',
+  share_link_exists: '이미 공유 링크가 있어요. 다시 발급해 주세요.',
+  attachment_linked: '인보이스에 연결된 자료라 삭제할 수 없어요.',
+  llm_model_not_found: '모델 이름이나 엔드포인트 주소를 찾을 수 없어요. 모델명과 Base URL을 확인해 주세요.',
+  llm_rate_limited: '요청 한도를 넘었어요. 잠시 후 다시 시도하거나 사용량·요금제를 확인해 주세요.',
+  llm_timeout: '모델 서버가 시간 안에 응답하지 않았어요. 잠시 후 다시 시도해 주세요.',
+  llm_request_rejected: '모델이 요청을 받아들이지 않았어요.',
+  llm_blocked: '모델이 안전 정책으로 응답을 막았어요. 다른 모델로 시도해 주세요.',
+  llm_truncated: '모델 응답이 길이 제한에서 잘렸어요. 다시 시도해 주세요.',
   invalid_result: '이 분석의 검토 항목이 아니에요.',
+  portfolio_exists: '이 프로젝트로 만든 포트폴리오 카드가 이미 있어요.',
+  portfolio_not_ready: '공유하려면 카드를 "공개할 준비가 됐어요" 상태로 먼저 표시해 주세요.',
+  wrong_password: '현재 비밀번호가 올바르지 않아요.',
+  same_password: '지금 쓰는 비밀번호와 다른 비밀번호를 입력해 주세요.',
+  idempotency_key_required: '요청 확인 키가 빠졌어요. 화면을 새로고침한 뒤 다시 시도해 주세요.',
+  invalid_cursor: '목록 위치 정보가 올바르지 않아요. 처음부터 다시 불러와 주세요.',
+  invalid_api_base: '사용할 수 없는 Base URL이에요. 공인된 http/https 주소를 입력해 주세요.',
+  invalid_extra_quote: '이 프로젝트의 추가 견적이 아니에요.',
+  storage_quota_exceeded: '저장 용량 한도를 넘었어요. 쓰지 않는 파일이나 계약서를 정리한 뒤 다시 시도해 주세요.',
+  llm_invalid_json: '모델 응답 형식이 올바르지 않았어요. 다시 시도해 주세요.',
+  llm_invalid_output: '모델 응답 형식이 올바르지 않았어요. 다시 시도해 주세요.',
+  rule_violation: '입력 또는 변경할 수 없는 상태예요. 조건을 확인해 주세요.',
+  duplicate: '이미 등록된 항목이 있어요.',
+  retry_conflict: '동시에 다른 요청이 처리되어 충돌했어요. 잠시 후 다시 시도해 주세요.',
+  conflict: '현재 상태와 충돌해 처리할 수 없어요. 새로고침한 뒤 다시 시도해 주세요.',
+  zero_amount_invoice: '청구 금액이 0원인 인보이스는 발행할 수 없어요. 1원 이상이 되도록 항목을 입력해 주세요.',
+  no_text: '읽을 수 있는 글자를 찾지 못했어요. 스캔 상태를 확인하고 다시 올려 주세요.',
+  ocr_error: 'OCR 처리 중 오류가 났어요. 다시 시도해 주세요.',
+  file_missing: '원본 파일을 찾을 수 없어요. 다시 업로드해 주세요.',
+  contract_deleted: '계약서가 삭제되어 작업을 계속할 수 없어요.',
+  internal_error: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.',
+}
+
+/** 서버가 보낸 한 줄 설명을 문구 뒤에 붙이는 코드: 사용자가 원인을 짚을 수 있어야 하는 경우 */
+const DETAIL_CODES: Record<string, RegExp> = {
+  llm_request_rejected: /^request rejected:\s*/,
 }
 
 export function messageOf(error: unknown): string {
   if (error instanceof ApiError) {
+    const pattern = DETAIL_CODES[error.code]
+    const base = MESSAGES[error.code]
+    if (pattern && base) {
+      const detail = error.message.replace(pattern, '').trim()
+      return detail ? `${base} (${detail})` : base
+    }
     return MESSAGES[error.code] ?? (error.status >= 500 ? '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.' : '요청을 처리하지 못했어요.')
   }
   return '알 수 없는 오류가 발생했어요.'

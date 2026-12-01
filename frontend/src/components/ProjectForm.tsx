@@ -34,6 +34,8 @@ type FormState = {
   dueDate: string
   amount: string
   status: ProjectStatus
+  useTemplate: boolean
+  includedRevisions: string
 }
 
 function validate(f: FormState): Record<string, string> {
@@ -63,15 +65,20 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const mutation = project ? update : create
-  const clientErrors = validate(form)
+  const hasExistingClients = (clients.data?.length ?? 0) > 0
+  const isNewClient = !project && (!hasExistingClients || form.clientChoice === NEW_CLIENT)
+  const effectiveClientId =
+    form.clientChoice && form.clientChoice !== NEW_CLIENT ? form.clientChoice : (clients.data?.[0]?.id ?? '')
+  const effectiveForm: FormState = {
+    ...form,
+    clientChoice: isNewClient ? NEW_CLIENT : effectiveClientId,
+  }
+  const clientErrors = validate(effectiveForm)
   const serverErrors = fieldErrorsOf(mutation.error)
   const errors = touched ? clientErrors : {}
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
 
-  const clientOptions = [
-    ...(clients.data ?? []).map((c) => ({ value: c.id, label: c.name })),
-    { value: NEW_CLIENT, label: '+ 새 거래처 입력' },
-  ]
+  const existingClientOptions = (clients.data ?? []).map((c) => ({ value: c.id, label: c.name }))
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -84,18 +91,20 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
       start_date: form.startDate || null,
       due_date: form.dueDate || null,
       contract_amount: form.amount || '0',
+      included_revisions: form.includedRevisions === '' ? null : Number(form.includedRevisions),
     }
-    const clientPart =
-      form.clientChoice === NEW_CLIENT ? { new_client_name: form.newClientName.trim() } : { client_id: form.clientChoice }
+    const clientPart = isNewClient
+      ? { new_client_name: form.newClientName.trim() }
+      : { client_id: effectiveClientId }
 
     if (project) {
       // 수정 화면에서는 기존 거래처만 고른다. version으로 동시 수정을 감지한다
       update.mutate(
-        { ...common, client_id: form.clientChoice, status: form.status, version: project.version },
+        { ...common, client_id: effectiveClientId, status: form.status, version: project.version },
         { onSuccess: onClose },
       )
     } else {
-      create.mutate({ ...common, ...clientPart }, { onSuccess: (p) => navigate(`/projects/${p.id}`) })
+      create.mutate({ ...common, ...clientPart, use_template: form.useTemplate }, { onSuccess: (p) => navigate(`/projects/${p.id}`) })
     }
   }
 
@@ -137,29 +146,72 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
           fieldClassName="span-2"
           autoFocus
         />
-        <SelectField
-          label="거래처"
-          options={project ? clientOptions.filter((o) => o.value !== NEW_CLIENT) : clientOptions}
-          value={form.clientChoice}
-          onChange={(e) => set('clientChoice', e.target.value)}
-          error={form.clientChoice === NEW_CLIENT ? undefined : errors.client}
-        />
+        {project ? (
+          <SelectField
+            label="거래처"
+            options={existingClientOptions}
+            value={effectiveClientId}
+            onChange={(e) => set('clientChoice', e.target.value)}
+            error={errors.client}
+          />
+        ) : !hasExistingClients ? (
+          <TextField
+            label="거래처 이름"
+            placeholder="예: 주식회사 OO"
+            value={form.newClientName}
+            onChange={(e) => set('newClientName', e.target.value)}
+            maxLength={100}
+            hint="저장한 거래처는 다음 프로젝트에서 다시 선택할 수 있어요."
+            error={errors.client}
+          />
+        ) : (
+          <div className="field">
+            <span className="field-label">거래처</span>
+            <div className="period-segmented" style={{ marginBottom: 6 }}>
+              <button
+                type="button"
+                className={!isNewClient ? 'period-tab is-active' : 'period-tab'}
+                onClick={() => {
+                  const first = clients.data?.[0]?.id
+                  if (first) set('clientChoice', first)
+                }}
+              >
+                기존 거래처
+              </button>
+              <button
+                type="button"
+                className={isNewClient ? 'period-tab is-active' : 'period-tab'}
+                onClick={() => set('clientChoice', NEW_CLIENT)}
+              >
+                새 거래처 입력
+              </button>
+            </div>
+            {isNewClient ? (
+              <TextField
+                label="새 거래처 이름"
+                placeholder="예: 주식회사 OO"
+                value={form.newClientName}
+                onChange={(e) => set('newClientName', e.target.value)}
+                maxLength={100}
+                error={errors.client}
+              />
+            ) : (
+              <SelectField
+                label="등록된 거래처"
+                options={existingClientOptions}
+                value={effectiveClientId}
+                onChange={(e) => set('clientChoice', e.target.value)}
+                error={errors.client}
+              />
+            )}
+          </div>
+        )}
         <SelectField
           label="직업군"
           options={JOB_OPTIONS}
           value={form.jobType}
           onChange={(e) => set('jobType', e.target.value as JobType)}
         />
-        {form.clientChoice === NEW_CLIENT && (
-          <TextField
-            label="새 거래처 이름"
-            value={form.newClientName}
-            onChange={(e) => set('newClientName', e.target.value)}
-            maxLength={100}
-            error={errors.client}
-            fieldClassName="span-2"
-          />
-        )}
         <TextField label="시작일" type="date" value={form.startDate} onChange={(e) => set('startDate', e.target.value)} />
         <TextField
           label="최종 납기"
@@ -176,6 +228,19 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
           error={serverErrors.contract_amount ? '금액을 확인해 주세요.' : undefined}
           fieldClassName={project ? undefined : 'span-2'}
         />
+        <TextField
+          label="포함 수정 횟수"
+          inputMode="numeric"
+          value={form.includedRevisions}
+          onChange={(e) => set('includedRevisions', e.target.value.replace(/\D/g, '').slice(0, 2))}
+          hint="비워 두면 수정 요청 카운터를 쓰지 않아요. 계약서를 연결하면 확인한 값이 들어와요."
+        />
+        {!project && (
+          <label className="checkbox span-2">
+            <input type="checkbox" checked={form.useTemplate} onChange={(e) => set('useTemplate', e.target.checked)} />
+            <span>직업군에 맞는 기본 단계로 시작하기 (만든 뒤 자유롭게 고칠 수 있어요)</span>
+          </label>
+        )}
         {project && (
           <SelectField
             label="상태"
@@ -195,22 +260,21 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
 }
 
 export function NewProjectDialog({ defaultJobType, onClose }: { defaultJobType: JobType; onClose: () => void }) {
-  const clients = useClients()
-  const firstClient = clients.data?.[0]?.id
   return (
     <ProjectFormDialog
-      key={clients.isSuccess ? 'ready' : 'loading'}
       title="새 프로젝트"
       onClose={onClose}
       initial={{
         name: '',
-        clientChoice: firstClient ?? NEW_CLIENT,
+        clientChoice: '',
         newClientName: '',
         jobType: defaultJobType,
         startDate: '',
         dueDate: '',
         amount: '',
         status: 'active',
+        useTemplate: false,
+        includedRevisions: '',
       }}
     />
   )
@@ -231,6 +295,8 @@ export function EditProjectDialog({ project, onClose }: { project: ProjectDetail
         dueDate: project.due_date ?? '',
         amount: project.contract_amount === '0' ? '' : project.contract_amount,
         status: project.status,
+        useTemplate: false,
+        includedRevisions: project.included_revisions == null ? '' : String(project.included_revisions),
       }}
     />
   )

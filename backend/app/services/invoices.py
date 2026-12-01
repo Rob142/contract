@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import Integer, cast, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import now_utc
@@ -21,6 +21,7 @@ from app.db.models import (
     Client,
     Contract,
     ContractVersion,
+    ExtraQuote,
     Invoice,
     InvoiceItem,
     Payment,
@@ -31,6 +32,7 @@ from app.db.models import (
 )
 from app.schemas.invoices import (
     BillingCandidates,
+    ExtraQuoteCandidate,
     InvoiceDetail,
     InvoiceIn,
     InvoiceItemOut,
@@ -126,6 +128,20 @@ def allocated_by_task(db: Session, task_ids: Sequence[UUID]) -> dict[UUID, Decim
     return {task_id: total for task_id, total in rows}
 
 
+def allocated_by_extra_quote(
+    db: Session, quote_ids: Sequence[UUID], statuses: tuple[str, ...] = ("issued",)
+) -> dict[UUID, Decimal]:
+    if not quote_ids:
+        return {}
+    rows = db.execute(
+        select(InvoiceItem.extra_quote_id, func.sum(InvoiceItem.amount))
+        .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
+        .where(InvoiceItem.extra_quote_id.in_(quote_ids), Invoice.status.in_(statuses))
+        .group_by(InvoiceItem.extra_quote_id)
+    ).all()
+    return {qid: total for qid, total in rows if qid is not None}
+
+
 def project_terms(db: Session, project: Project, *, lock: bool = False) -> list[PaymentTerm]:
     if project.contract_version_id is None:
         return []
@@ -150,10 +166,29 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
         ).scalars()
     )
     task_billed = allocated_by_task(db, [t.id for t in tasks])
+    quotes = list(
+        db.execute(
+            select(ExtraQuote)
+            .where(ExtraQuote.project_id == project.id)
+            .order_by(ExtraQuote.created_at.desc())
+        ).scalars()
+    )
+    quote_ids = [q.id for q in quotes]
+    quote_totals: dict[tuple[UUID, str], Decimal] = {}
+    if quote_ids:
+        for qid, status, total in db.execute(
+            select(InvoiceItem.extra_quote_id, Invoice.status, func.sum(InvoiceItem.amount))
+            .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
+            .where(InvoiceItem.extra_quote_id.in_(quote_ids), Invoice.status.in_(("draft", "issued")))
+            .group_by(InvoiceItem.extra_quote_id, Invoice.status)
+        ).all():
+            if qid is not None:
+                quote_totals[(qid, status)] = total
     zero = Decimal(0)
     return BillingCandidates(
         project_id=project.id,
         contract_version_id=project.contract_version_id,
+        project_contract_amount=project.contract_amount,
         payment_terms=[
             TermCandidate(
                 payment_term_id=t.id,
@@ -181,6 +216,18 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
             )
             for t in tasks
         ],
+        extra_quotes=[
+            ExtraQuoteCandidate(
+                extra_quote_id=q.id,
+                title=q.title,
+                description=q.description,
+                amount=q.amount,
+                billed_amount=quote_totals.get((q.id, "issued"), zero),
+                drafted_amount=quote_totals.get((q.id, "draft"), zero),
+                created_at=q.created_at,
+            )
+            for q in quotes
+        ],
     )
 
 
@@ -199,8 +246,22 @@ def build_items(db: Session, project: Project, body: InvoiceIn) -> tuple[list[In
         if task_ids
         else {}
     )
+    extra_quote_ids = {i.extra_quote_id for i in body.items if i.extra_quote_id}
+    extra_quotes = (
+        {
+            q.id: q
+            for q in db.execute(
+                select(ExtraQuote).where(
+                    ExtraQuote.id.in_(extra_quote_ids), ExtraQuote.project_id == project.id
+                )
+            ).scalars()
+        }
+        if extra_quote_ids
+        else {}
+    )
     now = now_utc()
     items: list[InvoiceItem] = []
+    requested_quotes: dict[UUID, Decimal] = {}
     for position, item in enumerate(body.items):
         quantity = item.quantity
         unit_price = item.unit_price
@@ -224,8 +285,15 @@ def build_items(db: Session, project: Project, body: InvoiceIn) -> tuple[list[In
                         422, "task_hours_missing", "record confirmed hours and rate on the task first"
                     )
                 quantity, unit_price = task.hours, task.hourly_rate
+        elif item.kind == "extra" and item.extra_quote_id is not None:
+            if item.extra_quote_id not in extra_quotes:
+                raise AppError(422, "invalid_extra_quote", "the extra quote does not belong to this project")
 
         amount = to_won(quantity * unit_price)
+        if item.kind == "extra" and item.extra_quote_id is not None:
+            requested_quotes[item.extra_quote_id] = (
+                requested_quotes.get(item.extra_quote_id, Decimal(0)) + amount
+            )
         if item.kind in ("task", "hourly"):
             allocations.append(BillingAllocation(task_id=item.task_id, amount=amount))
 
@@ -240,9 +308,25 @@ def build_items(db: Session, project: Project, body: InvoiceIn) -> tuple[list[In
                 amount=amount,
                 basis_note=(item.basis_note or "").strip() or None,
                 basis_confirmed_at=now if item.basis_confirmed else None,
+                extra_quote_id=item.extra_quote_id,
                 allocations=allocations,
             )
         )
+
+    if requested_quotes:
+        quote_billed = allocated_by_extra_quote(db, list(requested_quotes), ("issued",))
+        over_quotes = [
+            {
+                "extra_quote": extra_quotes[qid].title,
+                "limit": str(extra_quotes[qid].amount),
+                "already_billed": str(quote_billed.get(qid, Decimal(0))),
+                "requested": str(req),
+            }
+            for qid, req in requested_quotes.items()
+            if quote_billed.get(qid, Decimal(0)) + req > extra_quotes[qid].amount
+        ]
+        if over_quotes:
+            raise conflict("over_billed", "this would bill an extra quote beyond its amount", over_quotes)
 
     subtotal = sum((i.amount for i in items), Decimal(0))
     total = subtotal + body.tax_amount - body.withholding_amount
@@ -256,16 +340,28 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
     """발행 직전 검사. 지급 단계 행을 잠가 동시 발행을 직렬화한다."""
     if invoice.due_date is None:
         raise AppError(422, "due_date_required", "set a payment due date before issuing")
+    if sum((item.amount for item in invoice.items), Decimal(0)) <= 0:
+        raise AppError(422, "zero_amount_invoice", "invoice must have a positive billable amount")
     terms = {t.id: t for t in project_terms(db, project, lock=True)}
     issued = allocated_by_term(db, list(terms), ("issued",))
 
     requested: dict[UUID, Decimal] = {}
+    requested_tasks: dict[UUID, Decimal] = {}
+    requested_quotes: dict[UUID, Decimal] = {}
     for item in invoice.items:
         for alloc in item.allocations:
             if alloc.payment_term_id:
                 requested[alloc.payment_term_id] = (
                     requested.get(alloc.payment_term_id, Decimal(0)) + alloc.amount
                 )
+            elif alloc.task_id:
+                requested_tasks[alloc.task_id] = (
+                    requested_tasks.get(alloc.task_id, Decimal(0)) + alloc.amount
+                )
+        if item.extra_quote_id is not None:
+            requested_quotes[item.extra_quote_id] = (
+                requested_quotes.get(item.extra_quote_id, Decimal(0)) + item.amount
+            )
         if item.kind == "payment_stage":
             term = terms.get(item.allocations[0].payment_term_id) if item.allocations else None  # type: ignore[arg-type]
             # 지급 요건(예: 검수 완료 후)이 있는 단계는 사용자가 충족을 확인해야 발행할 수 있다
@@ -296,17 +392,71 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
     if over:
         raise conflict("over_billed", "this would bill a payment stage beyond its amount", over)
 
+    if requested_tasks:
+        locked_tasks = list(
+            db.execute(
+                select(Task).where(Task.id.in_(requested_tasks)).order_by(Task.id).with_for_update()
+            ).scalars()
+        )
+        task_billed = allocated_by_task(db, [t.id for t in locked_tasks])
+        over_tasks: list[dict[str, str]] = []
+        for t in locked_tasks:
+            if t.hours is None or t.hourly_rate is None:
+                continue
+            cap = to_won(t.hours * t.hourly_rate)
+            already = task_billed.get(t.id, Decimal(0))
+            req = requested_tasks[t.id]
+            if already + req > cap:
+                over_tasks.append(
+                    {
+                        "task": t.title,
+                        "limit": str(cap),
+                        "already_billed": str(already),
+                        "requested": str(req),
+                    }
+                )
+        if over_tasks:
+            raise conflict("over_billed", "this would bill a task beyond its confirmed amount", over_tasks)
+
+    if requested_quotes:
+        locked_quotes = list(
+            db.execute(
+                select(ExtraQuote)
+                .where(ExtraQuote.id.in_(requested_quotes), ExtraQuote.project_id == project.id)
+                .order_by(ExtraQuote.id)
+                .with_for_update()
+            ).scalars()
+        )
+        if len(locked_quotes) != len(requested_quotes):
+            raise AppError(422, "invalid_extra_quote", "the extra quote does not belong to this project")
+        quote_billed = allocated_by_extra_quote(db, [q.id for q in locked_quotes], ("issued",))
+        over_quotes = [
+            {
+                "extra_quote": q.title,
+                "limit": str(q.amount),
+                "already_billed": str(quote_billed.get(q.id, Decimal(0))),
+                "requested": str(requested_quotes[q.id]),
+            }
+            for q in locked_quotes
+            if quote_billed.get(q.id, Decimal(0)) + requested_quotes[q.id] > q.amount
+        ]
+        if over_quotes:
+            raise conflict("over_billed", "this would bill an extra quote beyond its amount", over_quotes)
+
 
 def next_invoice_no(db: Session, owner_id: UUID, year: int) -> str:
     """사용자별 연도 일련번호 (INV-2026-011). 사용자 행을 잠가 동시 발행에도 겹치지 않게 한다."""
-    db.execute(select(User.id).where(User.id == owner_id).with_for_update())
+    db.execute(select(User.id).where(User.id == owner_id).with_for_update(key_share=True))
     prefix = f"INV-{year}-"
+    suffix = func.substr(Invoice.invoice_no, len(prefix) + 1)
     last = db.execute(
-        select(func.max(func.substr(Invoice.invoice_no, len(prefix) + 1))).where(
-            Invoice.owner_id == owner_id, Invoice.invoice_no.like(f"{prefix}%")
+        select(func.max(cast(suffix, Integer))).where(
+            Invoice.owner_id == owner_id,
+            Invoice.invoice_no.like(f"{prefix}%"),
+            suffix.op("~")(r"^\d+$"),
         )
     ).scalar_one()
-    return f"{prefix}{(int(last) if last and last.isdigit() else 0) + 1:03d}"
+    return f"{prefix}{(last or 0) + 1:03d}"
 
 
 def build_snapshot(db: Session, invoice: Invoice, project: Project, user: User) -> dict[str, Any]:
@@ -446,6 +596,7 @@ def build_detail(db: Session, owner_id: UUID, invoice_id: UUID) -> InvoiceDetail
                 amount=i.amount,
                 payment_term_id=next((a.payment_term_id for a in i.allocations if a.payment_term_id), None),
                 task_id=next((a.task_id for a in i.allocations if a.task_id), None),
+                extra_quote_id=i.extra_quote_id,
                 basis_note=i.basis_note,
                 basis_confirmed_at=i.basis_confirmed_at,
             )

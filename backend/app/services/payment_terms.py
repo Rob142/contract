@@ -6,7 +6,7 @@
 
 import re
 from dataclasses import dataclass
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from app.extraction.fields import STAGE_RATIO
 
@@ -39,6 +39,17 @@ def split_amount(total: Decimal, ratios: list[Decimal]) -> list[Decimal]:
     return amounts
 
 
+def _db_ratio(ratio: Decimal) -> Decimal | None:
+    norm = ratio.normalize()
+    exp = norm.as_tuple().exponent
+    if isinstance(exp, int) and exp < -2:
+        rounded = ratio.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return rounded if rounded > 0 else None
+    if isinstance(exp, int) and exp > 0:
+        return Decimal(f"{norm:f}")
+    return norm if norm > 0 else None
+
+
 def parse_payment_terms(text: str | None, total: Decimal) -> list[TermDraft]:
     if not text:
         return []
@@ -47,6 +58,8 @@ def parse_payment_terms(text: str | None, total: Decimal) -> list[TermDraft]:
         for match in STAGE_RATIO.finditer(part):
             name = re.sub(r"\s+", "", match.group(1))
             ratio = Decimal(match.group(2))
+            if not (Decimal(0) < ratio <= Decimal(100)):
+                continue
             requirement = part[: match.start()].strip(" ,.:;") or None
             found.append((name, ratio, requirement))
     if not found:
@@ -58,7 +71,7 @@ def parse_payment_terms(text: str | None, total: Decimal) -> list[TermDraft]:
             seq=i,
             stage=STAGE_KIND.get(name, "other"),
             label=f"{DISPLAY_NAME.get(name, name)} {ratio.normalize():f}%",
-            ratio=ratio,
+            ratio=_db_ratio(ratio),
             amount=amount,
             requirement=requirement,
         )

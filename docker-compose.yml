@@ -6,6 +6,7 @@ x-backend-env: &backend-env
   FH_COOKIE_SECURE: "false"   # 로컬 http 개발용. 운영은 true
   FH_ALLOWED_ORIGINS: '["http://localhost:${WEB_PORT:-5173}","http://127.0.0.1:${WEB_PORT:-5173}"]'
   FH_STORAGE_ROOT: /data/files
+  FH_SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
   TZ: Asia/Seoul
   # 윈도우에서는 코드 수정이 컨테이너에 알림으로 전달되지 않아 폴링으로 감지한다 (.env의 FILE_POLLING=true)
   WATCHFILES_FORCE_POLLING: ${FILE_POLLING:-false}

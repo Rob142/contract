@@ -27,7 +27,9 @@ export function todoPath(t: Todo): string {
     case 'invoice_new':
       return `/invoices/new?project=${t.target_id}`
     case 'project':
-      return `/projects/${t.target_id}`
+      return t.kind === 'client_revision' || t.kind === 'client_feedback'
+        ? `/projects/${t.target_id}?section=share`
+        : `/projects/${t.target_id}`
     case 'project_revision':
       return `/projects/${t.target_id}/revise`
   }
@@ -96,7 +98,6 @@ function Kpi({ label, value, sub, to }: { label: string; value: string; sub: str
   )
 }
 
-const thisMonth = (today: string) => today.slice(0, 7)
 
 /** 03 통합 대시보드 */
 export function DashboardPage() {
@@ -134,10 +135,65 @@ export function DashboardPage() {
   }
 
   const d = dashboard.data
+  const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && user.issuer_contact)
+  const hasProject = d.active_projects > 0 || d.projects.length > 0
+  const showOnboarding = !issuerReady || !hasProject
 
   return (
     <>
       {head}
+      {showOnboarding && (
+        <section className="card" aria-label="시작 가이드" style={{ marginBottom: 20 }}>
+          <div className="card-head">
+            <h2 className="card-title">처음 시작하기</h2>
+            <span className="muted small">필수 설정을 마치면 계약부터 청구까지 한 번에 이어져요</span>
+          </div>
+          <ul className="row-list">
+            <li>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <span>
+                  <span className={issuerReady ? 'badge badge-green' : 'badge badge-amber'}>
+                    {issuerReady ? '완료' : '1단계'}
+                  </span>{' '}
+                  <strong>발행자·입금 계좌 정보 등록</strong>
+                  <span className="muted small"> · 인보이스 발행에 필요해요</span>
+                </span>
+                {!issuerReady && (
+                  <Link to="/settings" className="link-strong small">
+                    설정하러 가기 →
+                  </Link>
+                )}
+              </div>
+            </li>
+            <li>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <span>
+                  <span className="badge badge-gray">2단계</span> <strong>계약서 PDF 올리기 (선택)</strong>
+                  <span className="muted small"> · 금액·지급 조건을 자동 추출해요</span>
+                </span>
+                <Link to="/contracts" className="link-strong small">
+                  계약서 올리기 →
+                </Link>
+              </div>
+            </li>
+            <li>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <span>
+                  <span className={hasProject ? 'badge badge-green' : 'badge badge-amber'}>
+                    {hasProject ? '완료' : '3단계'}
+                  </span>{' '}
+                  <strong>첫 프로젝트 시작하기</strong>
+                </span>
+                {!hasProject && (
+                  <button type="button" className="link-button small" onClick={() => setCreating(true)}>
+                    새 프로젝트 만들기 →
+                  </button>
+                )}
+              </div>
+            </li>
+          </ul>
+        </section>
+      )}
 
       <TodoCard todos={d.todos} />
 
@@ -155,10 +211,10 @@ export function DashboardPage() {
           to={d.upcoming[0] ? `/projects/${d.upcoming[0].project_id}?tab=schedule` : '/projects?status=active'}
         />
         <Kpi
-          label="발행 청구액"
-          value={formatWon(d.billed_this_month)}
-          sub="이번 달 발행 기준"
-          to={`/invoices?month=${thisMonth(d.today)}`}
+          label="이번 달 수입"
+          value={formatWon(d.received_this_month)}
+          sub={`입금일 기준 · 발행 청구액 ${formatWon(d.billed_this_month)}`}
+          to="/settlement"
         />
         <Kpi
           label="미수액"

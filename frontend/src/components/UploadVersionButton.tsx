@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
+import { analysisKeys } from '../api/analysis'
 import { ApiError } from '../api/client'
 import { contractKeys, uploadContract } from '../api/contracts'
 import { messageOf } from '../api/messages'
@@ -28,8 +29,11 @@ export function UploadVersionButton({
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') return setError('PDF 파일만 올릴 수 있어요.')
     setProgress(0)
     try {
-      await uploadContract(file, setProgress, undefined, contractId)
-      void qc.invalidateQueries({ queryKey: contractKeys.all })
+      const result = await uploadContract(file, setProgress, undefined, contractId)
+      qc.setQueryData(contractKeys.detail(contractId), result.contract)
+      qc.removeQueries({ queryKey: contractKeys.textRoot(contractId) })
+      void qc.invalidateQueries({ queryKey: ['contracts', 'list'] })
+      void qc.invalidateQueries({ queryKey: analysisKeys.view(contractId) })
       navigate(`/contracts/${contractId}`)
     } catch (err) {
       setError(err instanceof ApiError ? messageOf(err) : '업로드하지 못했어요.')

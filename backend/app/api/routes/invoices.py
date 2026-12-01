@@ -356,6 +356,7 @@ def reissue_invoice(
                 amount=i.amount,
                 basis_note=i.basis_note,
                 basis_confirmed_at=i.basis_confirmed_at,
+                extra_quote_id=i.extra_quote_id,
                 allocations=[
                     BillingAllocation(
                         payment_term_id=term_map[a.payment_term_id] if a.payment_term_id else None,

@@ -21,8 +21,9 @@ import { AmountField } from '../components/AmountField'
 import { Dialog } from '../components/Dialog'
 import { SelectField, TextField } from '../components/Field'
 import { LoadError, Loading, ProgressBar } from '../components/ui'
-import { formatFullDate, formatMonthDay, formatWon, localDateOf, todayIso } from '../lib/format'
+import { formatFullDate, formatMonthDay, formatWon, localDateOf, normalizeAmountDigits, todayKstIso } from '../lib/format'
 import { newIdempotencyKey } from '../lib/idempotency'
+import { parseWonBigInt } from '../lib/invoiceCalc'
 import { invoiceBadge, PAYMENT_METHOD_LABELS } from '../lib/invoiceStatus'
 import { NotFoundPage } from './NotFoundPage'
 
@@ -71,11 +72,13 @@ function DocumentPreview({ invoice }: { invoice: InvoiceDetail }) {
               {items.map((item, i) => (
                 <tr key={i}>
                   <td>
-                    <strong>{item.description}</strong>
-                    {item.detail && <span className="muted small">{item.detail}</span>}
-                    <span className="muted small">
-                      수량 {quantity(item.quantity)} × 단가 {formatWon(item.unit_price)}
-                    </span>
+                    <div className="doc-item-main">
+                      <strong>{item.description}</strong>
+                      {item.detail && <span className="muted small">{item.detail}</span>}
+                      <span className="muted small">
+                        수량 {quantity(item.quantity)} × 단가 {formatWon(item.unit_price)}
+                      </span>
+                    </div>
                   </td>
                   <td className="num">{formatWon(item.amount)}</td>
                 </tr>
@@ -114,7 +117,13 @@ function IssueDialog({ invoice, user, onClose }: { invoice: InvoiceDetail; user:
 
   const unconfirmed = invoice.items.filter((i) => i.kind === 'payment_stage' && !i.basis_confirmed_at)
   const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && user.issuer_contact)
+  const positiveAmount = parseWonBigInt(invoice.subtotal) > 0n
   const checks = [
+    {
+      ok: positiveAmount,
+      label: '청구 금액 (1원 이상)',
+      note: positiveAmount ? `${formatWon(invoice.total)} 청구` : '항목 합계가 0원인 인보이스는 발행할 수 없어요.',
+    },
     {
       ok: Boolean(dueDate),
       label: '지급 기한',
@@ -197,9 +206,17 @@ function IssueDialog({ invoice, user, onClose }: { invoice: InvoiceDetail; user:
             {messageOf(issue.error)}
             {issue.error instanceof ApiError && issue.error.code === 'over_billed' && Array.isArray(issue.error.details) && (
               <ul className="small">
-                {(issue.error.details as { payment_term: string; limit: string; already_billed: string }[]).map((d) => (
-                  <li key={d.payment_term}>
-                    {d.payment_term}: 한도 {formatWon(d.limit)}, 이미 청구 {formatWon(d.already_billed)}
+                {(
+                  issue.error.details as {
+                    payment_term?: string
+                    task?: string
+                    extra_quote?: string
+                    limit: string
+                    already_billed: string
+                  }[]
+                ).map((d, idx) => (
+                  <li key={d.payment_term ?? d.task ?? d.extra_quote ?? idx}>
+                    {d.payment_term ?? d.task ?? d.extra_quote ?? '항목'}: 한도 {formatWon(d.limit)}, 이미 청구 {formatWon(d.already_billed)}
                   </li>
                 ))}
               </ul>
@@ -215,13 +232,18 @@ function PaymentDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: 
   const record = useRecordPayment(invoice.id)
   // 같은 입력을 다시 보내도 한 번만 기록되도록, 대화상자를 여는 동안 같은 키를 쓴다
   const [key] = useState(newIdempotencyKey)
-  const [amount, setAmount] = useState(invoice.balance)
-  const [paidOn, setPaidOn] = useState(todayIso())
+  const todayKst = todayKstIso()
+  const defaultAmount = (() => {
+    const whole = parseWonBigInt(invoice.balance)
+    return whole > 0n ? normalizeAmountDigits(whole.toString()) : ''
+  })()
+  const [amount, setAmount] = useState(defaultAmount)
+  const [paidOn, setPaidOn] = useState(todayKst)
   const [method, setMethod] = useState('bank_transfer')
   const [memo, setMemo] = useState('')
   const [checked, setChecked] = useState(false)
-  const over = BigInt(amount || '0') > BigInt(invoice.balance)
-  const valid = amount && BigInt(amount) > 0n && !over && paidOn && paidOn <= todayIso() && checked
+  const over = parseWonBigInt(amount) > parseWonBigInt(invoice.balance)
+  const valid = parseWonBigInt(amount) > 0n && !over && Boolean(paidOn) && paidOn <= todayKst && checked
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -257,7 +279,7 @@ function PaymentDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: 
           error={over ? `잔액 ${formatWon(invoice.balance)}보다 많이 기록할 수 없어요.` : undefined}
           fieldClassName="span-2"
         />
-        <TextField label="입금일" type="date" value={paidOn} max={todayIso()} onChange={(e) => setPaidOn(e.target.value)} />
+        <TextField label="입금일" type="date" value={paidOn} max={todayKst} onChange={(e) => setPaidOn(e.target.value)} />
         <SelectField
           label="입금 방법"
           options={Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => ({ value, label }))}
@@ -326,6 +348,82 @@ function ReasonDialog({
 }
 
 type Modal = { kind: 'issue' } | { kind: 'payment' } | { kind: 'cancel' } | { kind: 'void'; paymentId: string } | null
+
+function MessageCopyCard({ invoice }: { invoice: InvoiceDetail }) {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const snap = invoice.snapshot as Snapshot | null
+  const client = snap?.client.name ?? invoice.client_name
+  const issuer = snap?.issuer.display_name || snap?.issuer.name || '담당자'
+  const bank = snap?.issuer.bank_name && snap?.issuer.bank_account ? `${snap.issuer.bank_name} ${snap.issuer.bank_account}` : '(계좌 정보)'
+  const due = invoice.due_date ? formatFullDate(invoice.due_date) : '협의된 기한'
+  const amount = formatWon(invoice.balance !== '0' ? invoice.balance : invoice.total)
+  const no = invoice.invoice_no ?? '인보이스'
+
+  const templates: { key: string; label: string; text: string }[] = [
+    {
+      key: 'issue',
+      label: '발행 안내',
+      text: `안녕하세요 ${client} 담당자님, ${issuer}입니다.\n\n요청드린 '${invoice.title}' 인보이스(${no})를 전달드립니다.\n- 청구 금액: ${formatWon(invoice.total)}\n- 지급 기한: ${due}\n- 입금 계좌: ${bank}\n\n확인 부탁드리며, 궁금한 점 있으시면 편하게 말씀해 주세요. 감사합니다!`,
+    },
+    {
+      key: 'remind',
+      label: '입금 리마인드',
+      text: `안녕하세요 ${client} 담당자님, ${issuer}입니다.\n\n전달드린 인보이스(${no}, ${amount})의 지급 기한(${due})이 다가와 가볍게 안내드립니다.\n- 입금 계좌: ${bank}\n\n혹시 이미 입금해 주셨다면 확인 부탁드립니다. 감사합니다!`,
+    },
+    {
+      key: 'overdue',
+      label: '연체 정중 독촉',
+      text: `안녕하세요 ${client} 담당자님, ${issuer}입니다.\n\n인보이스(${no}, 잔액 ${amount})의 지급 기한(${due})이 지나 확인차 연락드립니다.\n- 입금 계좌: ${bank}\n\n정산 일정 확인 후 회신 부탁드리겠습니다. 감사합니다.`,
+    },
+    {
+      key: 'thanks',
+      label: '입금 감사 인사',
+      text: `안녕하세요 ${client} 담당자님, ${issuer}입니다.\n\n인보이스(${no}, ${formatWon(invoice.total)}) 입금 정상 확인되었습니다.\n빠른 처리 감사드리며, 앞으로도 좋은 작업으로 보답하겠습니다!`,
+    },
+  ]
+
+  const copy = async (key: string, text: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const el = document.createElement('textarea')
+        el.value = text
+        el.style.position = 'fixed'
+        el.style.opacity = '0'
+        document.body.appendChild(el)
+        el.select()
+        document.execCommand('copy')
+        document.body.removeChild(el)
+      }
+      setCopiedKey(key)
+      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 3000)
+    } catch {
+      setCopiedKey(null)
+    }
+  }
+
+  return (
+    <section className="card" aria-label="안내 메시지 복사">
+      <h2 className="card-title">클라이언트 안내 메시지</h2>
+      <p className="muted small" style={{ margin: '0 0 10px' }}>
+        금액·계좌·기한이 자동으로 채워져요. 눌러서 카톡·메일에 바로 붙여넣으세요.
+      </p>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        {templates.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            className={copiedKey === t.key ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            onClick={() => void copy(t.key, t.text)}
+          >
+            {copiedKey === t.key ? `✓ ${t.label} 복사됨` : t.label}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
 
 /** 11 인보이스 상세 */
 export function InvoiceDetailPage() {
@@ -420,6 +518,7 @@ export function InvoiceDetailPage() {
         <DocumentPreview invoice={inv} />
 
         <aside className="contract-side">
+          {inv.status === 'issued' && <MessageCopyCard invoice={inv} />}
           <section className="card" aria-labelledby="balance-title">
             <div className="card-head">
               <h2 id="balance-title" className="card-title">
@@ -483,7 +582,14 @@ export function InvoiceDetailPage() {
                           <a className="btn btn-secondary" href={receiptPdfUrl(p.id, true)}>
                             입금확인서 PDF
                           </a>
-                          <button type="button" className="btn btn-danger-text" onClick={() => setModal({ kind: 'void', paymentId: p.id })}>
+                          <button
+                            type="button"
+                            className="btn btn-danger-text"
+                            onClick={() => {
+                              voidPayment.reset()
+                              setModal({ kind: 'void', paymentId: p.id })
+                            }}
+                          >
                             입금 취소
                           </button>
                         </div>
@@ -539,7 +645,15 @@ export function InvoiceDetailPage() {
               </button>
             )}
             {inv.status === 'issued' && (
-              <button type="button" className="btn btn-danger-text" onClick={() => setModal({ kind: 'cancel' })} disabled={activePayments.length > 0}>
+              <button
+                type="button"
+                className="btn btn-danger-text"
+                onClick={() => {
+                  cancel.reset()
+                  setModal({ kind: 'cancel' })
+                }}
+                disabled={activePayments.length > 0}
+              >
                 인보이스 취소
               </button>
             )}
@@ -569,7 +683,10 @@ export function InvoiceDetailPage() {
           pending={cancel.isPending}
           error={cancel.error}
           onConfirm={(reason) => cancel.mutate(reason, { onSuccess: () => setModal(null) })}
-          onClose={() => setModal(null)}
+          onClose={() => {
+            cancel.reset()
+            setModal(null)
+          }}
         />
       )}
       {modal?.kind === 'void' && (
@@ -580,7 +697,10 @@ export function InvoiceDetailPage() {
           pending={voidPayment.isPending}
           error={voidPayment.error}
           onConfirm={(reason) => voidPayment.mutate({ paymentId: modal.paymentId, reason }, { onSuccess: () => setModal(null) })}
-          onClose={() => setModal(null)}
+          onClose={() => {
+            voidPayment.reset()
+            setModal(null)
+          }}
         />
       )}
     </>

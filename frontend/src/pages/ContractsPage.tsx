@@ -76,9 +76,9 @@ export function ContractsPage() {
   }
 
   const counts = contracts.data?.counts
-  const tabs = FILTERS.filter((f) => f === 'all' || f === 'needs_review' || f === 'processing' || (counts?.[f] ?? 0) > 0).map(
-    (f) => ({ value: f, label: FILTER_LABELS[f], count: counts?.[f] }),
-  )
+  const tabs = FILTERS.filter(
+    (f) => f === 'all' || f === 'needs_review' || f === 'processing' || f === filter || (counts?.[f] ?? 0) > 0,
+  ).map((f) => ({ value: f, label: FILTER_LABELS[f], count: counts?.[f] }))
 
   return (
     <>

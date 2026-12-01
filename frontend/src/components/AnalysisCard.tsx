@@ -150,7 +150,7 @@ export function AnalysisCard({ contract }: { contract: ContractDetail }) {
                 전송 내용을 확인하고 분석에 동의합니다
               </label>
             </>
-          ) : (
+          ) : mode === 'local' ? (
             <div className="notice">
               <p>
                 로컬 LLM은 외부 API로 자동 전환하지 않아요.{' '}
@@ -166,7 +166,7 @@ export function AnalysisCard({ contract }: { contract: ContractDetail }) {
                 )}
               </p>
             </div>
-          )}
+          ) : null}
 
           {latest?.status === 'failed' && (
             <div className="alert alert-error" role="alert">

@@ -1,4 +1,5 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import and_, func, select, text
@@ -6,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.clock import month_range, today, week_range
+from app.core.config import get_settings
 from app.db.models import Project, Task, User
 from app.db.session import get_db
 from app.schemas.dashboard import Dashboard, OutstandingInvoice, Todo, UpcomingTask
@@ -156,21 +158,18 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
             )
         )
 
-    # 아직 청구하지 않은 지급 단계
+    # 아직 청구하지 않은 지급 단계 (계보 포함, 부분 청구·이월 반영)
     # 선금은 바로, 중도금·잔금은 작업을 모두 마쳤거나 프로젝트를 완료로 바꿨을 때
     for r in db.execute(
         text(
             """
-            SELECT p.id AS project_id, p.name, pt.label, pt.amount
+            SELECT p.id AS project_id, p.name, pt.label,
+                   (pt.amount - term_billed_total(pt.id, ARRAY['draft', 'issued'])) AS remaining
               FROM projects p
               JOIN payment_terms pt ON pt.contract_version_id = p.contract_version_id
               JOIN v_project_summary s ON s.project_id = p.id
              WHERE p.owner_id = :owner AND p.status IN ('active', 'completed')
-               AND NOT EXISTS (
-                   SELECT 1 FROM billing_allocations ba
-                     JOIN invoice_items ii ON ii.id = ba.invoice_item_id
-                     JOIN invoices i ON i.id = ii.invoice_id
-                    WHERE ba.payment_term_id = pt.id AND i.status <> 'cancelled')
+               AND term_billed_total(pt.id, ARRAY['draft', 'issued']) < pt.amount
                AND (pt.stage = 'deposit' OR p.status = 'completed'
                     OR (s.total_tasks > 0 AND s.done_tasks = s.total_tasks))
              ORDER BY p.due_date NULLS LAST, pt.seq
@@ -182,7 +181,7 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
             Todo(
                 kind="stage_to_bill",
                 title=f"{r['label']} 청구하기",
-                detail=f"{r['name']} · {int(r['amount']):,}원",
+                detail=f"{r['name']} · {int(r['remaining']):,}원",
                 target="invoice_new",
                 target_id=r["project_id"],
                 tone="action",
@@ -227,7 +226,99 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
             )
         )
 
-    return todos[:TODO_LIMIT]
+    # 진행 중 프로젝트에 들어온 클라이언트 수정 요청(제외 및 추가 견적 연결 제외)
+    for r in db.execute(
+        text(
+            """
+            SELECT p.id AS project_id, p.name,
+                   COUNT(*) AS cnt,
+                   BOOL_OR(rr.over_limit) AS has_over_limit,
+                   MAX(rr.created_at) AS latest_at
+              FROM revision_requests rr
+              JOIN projects p ON p.id = rr.project_id
+             WHERE p.owner_id = :owner AND p.status = 'active'
+               AND rr.excluded_at IS NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM extra_quotes eq WHERE eq.revision_request_id = rr.id
+               )
+             GROUP BY p.id, p.name
+             ORDER BY has_over_limit DESC, latest_at DESC
+            """
+        ),
+        params,
+    ).mappings():
+        over = bool(r["has_over_limit"])
+        todos.append(
+            Todo(
+                kind="client_revision",
+                title=f"{'초과 수정 요청 도착' if over else '클라이언트 수정 요청'} · {r['cnt']}건",
+                detail=r["name"],
+                target="project",
+                target_id=r["project_id"],
+                tone="warning" if over else "action",
+            )
+        )
+
+    # 진행 중 프로젝트에 클라이언트가 남긴 피드백 중 아직 프리랜서 답글이 없는 항목
+    for r in db.execute(
+        text(
+            """
+            SELECT p.id AS project_id, p.name,
+                   COUNT(*) AS cnt,
+                   MAX(tf.created_at) AS latest_at
+              FROM task_feedback tf
+              JOIN projects p ON p.id = tf.project_id
+             WHERE p.owner_id = :owner AND p.status = 'active'
+               AND tf.author_role = 'client'
+               AND NOT EXISTS (
+                   SELECT 1 FROM task_feedback reply
+                    WHERE reply.task_id = tf.task_id
+                      AND reply.author_role = 'freelancer'
+                      AND reply.created_at > tf.created_at
+               )
+             GROUP BY p.id, p.name
+             ORDER BY latest_at DESC
+            """
+        ),
+        params,
+    ).mappings():
+        todos.append(
+            Todo(
+                kind="client_feedback",
+                title=f"클라이언트 피드백 확인 · {r['cnt']}건",
+                detail=r["name"],
+                target="project",
+                target_id=r["project_id"],
+                tone="action",
+            )
+        )
+
+    def _todo_priority(item: Todo) -> int:
+        if item.kind == "invoice_overdue":
+            return 0
+        if item.kind == "client_revision" and item.tone == "warning":
+            return 1
+        if item.kind == "contract_failed":
+            return 2
+        if item.kind == "invoice_due_soon":
+            return 3
+        if item.kind == "contract_review":
+            return 4
+        if item.kind == "contract_revision":
+            return 5
+        if item.kind == "client_revision":
+            return 6
+        if item.kind == "client_feedback":
+            return 7
+        if item.kind == "invoice_draft":
+            return 8
+        if item.kind == "stage_to_bill":
+            return 9
+        if item.kind == "contract_to_project":
+            return 10
+        return 11
+
+    return sorted(todos, key=_todo_priority)[:TODO_LIMIT]
 
 
 PROJECT_LIMIT = 5
@@ -239,6 +330,9 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
     day = today()
     _, week_end = week_range(day)
     month_start, next_month = month_range(day)
+    tz = ZoneInfo(get_settings().timezone)
+    month_start_dt = datetime(month_start.year, month_start.month, month_start.day, tzinfo=tz)
+    next_month_dt = datetime(next_month.year, next_month.month, next_month.day, tzinfo=tz)
 
     # 진행 중 프로젝트의 미완료 작업
     open_tasks = and_(Project.owner_id == user.id, Project.status == "active", Task.status != "done")
@@ -269,8 +363,8 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
         .where(
             Project.owner_id == user.id,
             Task.status == "done",
-            Task.completed_at >= month_start,
-            Task.completed_at < next_month,
+            Task.completed_at >= month_start_dt,
+            Task.completed_at < next_month_dt,
         )
     ).scalar_one()
 
@@ -289,6 +383,11 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
                 SELECT
                   COALESCE(SUM(b.total) FILTER (WHERE i.issue_date >= :month_start
                                                 AND i.issue_date < :next_month), 0) AS billed_this_month,
+                  COALESCE((SELECT SUM(p.amount)
+                              FROM payments p JOIN invoices pi ON pi.id = p.invoice_id
+                             WHERE pi.owner_id = :owner AND pi.status = 'issued' AND p.voided_at IS NULL
+                               AND p.paid_on >= :month_start AND p.paid_on < :next_month), 0)
+                    AS received_this_month,
                   COALESCE(SUM(b.paid_amount), 0) AS paid_total,
                   COALESCE(SUM(b.balance), 0)     AS outstanding_total
                 FROM v_invoice_balances b
@@ -331,6 +430,7 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
         tasks_due_today=due_today,
         nearest_due_date=nearest_due,
         billed_this_month=money["billed_this_month"],
+        received_this_month=money["received_this_month"],
         paid_total=money["paid_total"],
         outstanding_total=money["outstanding_total"],
         projects=list_summaries(db, user.id, "active", PROJECT_LIMIT, 0),

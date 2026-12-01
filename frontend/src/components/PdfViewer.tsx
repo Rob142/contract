@@ -1,6 +1,13 @@
-import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { useEffect, useRef, useState } from 'react'
+
+import {
+  mountPdfDocument,
+  startPdfPageRender,
+  type PdfRenderTaskLike,
+} from '../lib/pdfLifecycle'
+import { clampPage } from '../lib/pdfPage'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -24,24 +31,27 @@ export function PdfViewer({ url, page, onPageChange, highlight }: PdfViewerProps
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const highlightRef = useRef<HTMLDivElement>(null)
-  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
-  const [error, setError] = useState(false)
+  const activeRendersRef = useRef<Set<PdfRenderTaskLike>>(new Set())
+  const [docState, setDocState] = useState<{ url: string; doc: PDFDocumentProxy } | null>(null)
+  const [errorUrl, setErrorUrl] = useState<string | null>(null)
   const [zoomIndex, setZoomIndex] = useState(1)
   const [scale, setScale] = useState(1)
   const [frameWidth, setFrameWidth] = useState(0)
 
+  const doc = docState?.url === url ? docState.doc : null
+  const error = errorUrl === url
+
   // 문서 열기 (같은 출처라 세션 쿠키가 함께 간다)
   useEffect(() => {
-    let cancelled = false
     const task = getDocument({ url, withCredentials: true })
-    task.promise.then(
-      (loaded) => !cancelled && setDoc(loaded),
-      () => !cancelled && setError(true),
-    )
-    return () => {
-      cancelled = true
-      void task.destroy()
-    }
+    return mountPdfDocument(task, {
+      onLoad: (loaded) => {
+        setErrorUrl((prev) => (prev === url ? null : prev))
+        setDocState({ url, doc: loaded })
+      },
+      onError: () => setErrorUrl(url),
+      getActiveRenders: () => activeRendersRef.current,
+    })
   }, [url])
 
   // 화면 폭 변화 추적
@@ -53,59 +63,66 @@ export function PdfViewer({ url, page, onPageChange, highlight }: PdfViewerProps
     return () => observer.disconnect()
   }, [])
 
+  const total = doc?.numPages ?? 0
+  const safePage = clampPage(page, total)
+
   // 페이지 그리기
   useEffect(() => {
     if (!doc || !canvasRef.current || frameWidth === 0) return
-    let renderTask: RenderTask | null = null
-    let cancelled = false
-    void doc.getPage(Math.min(Math.max(page, 1), doc.numPages)).then((pdfPage) => {
-      if (cancelled || !canvasRef.current) return
-      const base = pdfPage.getViewport({ scale: 1 })
-      const fitScale = (frameWidth - 48) / base.width
-      const nextScale = Math.max(fitScale, 0.3) * (ZOOM_STEPS[zoomIndex] ?? 1)
-      const viewport = pdfPage.getViewport({ scale: nextScale })
-      const ratio = window.devicePixelRatio || 1
-      const canvas = canvasRef.current
-      canvas.width = Math.floor(viewport.width * ratio)
-      canvas.height = Math.floor(viewport.height * ratio)
-      canvas.style.width = `${Math.floor(viewport.width)}px`
-      canvas.style.height = `${Math.floor(viewport.height)}px`
-      setScale(nextScale)
-      renderTask = pdfPage.render({
-        canvas,
-        viewport,
-        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
-      })
-      renderTask.promise.catch(() => undefined)
-    })
-    return () => {
-      cancelled = true
-      renderTask?.cancel()
-    }
-  }, [doc, page, zoomIndex, frameWidth])
+    return startPdfPageRender(
+      () => doc.getPage(safePage),
+      (pdfPage, isCancelled) => {
+        const canvas = canvasRef.current
+        if (isCancelled() || !canvas) return null
+        const base = pdfPage.getViewport({ scale: 1 })
+        const fitScale = (frameWidth - 48) / base.width
+        const nextScale = Math.max(fitScale, 0.3) * (ZOOM_STEPS[zoomIndex] ?? 1)
+        const viewport = pdfPage.getViewport({ scale: nextScale })
+        const ratio = window.devicePixelRatio || 1
+        canvas.width = Math.floor(viewport.width * ratio)
+        canvas.height = Math.floor(viewport.height * ratio)
+        canvas.style.width = `${Math.floor(viewport.width)}px`
+        canvas.style.height = `${Math.floor(viewport.height)}px`
+        setScale(nextScale)
+        return pdfPage.render({
+          canvas,
+          viewport,
+          transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
+        })
+      },
+      {
+        onRenderStart: (renderTask) => {
+          activeRendersRef.current.add(renderTask)
+        },
+        onRenderSettled: (renderTask) => {
+          activeRendersRef.current.delete(renderTask)
+        },
+        onError: () => setErrorUrl(url),
+      },
+    )
+  }, [doc, safePage, zoomIndex, frameWidth, url])
 
   // 근거 위치로 스크롤
   useEffect(() => {
-    if (highlight && highlight.page === page) {
+    if (highlight && highlight.page === safePage) {
       highlightRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     }
-  }, [highlight, page, scale])
+  }, [highlight, safePage, scale])
 
-  const total = doc?.numPages ?? 0
-  const box = highlight && highlight.page === page ? highlight.bbox : null
+  const box = highlight && highlight.page === safePage ? highlight.bbox : null
 
   return (
     <div className="pdf-viewer">
       <div className="pdf-toolbar">
         <span className="muted">원본 PDF</span>
         <div className="pdf-controls">
-          <button type="button" className="icon-button" aria-label="이전 페이지" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+          <button type="button" className="icon-button" aria-label="이전 페이지" disabled={safePage <= 1} onClick={() => onPageChange(safePage - 1)}>
             ‹
           </button>
           <span className="small" aria-live="polite">
-            {total ? `${page} / ${total} 페이지` : '불러오는 중'}
+            {total ? `${safePage} / ${total} 페이지` : '불러오는 중'}
           </span>
-          <button type="button" className="icon-button" aria-label="다음 페이지" disabled={page >= total} onClick={() => onPageChange(page + 1)}>
+          <button type="button" className="icon-button" aria-label="다음 페이지" disabled={total === 0 || safePage >= total} onClick={() => onPageChange(safePage + 1)}>
             ›
           </button>
           <button type="button" className="icon-button" aria-label="축소" disabled={zoomIndex === 0} onClick={() => setZoomIndex((z) => z - 1)}>
@@ -128,7 +145,7 @@ export function PdfViewer({ url, page, onPageChange, highlight }: PdfViewerProps
           <p className="center-block">PDF를 표시할 수 없어요. 원본을 내려받아 확인해 주세요.</p>
         ) : (
           <div className="pdf-page">
-            <canvas ref={canvasRef} aria-label={`원본 ${page}페이지`} role="img" />
+            <canvas ref={canvasRef} aria-label={`원본 ${safePage}페이지`} role="img" />
             {box && (
               <div
                 ref={highlightRef}

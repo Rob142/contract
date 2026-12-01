@@ -18,7 +18,12 @@ from app.core.config import get_settings
 from app.core.errors import AppError, conflict, not_found
 from app.core.idempotency import require_idempotency_key, run_idempotent
 from app.core.pagination import PageParams, encode_cursor, page_params
-from app.core.storage import FileStorage, FileTooLargeError, get_storage
+from app.core.storage import (
+    FileStorage,
+    FileTooLargeError,
+    enforce_user_storage_quota,
+    get_storage,
+)
 from app.db.models import (
     AnalysisJob,
     Client,
@@ -51,6 +56,7 @@ from app.services.contracts import (
     STATUS_GROUPS,
     build_detail,
     build_text,
+    confirmed_revision_count,
     confirmed_values,
     get_owned_contract,
     get_project_link,
@@ -61,6 +67,7 @@ from app.services.contracts import (
 from app.services.payment_terms import parse_payment_terms
 from app.services.projects import ensure_contract_detachable, get_owned_client, get_owned_project
 from app.services.projects import get_detail as get_project_detail
+from app.services.sharing import recompute_over_limit
 
 router = APIRouter(prefix="/contracts", tags=["contracts"])
 
@@ -104,6 +111,7 @@ def _store_version(
         raise AppError(413, "file_too_large", f"the file exceeds {settings.max_upload_mb}MB") from exc
 
     try:
+        enforce_user_storage_quota(db, user.id, stored.size_bytes)
         with storage.open(stored.object_key) as saved:
             info = inspect_pdf(saved, settings.max_pdf_pages)
 
@@ -123,7 +131,7 @@ def _store_version(
             contract = Contract(
                 owner_id=user.id,
                 client_id=client_id,
-                title=(title or "").strip() or default_title[:100],
+                title=(title or "").strip() or default_title.strip()[:100] or "새 계약서",
                 job_type=job_type or user.job_type,
             )
             db.add(contract)
@@ -131,6 +139,14 @@ def _store_version(
         else:
             # 같은 계약에 동시에 두 버전을 올리지 않도록 계약 행을 잠근다
             db.execute(select(Contract).where(Contract.id == contract.id).with_for_update())
+            latest_status = db.execute(
+                select(ContractVersion.status)
+                .where(ContractVersion.contract_id == contract.id)
+                .order_by(ContractVersion.version_no.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if latest_status in ("uploaded", "extracting", "analyzing"):
+                raise conflict("version_in_progress", "wait until the current version finishes processing")
             version_no = (
                 db.execute(
                     select(func.max(ContractVersion.version_no)).where(
@@ -257,7 +273,10 @@ def update_contract(
 ) -> ContractDetail:
     row, _, _ = get_owned_contract(db, user.id, contract_id)
     if body.title is not None:
-        row.title = body.title.strip()
+        cleaned = body.title.strip()
+        if not cleaned:
+            raise AppError(422, "validation_error", "title cannot be empty", {"fields": ["title"]})
+        row.title = cleaned
     if body.job_type is not None:
         row.job_type = body.job_type
     db.commit()
@@ -530,6 +549,9 @@ def project_draft(
         for t in terms
     ] or [PaymentTermDraft(seq=1, stage="other", label="일시불 100%", ratio=Decimal(100), amount=amount)]
     due = values.get("final_due_date")
+    due_date = date.fromisoformat(due) if due else None
+    cur_today = today()
+    start_date = cur_today if (due_date is None or due_date >= cur_today) else None
     return ProjectDraft(
         contract_id=contract.id,
         contract_title=contract.title,
@@ -537,8 +559,8 @@ def project_draft(
         name=contract.title,
         client_id=contract.client_id,
         job_type=contract.job_type,  # type: ignore[arg-type]
-        start_date=today(),
-        due_date=date.fromisoformat(due) if due else None,
+        start_date=start_date,
+        due_date=due_date,
         contract_amount=amount,
         payment_terms_text=values.get("payment_terms"),
         payment_terms=drafts,
@@ -649,6 +671,13 @@ def create_project_from_contract(
             )
             db.add(project)
         db.flush()
+        included = confirmed_revision_count(db, version.id)
+        if body.replace_contract and replaced_version is not None:
+            project.included_revisions = included
+            recompute_over_limit(db, project)
+        elif included is not None and project.included_revisions is None:
+            project.included_revisions = included
+            recompute_over_limit(db, project)
         for position, task in enumerate(body.tasks, start=first_position):
             db.add(
                 Task(

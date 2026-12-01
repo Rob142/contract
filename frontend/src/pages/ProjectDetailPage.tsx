@@ -1,12 +1,21 @@
+import { AttachmentsCard, FeedbackCard, RevisionCard, ShareCard } from '../components/ProjectSharePanels'
 import { useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
 
 import type { User } from '../api/auth'
 import { ApiError } from '../api/client'
 import { useContract, useContracts } from '../api/contracts'
-import { useInvoices } from '../api/invoices'
+import { useBillingCandidates, useInvoices } from '../api/invoices'
 import { messageOf } from '../api/messages'
-import { useProject, useTasks, useUnlinkContract, type ProjectDetail, type Task, type TaskStatus } from '../api/projects'
+import {
+  useProject,
+  useTasks,
+  useUnlinkContract,
+  useUpdateProject,
+  type ProjectDetail,
+  type Task,
+  type TaskStatus,
+} from '../api/projects'
 import { Dialog } from '../components/Dialog'
 import { KanbanBoard } from '../components/KanbanBoard'
 import { UploadVersionButton } from '../components/UploadVersionButton'
@@ -15,10 +24,11 @@ import { TaskDialog, STATUS_LABELS } from '../components/TaskDialog'
 import { EmptyState, FilterTabs, LoadError, Loading } from '../components/ui'
 import { FileIcon } from '../components/icons'
 import { formatFullDate, formatMonthDay, formatShortDate, formatWon, todayIso } from '../lib/format'
+import { resolveBalanceBillingAction, termRemainingAmount } from '../lib/balanceBilling'
 import { invoiceBadge } from '../lib/invoiceStatus'
 import { NotFoundPage } from './NotFoundPage'
 
-type Tab = 'kanban' | 'schedule'
+type Tab = 'kanban' | 'schedule' | 'timeline'
 
 const PROJECT_STATUS: Record<ProjectDetail['status'], { label: string; className: string }> = {
   active: { label: '진행 중', className: 'badge badge-green' },
@@ -89,6 +99,8 @@ function LinkContractDialog({
     >
       {contracts.isPending ? (
         <Loading />
+      ) : contracts.isError ? (
+        <LoadError error={contracts.error} onRetry={() => void contracts.refetch()} />
       ) : items.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>
           {replacing ? '바꿀 수 있는 계약서가 없어요. 수정 계약서를 새로 올려 주세요.' : '연결할 수 있는 계약서가 없어요.'} 새 계약서를 올리면
@@ -124,6 +136,78 @@ function LinkContractDialog({
   )
 }
 
+/** 모든 작업을 마친 진행 중 프로젝트에 완료 처리를 제안한다. 아직 청구하지 않은 금액이 있으면 함께 알린다 */
+function CompleteBanner({ project }: { project: ProjectDetail }) {
+  const invoices = useInvoices('all', '', project.id)
+  const needsCandidates =
+    project.status === 'active' && project.total_tasks > 0 && project.done_tasks >= project.total_tasks && project.payment_terms.length > 0
+  const candidates = useBillingCandidates(needsCandidates ? project.id : null)
+  const update = useUpdateProject(project.id)
+  const plan = resolveBalanceBillingAction(
+    project,
+    {
+      isSuccess: invoices.isSuccess,
+      items: invoices.data?.items ?? [],
+    },
+    needsCandidates
+      ? {
+          isSuccess: candidates.isSuccess,
+          isPending: candidates.isPending,
+          payment_terms: candidates.data?.payment_terms ?? [],
+        }
+      : undefined,
+  )
+  if (!plan.visible) return null
+
+  const unbilledText =
+    plan.mode === 'term'
+      ? `아직 청구하지 않은 지급 단계가 ${plan.unbilledCount}개 있어요.`
+      : plan.mode === 'amount'
+        ? `계약 금액 중 ${formatWon(plan.remaining.toString())}은 아직 청구하지 않았어요.`
+        : plan.mode === 'draft_exists'
+          ? '작성 중인 인보이스 초안이 있어요.'
+          : null
+
+  const hasBillingCta = (plan.mode === 'term' || plan.mode === 'amount') && Boolean(plan.href)
+
+  return (
+    <div className="complete-banner" role="status">
+      <div>
+        <p>
+          <strong>모든 작업을 마쳤어요.</strong> 프로젝트를 완료 처리할까요?
+        </p>
+        {unbilledText && (
+          <p className="muted small">
+            {unbilledText}{' '}
+            {plan.mode === 'draft_exists' ? '발행 여부를 확인한 뒤 완료 처리하세요.' : '완료 처리 전에 청구를 확인해 보세요.'}
+          </p>
+        )}
+        {update.isError && <p className="field-error">{messageOf(update.error)}</p>}
+      </div>
+      <div className="head-actions">
+        {hasBillingCta && plan.href && (
+          <Link to={plan.href} className="btn btn-primary">
+            잔금 청구하기
+          </Link>
+        )}
+        {plan.mode === 'draft_exists' && plan.draftInvoiceId && (
+          <Link to={`/invoices/${plan.draftInvoiceId}`} className="btn btn-secondary">
+            초안 확인하기
+          </Link>
+        )}
+        <button
+          type="button"
+          className={hasBillingCta ? 'btn btn-secondary' : 'btn btn-primary'}
+          disabled={update.isPending}
+          onClick={() => update.mutate({ status: 'completed', version: project.version })}
+        >
+          프로젝트 완료 처리
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /** 계약 지급 단계마다 청구 상태와 다음 행동(청구하기 / 인보이스 보기) */
 function BillingStages({
   project,
@@ -135,6 +219,7 @@ function BillingStages({
   onReplaceContract: () => void
 }) {
   const invoices = useInvoices('all', '', project.id)
+  const candidates = useBillingCandidates(project.payment_terms.length > 0 ? project.id : null)
   const unlink = useUnlinkContract(project.id)
   const [confirmUnlink, setConfirmUnlink] = useState(false)
   // 초안까지 청구로 본다. 취소된 청구는 서버가 다시 확인한다
@@ -244,7 +329,21 @@ function BillingStages({
         ) : (
           <ul className="row-list">
             {project.payment_terms.map((t) => {
-              const badge = BILLING_BADGE[t.billing_status]
+              const drafted = candidates.isSuccess
+                ? (candidates.data.payment_terms.find((c) => c.payment_term_id === t.id)?.drafted_amount ?? '0')
+                : '0'
+              const remaining = termRemainingAmount(t, drafted)
+              const issuedRemaining = t.billing_status === 'billed' ? termRemainingAmount(t, 0n) : 0n
+              const waitDraftCheck =
+                t.billing_status === 'billed' &&
+                issuedRemaining > 0n &&
+                candidates.isPending &&
+                (!invoices.isSuccess || list.some((i) => i.status === 'draft'))
+              const canBill = remaining > 0n && !waitDraftCheck
+              const badge =
+                t.billing_status === 'billed' && issuedRemaining > 0n
+                  ? { label: '일부 청구', className: 'badge badge-info' }
+                  : BILLING_BADGE[t.billing_status]
               return (
                 <li key={t.id} className="stage-row">
                   <div>
@@ -255,13 +354,18 @@ function BillingStages({
                       {t.requirement ?? '지급 요건 없음'}
                       {t.due_date && ` · ${formatShortDate(t.due_date)}`}
                     </span>
+                    {t.billing_status === 'billed' && issuedRemaining > 0n && (
+                      <div className="muted small">
+                        청구됨 {formatWon(t.billed_amount)} · 남은 금액 {formatWon(issuedRemaining.toString())}
+                      </div>
+                    )}
                     {t.carried_amount !== '0' && (
                       <span className="carried small">이전 계약에서 이월 {formatWon(t.carried_amount)}</span>
                     )}
                   </div>
                   <span className={badge.className}>{badge.label}</span>
-                  {t.billing_status === 'unbilled' ? (
-                    <Link to={`/invoices/new?project=${project.id}`} className="btn btn-secondary btn-sm">
+                  {canBill ? (
+                    <Link to={`/invoices/new?project=${project.id}&term=${t.id}`} className="btn btn-secondary btn-sm">
                       청구하기
                     </Link>
                   ) : (
@@ -291,6 +395,8 @@ function BillingStages({
         </div>
         {invoices.isPending ? (
           <Loading />
+        ) : invoices.isError ? (
+          <LoadError error={invoices.error} onRetry={() => void invoices.refetch()} />
         ) : list.length === 0 ? (
           <EmptyState title="아직 청구한 내역이 없어요.">
             <Link to={`/invoices/new?project=${project.id}`} className="btn btn-secondary">
@@ -370,14 +476,163 @@ function ScheduleList({ tasks, onOpen }: { tasks: Task[]; onOpen: (id: string) =
   )
 }
 
+function TimelineView({
+  tasks,
+  projectStart,
+  projectDue,
+  onOpen,
+}: {
+  tasks: Task[]
+  projectStart: string | null
+  projectDue: string | null
+  onOpen: (id: string) => void
+}) {
+  const dated = tasks.filter((t) => t.due_date).sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''))
+  const undated = tasks.filter((t) => !t.due_date)
+  const today = todayIso()
+
+  if (dated.length === 0) {
+    return (
+      <div className="card">
+        <EmptyState title="마감일이 정해진 작업이 없어요.">
+          작업에 마감일을 넣으면 전체 기간 대비 진행 타임라인을 한눈에 볼 수 있어요.
+        </EmptyState>
+      </div>
+    )
+  }
+
+  const allDates = [
+    ...(projectStart ? [projectStart] : []),
+    ...(projectDue ? [projectDue] : []),
+    ...dated.map((t) => t.due_date!),
+    today,
+  ].sort()
+  const minMs = new Date(allDates[0]!).getTime()
+  const maxMs = Math.max(new Date(allDates[allDates.length - 1]!).getTime(), minMs + 86_400_000)
+  const span = maxMs - minMs
+  const pctOf = (iso: string) => Math.max(0, Math.min(100, ((new Date(iso).getTime() - minMs) / span) * 100))
+  const todayPct = pctOf(today)
+
+  const ticks = [0, 25, 50, 75, 100].map((p) => {
+    const d = new Date(minMs + (span * p) / 100)
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    return { p, label: formatMonthDay(iso) }
+  })
+
+  return (
+    <div className="card gantt-card">
+      <div className="gantt-toolbar">
+        <div className="gantt-legend">
+          <span><i className="gantt-dot is-done" />완료</span>
+          <span><i className="gantt-dot is-doing" />진행 중</span>
+          <span><i className="gantt-dot is-todo" />예정</span>
+          <span><i className="gantt-dot is-overdue" />마감 지남</span>
+        </div>
+        <span className="muted small">
+          {formatFullDate(allDates[0]!)} — {formatFullDate(allDates[allDates.length - 1]!)}
+        </span>
+      </div>
+
+      <div className="gantt-scroll">
+        <div className="gantt-grid">
+          <div className="gantt-head">
+            <div className="gantt-col-label muted small">작업 ({dated.length})</div>
+            <div className="gantt-axis">
+              {ticks.map((tk) => (
+                <span key={tk.p} className="gantt-tick" style={{ left: `${tk.p}%` }}>
+                  {tk.label}
+                </span>
+              ))}
+              <span className="gantt-today-pill" style={{ left: `${todayPct}%` }}>
+                오늘
+              </span>
+            </div>
+          </div>
+
+          <div className="gantt-body">
+            {dated.map((t, idx) => {
+              const prevDate = idx > 0 ? dated[idx - 1]!.due_date! : allDates[0]!
+              const startPct = Math.min(pctOf(prevDate), pctOf(t.due_date!))
+              const endPct = pctOf(t.due_date!)
+              const barLeft = Math.max(0, Math.min(startPct, 92))
+              const barWidth = Math.max(endPct - barLeft, 8)
+              const overdue = t.status !== 'done' && t.due_date! < today
+              const stateClass =
+                t.status === 'done'
+                  ? 'is-done'
+                  : overdue
+                    ? 'is-overdue'
+                    : t.status === 'doing'
+                      ? 'is-doing'
+                      : 'is-todo'
+
+              return (
+                <button key={t.id} type="button" className="gantt-row" onClick={() => onOpen(t.id)}>
+                  <div className="gantt-row-label">
+                    <i className={`gantt-dot ${stateClass}`} />
+                    <span className="gantt-row-title">{t.title}</span>
+                    <span className="gantt-row-date">{formatMonthDay(t.due_date!)}</span>
+                  </div>
+                  <div className="gantt-row-lane">
+                    {[25, 50, 75].map((g) => (
+                      <span key={g} className="gantt-gridline" style={{ left: `${g}%` }} aria-hidden="true" />
+                    ))}
+                    <span className="gantt-today-line" style={{ left: `${todayPct}%` }} aria-hidden="true" />
+                    <span
+                      className={`gantt-pill ${stateClass}`}
+                      style={{ left: `${barLeft}%`, width: `${Math.min(barWidth, 100 - barLeft)}%` }}
+                    >
+                      <span>{STATUS_LABELS[t.status]}</span>
+                    </span>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+
+      {undated.length > 0 && (
+        <div className="gantt-undated">
+          <span className="muted small">마감일 미정 ({undated.length})</span>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            {undated.map((t) => (
+              <button key={t.id} type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen(t.id)}>
+                {t.title}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** 09 프로젝트 상세 (칸반) */
 export function ProjectDetailPage() {
   const user = useOutletContext<User>()
   const { projectId = '' } = useParams()
   const project = useProject(projectId)
   const tasks = useTasks(projectId)
-  const [searchParams] = useSearchParams()
-  const [tab, setTab] = useState<Tab>(searchParams.get('tab') === 'schedule' ? 'schedule' : 'kanban')
+  const [searchParams, setSearchParams] = useSearchParams()
+  type SectionTab = 'work' | 'billing' | 'files' | 'share'
+  const rawSection = searchParams.get('section')
+  const section: SectionTab =
+    rawSection === 'billing' || rawSection === 'files' || rawSection === 'share' ? rawSection : 'work'
+  const setSection = (next: SectionTab) => {
+    const nextParams = new URLSearchParams(searchParams)
+    if (next === 'work') nextParams.delete('section')
+    else nextParams.set('section', next)
+    setSearchParams(nextParams, { replace: true })
+  }
+  const rawTab = searchParams.get('tab')
+  const tab: Tab = rawTab === 'schedule' || rawTab === 'timeline' ? rawTab : 'kanban'
+  const setTab = (next: Tab) => {
+    const nextParams = new URLSearchParams(searchParams)
+    if (next === 'kanban') nextParams.delete('tab')
+    else nextParams.set('tab', next)
+    setSearchParams(nextParams, { replace: true })
+  }
   const [editing, setEditing] = useState(false)
   const [addingTo, setAddingTo] = useState<TaskStatus | null>(null)
   const [openTaskId, setOpenTaskId] = useState<string | null>(null)
@@ -450,69 +705,138 @@ export function ProjectDetailPage() {
         <span>
           <span className="muted">미수액</span> <strong>{formatWon(p.outstanding_amount)}</strong>
         </span>
+        {p.start_date && p.due_date && p.contract_amount && BigInt(p.contract_amount) > 0n && (() => {
+          const days = Math.max(
+            1,
+            Math.round((new Date(p.due_date).getTime() - new Date(p.start_date).getTime()) / 86_400_000) + 1,
+          )
+          const daily = BigInt(p.contract_amount) / BigInt(days)
+          return (
+            <span>
+              <span className="muted">기간 대비 일당</span>{' '}
+              <strong>
+                {formatWon(daily.toString())} ({days}일)
+              </strong>
+            </span>
+          )
+        })()}
       </div>
 
-      <div className="tabs-row">
-        <FilterTabs
-          label="프로젝트 보기"
-          items={[
-            { value: 'kanban', label: '칸반' },
-            { value: 'schedule', label: '일정' },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-        <div className="head-actions">
-          <button type="button" className="btn btn-secondary" aria-expanded={boardOpen} onClick={toggleBoard}>
-            {boardOpen ? '접기 ▴' : '펼치기 ▾'}
+      <CompleteBanner project={p} />
+
+      <div className="period-segmented" role="tablist" aria-label="프로젝트 영역 선택" style={{ marginBottom: 20 }}>
+        {(
+          [
+            { key: 'work', label: '작업 (칸반·일정)' },
+            { key: 'billing', label: '청구·계약' },
+            { key: 'files', label: '자료·증빙' },
+            { key: 'share', label: '공유·수정' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={section === item.key}
+            className={section === item.key ? 'period-tab is-active' : 'period-tab'}
+            onClick={() => setSection(item.key)}
+          >
+            {item.label}
           </button>
-          {tab === 'kanban' && boardOpen && (
-            <button type="button" className="btn btn-secondary" onClick={() => setAddingTo('todo')}>
-              + 작업 추가
-            </button>
-          )}
-        </div>
+        ))}
       </div>
 
-      {!boardOpen ? (
-        <button type="button" className="board-collapsed" onClick={toggleBoard}>
-          {tasks.data
-            ? (['todo', 'doing', 'done'] as const)
-                .map((s) => `${STATUS_LABELS[s]} ${tasks.data.filter((t) => t.status === s).length}`)
-                .join(' · ')
-            : '작업'}
-          <span className="muted"> — 눌러서 펼치기</span>
-        </button>
-      ) : tasks.isPending ? (
-        <Loading />
-      ) : tasks.isError ? (
-        <LoadError error={tasks.error} onRetry={() => void tasks.refetch()} />
-      ) : tab === 'kanban' ? (
-        <KanbanBoard
-          projectId={p.id}
-          tasks={tasks.data}
-          user={user}
-          today={todayIso()}
-          addingTo={addingTo}
-          setAddingTo={setAddingTo}
-        />
-      ) : (
-        <ScheduleList tasks={tasks.data} onOpen={setOpenTaskId} />
+      {section === 'work' && (
+        <>
+          <div className="tabs-row">
+            <FilterTabs
+              label="프로젝트 보기"
+              items={[
+                { value: 'kanban', label: '칸반' },
+                { value: 'schedule', label: '일정' },
+                { value: 'timeline', label: '타임라인' },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+            <div className="head-actions">
+              <button type="button" className="btn btn-secondary" aria-expanded={boardOpen} onClick={toggleBoard}>
+                {boardOpen ? '접기 ▴' : '펼치기 ▾'}
+              </button>
+              {tab === 'kanban' && boardOpen && (
+                <button type="button" className="btn btn-secondary" onClick={() => setAddingTo('todo')}>
+                  + 작업 추가
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!boardOpen ? (
+            <button type="button" className="board-collapsed" onClick={toggleBoard}>
+              {tasks.data
+                ? (['todo', 'doing', 'done'] as const)
+                    .map((s) => `${STATUS_LABELS[s]} ${tasks.data.filter((t) => t.status === s).length}`)
+                    .join(' · ')
+                : '작업'}
+              <span className="muted"> — 눌러서 펼치기</span>
+            </button>
+          ) : tasks.isPending ? (
+            <Loading />
+          ) : tasks.isError ? (
+            <LoadError error={tasks.error} onRetry={() => void tasks.refetch()} />
+          ) : tab === 'kanban' ? (
+            <KanbanBoard
+              projectId={p.id}
+              tasks={tasks.data}
+              user={user}
+              today={todayIso()}
+              addingTo={addingTo}
+              setAddingTo={setAddingTo}
+            />
+          ) : tab === 'schedule' ? (
+            <ScheduleList tasks={tasks.data} onOpen={setOpenTaskId} />
+          ) : (
+            <TimelineView
+              tasks={tasks.data}
+              projectStart={p.start_date}
+              projectDue={p.due_date}
+              onOpen={setOpenTaskId}
+            />
+          )}
+        </>
       )}
 
-      <BillingStages
-        project={p}
-        onLinkContract={() => setLinkingContract('link')}
-        onReplaceContract={() => setLinkingContract('replace')}
-      />
+      {section === 'billing' && (
+        <>
+          <BillingStages
+            project={p}
+            onLinkContract={() => setLinkingContract('link')}
+            onReplaceContract={() => setLinkingContract('replace')}
+          />
+          <div className="notice notice-row" style={{ marginTop: 24 }}>
+            <FileIcon size={18} />
+            <p>작업을 완료해도 인보이스가 자동 발행되지는 않아요. 지급 단계의 요건을 확인한 뒤 &lsquo;청구하기&rsquo;를 눌러 주세요.</p>
+          </div>
+        </>
+      )}
+
+      {section === 'files' && (
+        <div className="stack">
+          <AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} />
+        </div>
+      )}
+
+      {section === 'share' && (
+        <div className="stack">
+          <ShareCard projectId={p.id} />
+          <RevisionCard projectId={p.id} included={p.included_revisions ?? null} />
+          <FeedbackCard projectId={p.id} tasks={tasks.data ?? []} />
+        </div>
+      )}
+
       {linkingContract && (
         <LinkContractDialog projectId={p.id} replacing={linkingContract === 'replace'} onClose={() => setLinkingContract(null)} />
       )}
-
-      <div className="notice notice-row" style={{ marginTop: 24 }}>
-        <FileIcon size={18} />
-        <p>작업을 완료해도 인보이스가 자동 발행되지는 않아요. 지급 단계의 요건을 확인한 뒤 &lsquo;청구하기&rsquo;를 눌러 주세요.</p>
-      </div>
 
       {editing && <EditProjectDialog project={p} onClose={() => setEditing(false)} />}
       {openTask && <TaskDialog key={openTask.id} task={openTask} onClose={() => setOpenTaskId(null)} />}
