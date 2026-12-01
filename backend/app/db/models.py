@@ -721,6 +721,8 @@ class ProjectMessage(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project_chat_sessions.id"))
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
+    attachment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attachments.id"))
     actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     actor_name: Mapped[str] = mapped_column(Text)
     actor_side: Mapped[str] = mapped_column(Text)

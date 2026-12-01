@@ -203,7 +203,7 @@ def delete_attachment(
     storage: FileStorage = Depends(get_storage),
 ) -> None:
     att = _owned_attachment(db, user.id, attachment_id)
-    from app.db.models import ClientDelivery, ClientDeliveryVersion
+    from app.db.models import ClientDelivery, ClientDeliveryVersion, ProjectMessage
 
     published = any(
         str(att.id) == x["id"]
@@ -214,8 +214,9 @@ def delete_attachment(
         )
         for x in v.payload["attachments"]
     )
-    if published:
-        raise AppError(409, "attachment_published", "제출된 결과물 버전의 파일은 삭제할 수 없습니다")
+    exchanged = db.scalar(select(ProjectMessage.id).where(ProjectMessage.attachment_id == att.id))
+    if published or exchanged:
+        raise AppError(409, "attachment_published", "공유 기록에 연결된 파일은 삭제할 수 없습니다")
     if att.invoice_id is not None:
         raise AppError(409, "attachment_linked", "this document is linked to an invoice")
     stored = db.get(StoredFile, att.file_id) if att.file_id else None

@@ -150,3 +150,8 @@ class ProjectMessageIn(MessageIn):
 
 class ChatActionIn(Input):
     action: Literal["accept", "decline", "close"]
+
+
+class RequestTaskIn(Input):
+    title: str = Field(min_length=1, max_length=200)
+    due_date: date | None = None

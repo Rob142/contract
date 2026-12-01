@@ -3,9 +3,10 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.core.clock import now_utc
 from app.core.errors import AppError, not_found
 from app.db.models import (
     ClientDelivery,
@@ -18,8 +19,11 @@ from app.db.models import (
     ClientReviewEvent,
     ExtraQuote,
     Project,
+    ProjectChatSession,
+    ProjectMessage,
     Task,
     User,
+    Workspace,
     WorkspaceMember,
 )
 from app.services.sharing import revision_counter
@@ -150,7 +154,34 @@ def project_out(db: Session, project_id: UUID, user_id: UUID) -> dict[str, Any]:
         if finance
         else None
     )
+    pending_chat = db.scalar(
+        select(ProjectChatSession).where(
+            ProjectChatSession.project_id == p.id,
+            ProjectChatSession.state == "pending",
+            ProjectChatSession.expires_at > now_utc(),
+        )
+    )
     return dict(
+        open_requests=db.scalar(
+            select(func.count())
+            .select_from(ProjectMessage)
+            .where(
+                ProjectMessage.project_id == p.id,
+                ProjectMessage.session_id.is_(None),
+                ProjectMessage.actor_side == "client",
+                ProjectMessage.task_id.is_(None),
+            )
+        )
+        or 0,
+        pending_chat=dict(
+            topic=pending_chat.topic,
+            requested_by_me=pending_chat.requested_by == user_id,
+            can_respond=bool(
+                (owner or (m and m.role != "viewer")) and ((pending_chat.requested_by == p.owner_id) != owner)
+            ),
+        )
+        if pending_chat
+        else None,
         agreement=dict(seq=quote.seq, payload=quote.payload, accepted_at=quote.accepted_at)
         if quote
         else None,
@@ -160,6 +191,7 @@ def project_out(db: Session, project_id: UUID, user_id: UUID) -> dict[str, Any]:
         due_date=p.due_date,
         owner=owner,
         workspace_id=link.workspace_id if link else None,
+        workspace_name=required(db, Workspace, link.workspace_id).name if link else None,
         approver_id=link.approver_id if link else None,
         can_manage=bool(m and m.role in ("owner", "admin")),
         can_write=bool(owner or (m and m.role != "viewer")),
@@ -181,6 +213,28 @@ def project_out(db: Session, project_id: UUID, user_id: UUID) -> dict[str, Any]:
         ],
         deliveries=versions_out(db, p.id),
         revisions=revision_counter(db, p).model_dump(),
+        invoices=[
+            dict(
+                id=r["invoice_id"],
+                number=r["invoice_no"],
+                title=r["title"],
+                status=r["status"],
+                due_date=r["due_date"],
+                total=str(r["total"]),
+                paid_amount=str(r["paid_amount"]),
+                balance=str(r["balance"]),
+            )
+            for r in db.execute(
+                text(
+                    "SELECT b.invoice_id, b.invoice_no, i.title, b.status, b.due_date, b.total, "
+                    "b.paid_amount, b.balance FROM v_invoice_balances b JOIN invoices i ON i.id=b.invoice_id "
+                    "WHERE b.project_id=:pid AND b.status IN ('issued','cancelled') ORDER BY i.created_at"
+                ),
+                {"pid": p.id},
+            ).mappings()
+        ]
+        if finance
+        else [],
         extra_quotes=[
             dict(
                 id=q.id,

@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -33,6 +33,7 @@ from app.db.models import (
     ExtraQuote,
     FreelancerProfile,
     Project,
+    ProjectMessage,
     StoredFile,
     Task,
     User,
@@ -465,6 +466,16 @@ def review(
         revision_request_id=rev.id if rev else None,
     )
     db.add(event)
+    if body.kind == "changes":
+        db.add(
+            ProjectMessage(
+                project_id=p.id,
+                actor_id=user.id,
+                actor_name=user.name,
+                actor_side="client",
+                body=f"[공식 수정 요청] {d.title} v{v.seq}\n{body.body}",
+            )
+        )
     record_audit(
         db,
         actor_id=user.id,
@@ -496,7 +507,12 @@ def client_file(
             )
             for x in v.payload["attachments"]
         )
-        if not published:
+        exchanged = db.scalar(
+            select(ProjectMessage.id).where(
+                ProjectMessage.project_id == pid, ProjectMessage.attachment_id == aid
+            )
+        )
+        if not published and not exchanged:
             raise not_found("file")
     f = db.get(StoredFile, a.file_id) if a.file_id else None
     if f is None:
@@ -843,3 +859,71 @@ def edit_draft(
         i.status = "sent"
     db.commit()
     return inquiry_out(db, i)
+
+
+@router.get("/inbox")
+def freelancer_inbox(user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> list[dict]:
+    """Counterparty actions requiring a freelancer response; no fabricated unread state."""
+    params = {"uid": user.id, "now": datetime.now(UTC)}
+    items = []
+    for row in db.execute(
+        text("""
+        SELECT p.id, p.name, s.id AS event_id, s.topic AS detail
+        FROM project_chat_sessions s JOIN projects p ON p.id=s.project_id
+        WHERE p.owner_id=:uid AND s.requested_by<>:uid AND s.state='pending' AND s.expires_at>:now
+        ORDER BY s.created_at
+    """),
+        params,
+    ).mappings():
+        items.append(
+            dict(
+                project_id=row["id"],
+                project_name=row["name"],
+                event_id=row["event_id"],
+                kind="conversation",
+                title="고객의 실시간 대화 요청",
+                detail=row["detail"],
+            )
+        )
+    for row in db.execute(
+        text("""
+        SELECT p.id, p.name, count(m.id) AS count
+        FROM project_messages m JOIN projects p ON p.id=m.project_id
+        WHERE p.owner_id=:uid AND m.actor_side='client' AND m.session_id IS NULL AND m.task_id IS NULL
+        GROUP BY p.id, p.name ORDER BY p.name
+    """),
+        params,
+    ).mappings():
+        items.append(
+            dict(
+                project_id=row["id"],
+                project_name=row["name"],
+                event_id=row["id"],
+                kind="conversation",
+                title="고객 요청사항 확인",
+                detail=f"작업 미등록 요청사항 {row['count']}건",
+            )
+        )
+    for row in db.execute(
+        text("""
+        SELECT p.id, p.name, v.id AS event_id, d.title
+        FROM client_delivery_versions v JOIN client_deliveries d ON d.id=v.delivery_id
+        JOIN projects p ON p.id=d.project_id JOIN client_review_events e ON e.version_id=v.id
+        WHERE p.owner_id=:uid AND e.kind='changes'
+        AND NOT EXISTS (SELECT 1 FROM client_delivery_versions newer WHERE newer.delivery_id=d.id
+                            AND newer.seq>v.seq)
+        ORDER BY e.created_at
+    """),
+        params,
+    ).mappings():
+        items.append(
+            dict(
+                project_id=row["id"],
+                project_name=row["name"],
+                event_id=row["event_id"],
+                kind="deliveries",
+                title="고객 수정 요청 처리",
+                detail=row["title"],
+            )
+        )
+    return items
