@@ -111,7 +111,11 @@ export function useRevisions(projectId: string) {
 
 export function useRevisionActions(projectId: string) {
   const qc = useQueryClient()
-  const refresh = () => qc.invalidateQueries({ queryKey: sharingKeys.revisions(projectId) })
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: sharingKeys.revisions(projectId) }),
+      qc.invalidateQueries({ queryKey: ['client-service'] }),
+    ])
   return {
     exclude: useMutation({
       mutationFn: ({ id, reason }: { id: string; reason: string }) =>
@@ -139,6 +143,7 @@ export function useAttachmentActions(projectId: string) {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: sharingKeys.attachments(projectId) })
     void qc.invalidateQueries({ queryKey: sharingKeys.evidence })
+    void qc.invalidateQueries({ queryKey: ['client-service'] })
   }
   return {
     addLink: useMutation({
@@ -228,7 +233,9 @@ export function usePortfolio() {
 }
 
 export function usePortfolioDraft() {
-  return useMutation({ mutationFn: (projectId: string) => api<PortfolioDraft>('POST', `/projects/${projectId}/portfolio-draft`) })
+  return useMutation({
+    mutationFn: (projectId: string) => api<PortfolioDraft>('POST', `/projects/${projectId}/portfolio-draft`),
+  })
 }
 
 export function usePortfolioActions() {

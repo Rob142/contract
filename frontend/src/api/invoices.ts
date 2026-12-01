@@ -21,7 +21,8 @@ export type PaymentTermInput = S['PaymentTermIn']
 
 export const invoiceKeys = {
   all: ['invoices'] as const,
-  list: (group: InvoiceGroup | 'all', month: string, projectId = '') => ['invoices', 'list', group, month, projectId] as const,
+  list: (group: InvoiceGroup | 'all', month: string, projectId = '') =>
+    ['invoices', 'list', group, month, projectId] as const,
   detail: (id: string) => ['invoices', 'detail', id] as const,
   candidates: (projectId: string) => ['invoices', 'candidates', projectId] as const,
 }
@@ -31,6 +32,7 @@ function invalidateBilling(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: invoiceKeys.all })
   void qc.invalidateQueries({ queryKey: projectKeys.projects })
   void qc.invalidateQueries({ queryKey: projectKeys.dashboard })
+  void qc.invalidateQueries({ queryKey: ['client-service'] })
 }
 
 export const invoicePdfUrl = (id: string, download = false) =>
@@ -105,7 +107,12 @@ function useInvoiceAction<TVars>(id: string, request: (vars: TVars) => Promise<I
 
 export function useIssueInvoice(id: string) {
   return useInvoiceAction(id, ({ dueDate, idempotencyKey }: { dueDate: string | null; idempotencyKey: string }) =>
-    api<InvoiceDetail>('POST', `/invoices/${id}/issue`, { due_date: dueDate }, { headers: { 'Idempotency-Key': idempotencyKey } }),
+    api<InvoiceDetail>(
+      'POST',
+      `/invoices/${id}/issue`,
+      { due_date: dueDate },
+      { headers: { 'Idempotency-Key': idempotencyKey } },
+    ),
   )
 }
 

@@ -1,4 +1,4 @@
-import { FreelancerClientPanel } from './ClientProjectView'
+import { ClientProjectView, FreelancerProjectTools, SharedProjectStatus } from './ClientProjectView'
 import { AttachmentsCard, FeedbackCard, RevisionCard, ShareCard } from '../components/ProjectSharePanels'
 import { useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
@@ -14,22 +14,20 @@ import {
   useUnlinkContract,
   useUpdateProject,
   type ProjectDetail,
-  type Task,
   type TaskStatus,
 } from '../api/projects'
 import { Dialog } from '../components/Dialog'
-import { TaskCalendar } from '../components/TaskCalendar'
 import { KanbanBoard } from '../components/KanbanBoard'
 import { UploadVersionButton } from '../components/UploadVersionButton'
 import { EditProjectDialog } from '../components/ProjectForm'
-import { TaskDialog, STATUS_LABELS } from '../components/TaskDialog'
-import { EmptyState, FilterTabs, LoadError, Loading } from '../components/ui'
+import { TaskDialog } from '../components/TaskDialog'
+import { EmptyState, LoadError, Loading } from '../components/ui'
 import { FileIcon } from '../components/icons'
 import { formatFullDate, formatMonthDay, formatShortDate, formatWon, todayIso } from '../lib/format'
 import { invoiceBadge } from '../lib/invoiceStatus'
 import { NotFoundPage } from './NotFoundPage'
 
-type Tab = 'kanban' | 'schedule'
+type Tab = 'kanban' | 'schedule' | 'deliveries' | 'conversation' | 'finance' | 'members'
 
 const PROJECT_STATUS: Record<ProjectDetail['status'], { label: string; className: string }> = {
   active: { label: '진행 중', className: 'badge badge-green' },
@@ -413,67 +411,40 @@ function BillingStages({
   )
 }
 
-/** 일정 탭: 작업 마감일을 달력에 표시한다. */
-function ScheduleCalendar({
-  tasks,
-  onOpen,
-  focusTaskId,
-}: {
-  tasks: Task[]
-  onOpen: (id: string) => void
-  focusTaskId: string | null
-}) {
-  const [month, setMonth] = useState(() =>
-    (tasks.find((task) => task.id === focusTaskId)?.due_date ?? todayIso()).slice(0, 7),
-  )
-  const undated = tasks.filter((task) => !task.due_date)
-  return (
-    <div className="card">
-      <h2 className="card-title">프로젝트 공유 일정</h2>
-      <p className="cs-note">
-        마감일이 있는 작업의 제목·기한·진행 상태는 이 프로젝트에 초대된 클라이언트도 볼 수 있습니다. 개인 메모나 비공개
-        일정은 대시보드의 나만의 일정에 등록하세요. 내부 체크리스트·단가는 공유되지 않습니다.
-      </p>
-      <TaskCalendar
-        month={month}
-        onMonthChange={setMonth}
-        today={todayIso()}
-        onOpen={onOpen}
-        entries={tasks
-          .filter((task) => task.due_date)
-          .map((task) => ({ id: task.id, title: task.title, dueDate: task.due_date!, status: task.status }))}
-      />
-      {undated.length > 0 && (
-        <section className="calendar-undated">
-          <h3>마감일 미정 · {undated.length}개</h3>
-          <p className="field-hint">아래 작업은 마감일을 정하면 달력에도 표시돼요.</p>
-          <ul className="row-list">
-            {undated.map((task) => (
-              <li key={task.id}>
-                <button type="button" className="schedule-row" onClick={() => onOpen(task.id)}>
-                  <strong>{task.title}</strong>
-                  <span className="muted">{STATUS_LABELS[task.status]}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
-  )
-}
-
 /** 09 프로젝트 상세 (칸반) */
 export function ProjectDetailPage() {
   const user = useOutletContext<User>()
   const { projectId = '' } = useParams()
   const project = useProject(projectId)
   const tasks = useTasks(projectId)
-  const [searchParams] = useSearchParams()
-  const [tab, setTab] = useState<Tab>(searchParams.get('tab') === 'schedule' ? 'schedule' : 'kanban')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab') ?? 'kanban'
+  const tab: Tab = ['kanban', 'schedule', 'deliveries', 'conversation', 'finance', 'members'].includes(requestedTab)
+    ? (requestedTab as Tab)
+    : 'kanban'
+  const setTab = (value: Tab) =>
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous)
+        next.set('tab', value)
+        next.delete('task')
+        return next
+      },
+      { replace: true },
+    )
   const [editing, setEditing] = useState(false)
   const [addingTo, setAddingTo] = useState<TaskStatus | null>(null)
-  const [openTaskId, setOpenTaskId] = useState<string | null>(searchParams.get('task'))
+  const openTaskId = searchParams.get('task')
+  const setOpenTaskId = (value: string | null) =>
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous)
+        if (value) next.set('task', value)
+        else next.delete('task')
+        return next
+      },
+      { replace: true },
+    )
   const [linkingContract, setLinkingContract] = useState<'link' | 'replace' | null>(null)
   const [boardOpen, setBoardOpen] = useState(loadBoardOpen)
   const toggleBoard = () => {
@@ -546,60 +517,106 @@ export function ProjectDetailPage() {
       </div>
 
       <CompleteBanner project={p} />
+      <SharedProjectStatus id={p.id} onOpen={setTab} />
 
-      <div className="tabs-row">
-        <FilterTabs
-          label="프로젝트 보기"
-          items={[
-            { value: 'kanban', label: '칸반' },
-            { value: 'schedule', label: '일정' },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
-        <div className="head-actions">
-          <button type="button" className="btn btn-secondary" aria-expanded={boardOpen} onClick={toggleBoard}>
-            {boardOpen ? '접기 ▴' : '펼치기 ▾'}
+      <nav className="cs-tabs" aria-label="프로젝트 메뉴">
+        {(
+          [
+            ['kanban', '일정·작업'],
+            ['schedule', '공유 캘린더'],
+            ['deliveries', '결과물·검수'],
+            ['conversation', '대화·자료'],
+            ['finance', '계약·정산'],
+            ['members', '참여자'],
+          ] as [Tab, string][]
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={tab === value ? 'active' : ''}
+            aria-pressed={tab === value}
+            onClick={() => setTab(value)}
+          >
+            {label}
           </button>
-          {tab === 'kanban' && boardOpen && (
-            <button type="button" className="btn btn-secondary" onClick={() => setAddingTo('todo')}>
-              + 작업 추가
+        ))}
+      </nav>
+      <p className="field-hint">공유 정보는 10초마다 갱신됩니다. 실시간 대화는 상대방 수락 후 열립니다.</p>
+      {tab === 'kanban' && (
+        <>
+          <div className="head-actions">
+            <button type="button" className="btn btn-secondary" aria-expanded={boardOpen} onClick={toggleBoard}>
+              {boardOpen ? '접기 ▴' : '펼치기 ▾'}
             </button>
+            {boardOpen && (
+              <button type="button" className="btn btn-secondary" onClick={() => setAddingTo('todo')}>
+                + 작업 추가
+              </button>
+            )}
+          </div>
+          {!boardOpen ? (
+            <button type="button" className="board-collapsed" onClick={toggleBoard}>
+              작업 목록 펼치기
+            </button>
+          ) : tasks.isPending ? (
+            <Loading />
+          ) : tasks.isError ? (
+            <LoadError error={tasks.error} onRetry={() => void tasks.refetch()} />
+          ) : (
+            <KanbanBoard
+              projectId={p.id}
+              tasks={tasks.data}
+              user={user}
+              today={todayIso()}
+              addingTo={addingTo}
+              setAddingTo={setAddingTo}
+            />
           )}
+        </>
+      )}
+      {tab === 'schedule' && (
+        <>
+          <ClientProjectView id={p.id} embedded section="schedule" onTaskOpen={setOpenTaskId} />
+          <FreelancerProjectTools id={p.id} section="schedule" />
+        </>
+      )}
+      {tab === 'deliveries' && (
+        <div className="stack">
+          <AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} />
+          <FreelancerProjectTools id={p.id} section="deliveries" />
+          <ClientProjectView id={p.id} embedded section="deliveries" />
+          <RevisionCard projectId={p.id} included={p.included_revisions ?? null} />
+          <details>
+            <summary>기존 공유 링크의 피드백·확인 기록</summary>
+            <FeedbackCard projectId={p.id} tasks={tasks.data ?? []} />
+          </details>
         </div>
-      </div>
-
-      {!boardOpen ? (
-        <button type="button" className="board-collapsed" onClick={toggleBoard}>
-          {tasks.data
-            ? (['todo', 'doing', 'done'] as const)
-                .map((s) => `${STATUS_LABELS[s]} ${tasks.data.filter((t) => t.status === s).length}`)
-                .join(' · ')
-            : '작업'}
-          <span className="muted"> — 눌러서 펼치기</span>
-        </button>
-      ) : tasks.isPending ? (
-        <Loading />
-      ) : tasks.isError ? (
-        <LoadError error={tasks.error} onRetry={() => void tasks.refetch()} />
-      ) : tab === 'kanban' ? (
-        <KanbanBoard
-          projectId={p.id}
-          tasks={tasks.data}
-          user={user}
-          today={todayIso()}
-          addingTo={addingTo}
-          setAddingTo={setAddingTo}
-        />
-      ) : (
-        <ScheduleCalendar tasks={tasks.data} onOpen={setOpenTaskId} focusTaskId={searchParams.get('task')} />
+      )}
+      {tab === 'conversation' && <ClientProjectView id={p.id} embedded section="conversation" />}
+      {tab === 'finance' && (
+        <>
+          <BillingStages
+            project={p}
+            onLinkContract={() => setLinkingContract('link')}
+            onReplaceContract={() => setLinkingContract('replace')}
+          />
+          <ClientProjectView id={p.id} embedded section="finance" />
+        </>
+      )}
+      {tab === 'members' && (
+        <div className="stack">
+          <FreelancerProjectTools id={p.id} section="members" />
+          <ClientProjectView id={p.id} embedded section="members" />
+          <details>
+            <summary>가입 없이 보는 기존 공유 링크</summary>
+            <p className="field-hint">
+              기업 참여자 연결과 별개의 익명 열람용 링크입니다. 익명 열람은 최종 승인이 아닙니다.
+            </p>
+            <ShareCard projectId={p.id} />
+          </details>
+        </div>
       )}
 
-      <BillingStages
-        project={p}
-        onLinkContract={() => setLinkingContract('link')}
-        onReplaceContract={() => setLinkingContract('replace')}
-      />
       {linkingContract && (
         <LinkContractDialog
           projectId={p.id}
@@ -607,14 +624,6 @@ export function ProjectDetailPage() {
           onClose={() => setLinkingContract(null)}
         />
       )}
-
-      <div className="stack" style={{ marginTop: 24 }}>
-        <ShareCard projectId={p.id} />
-        <AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} />
-        <FreelancerClientPanel id={p.id} />
-        <RevisionCard projectId={p.id} included={p.included_revisions ?? null} />
-        <FeedbackCard projectId={p.id} tasks={tasks.data ?? []} />
-      </div>
 
       <div className="notice notice-row" style={{ marginTop: 24 }}>
         <FileIcon size={18} />

@@ -46,7 +46,12 @@ export function ActionForm({
     setSaved(false)
     try {
       await onSubmit(data)
-      await qc.invalidateQueries({ queryKey: ['client-service'] })
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['client-service'] }),
+        qc.invalidateQueries({ queryKey: ['projects'] }),
+        qc.invalidateQueries({ queryKey: ['dashboard'] }),
+        qc.invalidateQueries({ queryKey: ['sharing'] }),
+      ])
       setSaved(true)
     } catch (err) {
       setError(err)
@@ -55,11 +60,7 @@ export function ActionForm({
     }
   }
   return (
-    <form
-      className={`cs-form ${className}`}
-      aria-label={title}
-      onSubmit={(e) => void submit(e)}
-    >
+    <form className={`cs-form ${className}`} aria-label={title} onSubmit={(e) => void submit(e)}>
       <h3>{title}</h3>
       {children}
       <ErrorNotice error={error} />
@@ -128,14 +129,7 @@ export function Area({
         {label}
         {required && ' *'}
       </span>
-      <textarea
-        className="input"
-        name={name}
-        defaultValue={value}
-        required={required}
-        maxLength={5000}
-        rows={3}
-      />
+      <textarea className="input" name={name} defaultValue={value} required={required} maxLength={5000} rows={3} />
     </label>
   )
 }
@@ -176,18 +170,12 @@ export function Check({
 }) {
   return (
     <label className="checkbox">
-      <input
-        type="checkbox"
-        name={name}
-        value={value}
-        defaultChecked={checked}
-      />
+      <input type="checkbox" name={name} value={value} defaultChecked={checked} />
       {label}
     </label>
   )
 }
-export const str = (data: FormData, key: string) =>
-  String(data.get(key) ?? '').trim()
+export const str = (data: FormData, key: string) => String(data.get(key) ?? '').trim()
 export const roles: [string, string][] = [
   ['owner', '소유자'],
   ['admin', '관리자'],
@@ -215,9 +203,5 @@ export const STATES: Record<string, string> = {
   archived: '보관',
 }
 export function State({ value }: { value: string }) {
-  return (
-    <span className={`cs-state cs-state-${value}`}>
-      {STATES[value] ?? value}
-    </span>
-  )
+  return <span className={`cs-state cs-state-${value}`}>{STATES[value] ?? value}</span>
 }

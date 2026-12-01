@@ -7,10 +7,20 @@ import { TaskCalendar } from '../components/TaskCalendar'
 import { QuoteDetails } from './InquiriesView'
 
 const todayKey = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
-export function ClientProjectView({ id }: { id: string }) {
+export function ClientProjectView({
+  id,
+  section,
+  embedded = false,
+  onTaskOpen,
+}: {
+  id: string
+  section?: 'schedule' | 'deliveries' | 'conversation' | 'finance' | 'members'
+  embedded?: boolean
+  onTaskOpen?: (id: string) => void
+}) {
   const result = useCS<ClientProject>(`/projects/${id}`)
   const [params, setParams] = useSearchParams()
-  const requestedTab = params.get('tab') ?? 'overview'
+  const requestedTab = section ?? params.get('tab') ?? 'overview'
   const tab = ['overview', 'schedule', 'deliveries', 'conversation', 'finance', 'members'].includes(requestedTab)
     ? requestedTab
     : 'overview'
@@ -30,40 +40,45 @@ export function ClientProjectView({ id }: { id: string }) {
   const current = p.deliveries.filter((d) => d.current)
   return (
     <div className="cs-project">
-      <div className="cs-section-head">
-        <div>
-          <State value={p.status} />
-          <h2>{p.name}</h2>
-          <p>
-            {p.freelancer_name} · {p.due_date ?? '마감일 미정'}
-          </p>
-        </div>
-        {p.owner && (
-          <Link className="btn btn-secondary" to={`/projects/${id}`}>
-            프리랜서 작업 관리
-          </Link>
-        )}
-      </div>
-      <nav className="cs-tabs" aria-label="프로젝트 메뉴">
-        {[
-          ['overview', '개요'],
-          ['schedule', '일정·작업'],
-          ['deliveries', '결과물·검수'],
-          ['conversation', '대화·자료'],
-          ['finance', '계약·정산'],
-          ['members', '참여자'],
-        ].map(([v, l]) => (
-          <button
-            className={tab === v ? 'active' : ''}
-            key={v}
-            type="button"
-            aria-pressed={tab === v}
-            onClick={() => setTab(v!)}
-          >
-            {l}
-          </button>
-        ))}
-      </nav>
+      {!embedded && (
+        <>
+          <div className="cs-section-head">
+            <div>
+              <State value={p.status} />
+              <h2>{p.name}</h2>
+              <p>
+                {p.freelancer_name} · {p.due_date ?? '마감일 미정'}
+              </p>
+            </div>
+            {p.owner && (
+              <Link className="btn btn-secondary" to={`/projects/${id}`}>
+                프리랜서 작업 관리
+              </Link>
+            )}
+          </div>
+          <nav className="cs-tabs" aria-label="프로젝트 메뉴">
+            {[
+              ['overview', '개요'],
+              ['schedule', '일정·작업'],
+              ['deliveries', '결과물·검수'],
+              ['conversation', '대화·자료'],
+              ['finance', '계약·정산'],
+              ['members', '참여자'],
+            ].map(([v, l]) => (
+              <button
+                className={tab === v ? 'active' : ''}
+                key={v}
+                type="button"
+                aria-pressed={tab === v}
+                onClick={() => setTab(v!)}
+              >
+                {l}
+              </button>
+            ))}
+          </nav>
+        </>
+      )}
+      {!embedded && <SharedProjectStatus id={id} onOpen={setTab} />}
       {tab === 'overview' && (
         <>
           <div className="cs-kpis">
@@ -117,7 +132,11 @@ export function ClientProjectView({ id }: { id: string }) {
             이곳에 표시되지 않습니다.
           </p>
           <TaskCalendar
-            month={month}
+            month={
+              params.get('task')
+                ? (p.tasks.find((t) => t.id === params.get('task'))?.due_date?.slice(0, 7) ?? month)
+                : month
+            }
             onMonthChange={setMonth}
             today={todayKey()}
             entries={[
@@ -139,13 +158,23 @@ export function ClientProjectView({ id }: { id: string }) {
             ]}
             onOpen={(entryId) => {
               if (p.deliveries.some((d) => d.id === entryId)) setTab('deliveries')
+              else if (p.owner) onTaskOpen?.(entryId)
             }}
           />
           {p.tasks.map((t) => (
             <div className="cs-task" key={t.id}>
               <div>
                 <State value={t.status} />
-                <strong>{t.title}</strong>
+                <strong>
+                  {p.owner && onTaskOpen ? (
+                    <button type="button" className="btn btn-secondary" onClick={() => onTaskOpen(t.id)}>
+                      {t.title}
+                    </button>
+                  ) : (
+                    t.title
+                  )}
+                </strong>
+                {p.owner && !t.client_visible && <small>프리랜서 내부 작업</small>}
                 <small>{t.due_date ? `${t.due_date}까지` : '기한 없음'}</small>
               </div>
               {p.can_write && t.label === '고객 자료' && t.status !== 'done' && (
@@ -313,6 +342,24 @@ export function ClientProjectView({ id }: { id: string }) {
                 계약에서 요구하는 최종 승인은 해당 버전 기록을 청구 근거로 확인하세요. 실제 입금 여부나 결제 완료를
                 자동으로 표시하지 않습니다.
               </p>
+              <h4>발행된 청구와 입금 기록</h4>
+              {!p.invoices?.length && (
+                <p>발행된 청구서가 없습니다. 작성 중인 청구 초안은 클라이언트에게 보이지 않습니다.</p>
+              )}
+              {p.invoices?.map((invoice) => (
+                <div className="cs-member" key={invoice.id}>
+                  <strong>
+                    {invoice.number} · {invoice.title}
+                  </strong>
+                  <p>
+                    {invoice.status === 'cancelled'
+                      ? '취소된 청구'
+                      : `청구 ${money(invoice.total)} · 기록된 입금 ${money(invoice.paid_amount)} · 잔액 ${money(invoice.balance)}`}
+                  </p>
+                  <p>지급 기한 {invoice.due_date ?? '미정'}</p>
+                  {p.owner && <Link to={`/invoices/${invoice.id}`}>청구 상세·입금 기록 관리</Link>}
+                </div>
+              ))}
               {p.extra_quotes.map((q) => (
                 <div className="cs-member" key={q.id}>
                   <h4>
@@ -390,18 +437,35 @@ function ProjectMembers({ p }: { p: ClientProject }) {
     </section>
   )
 }
-export function FreelancerClientPanel({ id }: { id: string }) {
+export function FreelancerProjectTools({
+  id,
+  section,
+}: {
+  id: string
+  section: 'members' | 'schedule' | 'deliveries'
+}) {
   const p = useCS<ClientProject>(`/projects/${id}`)
-  const attachments = useCS<{ id: string; title: string; kind: string }[]>(`/projects/${id}/owner-attachments`)
+  const attachments = useCS<{ id: string; title: string; kind: string }[]>(
+    `/projects/${id}/owner-attachments`,
+    section === 'deliveries',
+  )
   const [invite, setInvite] = useState('')
   if (p.isPending) return <p role="status">클라이언트 연결을 불러오는 중…</p>
   if (p.error || !p.data) return <ErrorNotice error={p.error} />
   const data = p.data
   return (
     <section className="cs-card">
-      <h2>클라이언트 협업 · MVP</h2>
-      <p>내부 작업과 파일은 자동 공개하지 않습니다. 아래에서 공개할 일정과 제출할 결과물을 선택하세요.</p>
-      {!data.workspace_id && (
+      <h2>
+        {section === 'members' ? '클라이언트 연결' : section === 'schedule' ? '작업 공개 범위' : '고객에게 결과물 제출'}
+      </h2>
+      <p>
+        {section === 'members'
+          ? '기업 워크스페이스 연결을 수락한 담당자와 이 프로젝트에서 함께 작업합니다.'
+          : section === 'schedule'
+            ? '마감일이 있는 일정은 공유됩니다. 기한 없는 내부 작업은 선택한 항목만 공개됩니다.'
+            : '파일을 등록한 뒤 전달할 결과물을 선택해 제출하세요. 제출한 버전과 고객 검수 이력이 아래에 이어집니다.'}
+      </p>
+      {section === 'members' && !data.workspace_id && (
         <>
           <ActionForm
             title="기존 프로젝트를 클라이언트와 연결"
@@ -426,77 +490,152 @@ export function FreelancerClientPanel({ id }: { id: string }) {
           )}
         </>
       )}
-      <details>
-        <summary>기한 없는 작업 추가 공개</summary>
+      {section === 'members' && data.workspace_id && (
+        <p className="cs-note">
+          연결된 클라이언트: <strong>{data.workspace_name ?? '기업 워크스페이스'}</strong> · 대화·자료와 결과물·검수
+          탭을 양쪽이 함께 사용합니다.
+        </p>
+      )}
+      {section === 'schedule' && (
+        <details>
+          <summary>기한 없는 작업 추가 공개</summary>
+          <ActionForm
+            title="캘린더 외에 추가 공개할 작업"
+            label="추가 공개 작업 저장"
+            onSubmit={(d) =>
+              cs('PUT', `/projects/${id}/published-tasks`, {
+                task_ids: d.getAll('tasks'),
+              })
+            }
+          >
+            {data.tasks
+              .filter((t) => !t.due_date)
+              .map((t) => (
+                <Check
+                  key={t.id}
+                  name="tasks"
+                  value={t.id}
+                  label={`${t.title} · ${t.due_date ?? '기한 없음'}`}
+                  checked={t.client_visible}
+                />
+              ))}
+            <p className="field-hint">
+              마감일이 있는 작업은 프로젝트 캘린더에서 항상 공유됩니다. 여기서는 기한 없는 작업만 추가로 공개합니다.
+              내부 메모·단가·체크리스트는 공개되지 않습니다.
+            </p>
+          </ActionForm>
+        </details>
+      )}
+      {section === 'deliveries' && (
         <ActionForm
-          title="캘린더 외에 추가 공개할 작업"
-          label="추가 공개 작업 저장"
+          title="결과물 제출·새 버전 전달"
+          label="선택한 결과물을 클라이언트에게 제출"
           onSubmit={(d) =>
-            cs('PUT', `/projects/${id}/published-tasks`, {
-              task_ids: d.getAll('tasks'),
+            cs('POST', `/projects/${id}/deliveries`, {
+              title: str(d, 'title'),
+              note: str(d, 'note'),
+              attachment_ids: d.getAll('attachments'),
+              due_date: str(d, 'due_date') || null,
+              delivery_id: str(d, 'delivery_id') || null,
             })
           }
         >
-          {data.tasks
-            .filter((t) => !t.due_date)
-            .map((t) => (
-              <Check
-                key={t.id}
-                name="tasks"
-                value={t.id}
-                label={`${t.title} · ${t.due_date ?? '기한 없음'}`}
-                checked={t.client_visible}
-              />
-            ))}
-          <p className="field-hint">
-            마감일이 있는 작업은 프로젝트 캘린더에서 항상 공유됩니다. 여기서는 기한 없는 작업만 추가로 공개합니다. 내부
-            메모·단가·체크리스트는 공개되지 않습니다.
-          </p>
+          <Select
+            label="결과물 묶음"
+            name="delivery_id"
+            options={[
+              ['', '새 결과물'],
+              ...data.deliveries
+                .filter((v) => v.current)
+                .map((v) => [v.delivery_id, `${v.title} · 다음 버전`] as [string, string]),
+            ]}
+          />
+          <Input label="결과물 제목 (새 결과물에 적용)" name="title" required />
+          <Area label="제출 설명·이번 변경 사항" name="note" />
+          <Input label="검수 요청 기한" name="due_date" type="date" />
+          <fieldset>
+            <legend>전달할 첨부 결과물 (1개 이상)</legend>
+            <button type="button" className="btn btn-secondary" onClick={() => void attachments.refetch()}>
+              첨부 목록 새로고침
+            </button>
+            {attachments.data
+              ?.filter((a) => a.kind === 'deliverable')
+              .map((a) => (
+                <Check key={a.id} name="attachments" value={a.id} label={a.title} />
+              ))}
+            {!attachments.data?.length && <p>먼저 기존 결과물·첨부 영역에서 파일이나 링크를 추가해 주세요.</p>}
+          </fieldset>
+          <p className="cs-note">제출된 버전의 파일은 이력 보존을 위해 삭제할 수 없습니다. 새 버전으로 변경하세요.</p>
         </ActionForm>
-      </details>
-      <ActionForm
-        title="결과물 제출·새 버전 전달"
-        label="선택한 결과물을 클라이언트에게 제출"
-        onSubmit={(d) =>
-          cs('POST', `/projects/${id}/deliveries`, {
-            title: str(d, 'title'),
-            note: str(d, 'note'),
-            attachment_ids: d.getAll('attachments'),
-            due_date: str(d, 'due_date') || null,
-            delivery_id: str(d, 'delivery_id') || null,
-          })
-        }
-      >
-        <Select
-          label="결과물 묶음"
-          name="delivery_id"
-          options={[
-            ['', '새 결과물'],
-            ...data.deliveries
-              .filter((v) => v.current)
-              .map((v) => [v.delivery_id, `${v.title} · 다음 버전`] as [string, string]),
-          ]}
-        />
-        <Input label="결과물 제목 (새 결과물에 적용)" name="title" required />
-        <Area label="제출 설명·이번 변경 사항" name="note" />
-        <Input label="검수 요청 기한" name="due_date" type="date" />
-        <fieldset>
-          <legend>전달할 첨부 결과물 (1개 이상)</legend>
-          <button type="button" className="btn btn-secondary" onClick={() => void attachments.refetch()}>
-            첨부 목록 새로고침
+      )}
+    </section>
+  )
+}
+
+export function SharedProjectStatus({
+  id,
+  onOpen,
+}: {
+  id: string
+  onOpen: (section: 'members' | 'conversation' | 'deliveries') => void
+}) {
+  const result = useCS<ClientProject>(`/projects/${id}`)
+  const p = result.data
+  if (!p) return <ErrorNotice error={result.error} />
+  const changes = p.deliveries.filter((d) => d.current && d.state === 'changes').length
+  const pending = p.deliveries.filter((d) => d.current && d.state === 'pending').length
+  return (
+    <section className="cs-note" aria-label="프로젝트 연결 상태">
+      <p>
+        <strong>클라이언트 협업 상태</strong> ·{' '}
+        {p.workspace_id ? `연결된 클라이언트: ${p.workspace_name}` : '클라이언트 미연결'}
+      </p>
+      {!p.workspace_id && (
+        <>
+          <p>
+            아직 상대방이 들어온 공동 작업 공간이 아닙니다. 참여자 탭에서 담당자에게 연결 초대를 보내고 수락받으세요.
+          </p>
+          <button type="button" className="btn btn-secondary" onClick={() => onOpen('members')}>
+            클라이언트 연결하기
           </button>
-          {attachments.data
-            ?.filter((a) => a.kind === 'deliverable')
-            .map((a) => (
-              <Check key={a.id} name="attachments" value={a.id} label={a.title} />
-            ))}
-          {!attachments.data?.length && <p>먼저 기존 결과물·첨부 영역에서 파일이나 링크를 추가해 주세요.</p>}
-        </fieldset>
-        <p className="cs-note">제출된 버전의 파일은 이력 보존을 위해 삭제할 수 없습니다. 새 버전으로 변경하세요.</p>
-      </ActionForm>
-      <Link to={`/client/projects/${id}`} className="btn btn-secondary">
-        제출 이력·고객 의견 확인
-      </Link>
+        </>
+      )}
+      {p.pending_chat && (
+        <p>
+          {p.pending_chat.can_respond ? '상대방이 실시간 대화를 요청했습니다' : '상대방의 채팅 수락 대기'} ·{' '}
+          {p.pending_chat.topic}{' '}
+          <button type="button" className="btn btn-secondary" onClick={() => onOpen('conversation')}>
+            대화 요청 확인
+          </button>
+        </p>
+      )}
+      {p.owner && p.open_requests > 0 && (
+        <p>
+          작업 미등록 고객 요청사항 {p.open_requests}건 ·{' '}
+          <button type="button" className="btn btn-secondary" onClick={() => onOpen('conversation')}>
+            요청 확인·작업 등록
+          </button>
+        </p>
+      )}
+      {p.owner && changes > 0 && (
+        <p>
+          고객의 수정 요청 {changes}건 ·{' '}
+          <button type="button" className="btn btn-secondary" onClick={() => onOpen('deliveries')}>
+            수정 내용 확인·새 버전 제출
+          </button>
+        </p>
+      )}
+      {!p.owner && pending > 0 && (
+        <p>
+          검수 대기 결과물 {pending}건 ·{' '}
+          <button type="button" className="btn btn-secondary" onClick={() => onOpen('deliveries')}>
+            결과물 확인
+          </button>
+        </p>
+      )}
+      <small>
+        요청사항·자료·작업·검수 결과를 양쪽 화면에서 이어서 처리합니다. 일반 공유 정보는 10초마다 갱신됩니다.
+      </small>
     </section>
   )
 }

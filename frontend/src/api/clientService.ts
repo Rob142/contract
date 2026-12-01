@@ -1,17 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './client'
 
-export const cs = <T>(
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-  path: string,
-  body?: unknown,
-) => api<T>(method, `/client-service${path}`, body)
+export const cs = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
+  api<T>(method, `/client-service${path}`, body)
 export const useCS = <T>(path: string, enabled = true) =>
   useQuery({
     queryKey: ['client-service', path],
     queryFn: () => cs<T>('GET', path),
     enabled,
     retry: false,
+    refetchInterval: path === '/inbox' || /\/(projects|inquiries)(\/|\?|$)/.test(path) ? 10_000 : false,
   })
 export type Workspace = { id: string; name: string; role: string }
 export type Member = { id: string; name: string; email: string; role: string }
@@ -97,6 +95,9 @@ export type ClientProject = {
   due_date: string | null
   owner: boolean
   workspace_id: string | null
+  workspace_name: string | null
+  open_requests: number
+  pending_chat: { topic: string; requested_by_me: boolean; can_respond: boolean } | null
   approver_id: string | null
   can_manage: boolean
   can_write: boolean
@@ -111,6 +112,16 @@ export type ClientProject = {
     used: number
     remaining: number | null
   }
+  invoices: {
+    id: string
+    number: string | null
+    title: string
+    status: string
+    due_date: string | null
+    total: string
+    paid_amount: string
+    balance: string
+  }[]
   extra_quotes: {
     id: string
     title: string

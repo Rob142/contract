@@ -31,6 +31,7 @@ export const keys = {
 function invalidateProjectViews(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: keys.projects })
   void qc.invalidateQueries({ queryKey: keys.dashboard })
+  void qc.invalidateQueries({ queryKey: ['client-service'] })
 }
 
 // ---------------------------------------------------------------- 조회
@@ -46,12 +47,18 @@ export function useProjects(status: ProjectStatus | 'all') {
 }
 
 export function useProject(id: string, enabled = true) {
-  return useQuery({ queryKey: keys.project(id), queryFn: () => api<ProjectDetail>('GET', `/projects/${id}`), enabled })
+  return useQuery({
+    queryKey: keys.project(id),
+    refetchInterval: 10_000,
+    queryFn: () => api<ProjectDetail>('GET', `/projects/${id}`),
+    enabled,
+  })
 }
 
 export function useTasks(projectId: string) {
   return useQuery({
     queryKey: keys.tasks(projectId),
+    refetchInterval: 10_000,
     queryFn: () => api<Task[]>('GET', `/projects/${projectId}/tasks`),
   })
 }
