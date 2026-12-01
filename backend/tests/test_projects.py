@@ -330,3 +330,172 @@ def test_dashboard_todos_link_next_actions(client: TestClient) -> None:
     # 계약서 목록에서 연결된 프로젝트로 갈 수 있다
     contracts = client.get(f"{API}/contracts").json()["items"]
     assert contracts[0]["project_id"] == project["id"]
+
+
+def test_f16_dashboard_prioritizes_client_revision_and_feedback_todos(client: TestClient) -> None:
+    register(client)
+    p = make_project(client, included_revisions=1)
+    soon = today() + timedelta(days=1)
+    for i in range(9):
+        add_task(client, p["id"], f"작업 {i}", due_date=soon.isoformat())
+    first_task = client.get(f"{API}/projects/{p['id']}/tasks").json()[0]
+
+    token = client.post(f"{API}/projects/{p['id']}/share-link").json()["token"]
+    client.post(f"{API}/public/p/{token}/revision-requests", json={"body": "1차 수정"})
+    client.post(f"{API}/public/p/{token}/revision-requests", json={"body": "2차 초과 수정"})
+
+    # 10일 전 피드백도 미답변이면 대시보드 할 일에 표시된다 (append-only 테이블이므로 INSERT로 시드)
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO task_feedback (project_id, task_id, author_role, author_name, body, created_at) "
+                "VALUES (:pid, :tid, 'client', '클라이언트', '예전 피드백', now() - interval '10 days')"
+            ),
+            {"pid": p["id"], "tid": first_task["id"]},
+        )
+
+    todos = client.get(f"{API}/dashboard").json()["todos"]
+    assert len(todos) == 8
+    kinds = [t["kind"] for t in todos]
+    assert "client_revision" in kinds and "client_feedback" in kinds
+    assert todos[0]["kind"] == "client_revision" and todos[0]["tone"] == "warning"
+
+
+def test_p_be_06_decimal_stage_ratios_extraction_and_project_draft(client: TestClient) -> None:
+    from decimal import Decimal
+
+    from app.extraction.fields import TextLine, find_fields
+    from app.services.payment_terms import parse_payment_terms
+    from tests.pdfs import text_pdf
+    from tests.test_contracts import CONTRACT_LINES, run_worker_once, upload
+    from tests.test_invoices import key
+
+    lines = [
+        TextLine(
+            "p1-b001",
+            "계약 체결 후 선금 12.5%, 중간 검수 후 중도금 37.5%, 최종 검수 후 잔금 50.0%를 지급한다.",
+        )
+    ]
+    found = {f.key: f for f in find_fields(lines)}
+    assert found["payment_terms"].value == (
+        "계약 체결 후 선금 12.5% · 중간 검수 후 중도금 37.5% · 최종 검수 후 잔금 50%"
+    )
+
+    parsed = parse_payment_terms(found["payment_terms"].value, Decimal(1000000))
+    assert [(t.stage, t.label, t.ratio, t.amount) for t in parsed] == [
+        ("deposit", "선금 12.5%", Decimal("12.5"), Decimal(125000)),
+        ("interim", "중도금 37.5%", Decimal("37.5"), Decimal(375000)),
+        ("balance", "잔금 50%", Decimal("50"), Decimal(500000)),
+    ]
+
+    # 100원처럼 원 단위로 나누어떨어지지 않아도 합계가 정확히 일치한다
+    odd = parse_payment_terms("선금 12.5%, 중도금 37.5%, 잔금 50%", Decimal(100))
+    assert [t.amount for t in odd] == [Decimal(12), Decimal(37), Decimal(51)]
+    assert sum(t.amount for t in odd) == Decimal(100)
+
+    # 범위 밖 소수점 비율은 무시한다
+    assert parse_payment_terms("선금 0.0%, 잔금 100.5%", Decimal(1000000)) == []
+
+    register(client)
+    contract_id = upload(client, text_pdf([CONTRACT_LINES]), title="소수점 비율 계약서").json()["contract"][
+        "id"
+    ]
+    run_worker_once()
+    due = (today() + timedelta(days=14)).isoformat()
+    confirm_res = client.patch(
+        f"{API}/contracts/{contract_id}/fields",
+        json={
+            "values": {
+                "contract_amount": "1000000",
+                "final_due_date": due,
+                "payment_terms": "선금 12.5%, 중도금 37.5%, 잔금 50%",
+            },
+            "confirm": True,
+        },
+    )
+    assert confirm_res.status_code == 200
+
+    draft = client.post(f"{API}/contracts/{contract_id}/project-draft").json()
+    assert [(t["label"], t["ratio"], t["amount"]) for t in draft["payment_terms"]] == [
+        ("선금 12.5%", "12.5", "125000"),
+        ("중도금 37.5%", "37.5", "375000"),
+        ("잔금 50%", "50", "500000"),
+    ]
+    proj = client.post(
+        f"{API}/contracts/{contract_id}/project",
+        json={
+            "name": draft["name"],
+            "new_client_name": "소수점 클라이언트",
+            "job_type": draft["job_type"],
+            "start_date": draft["start_date"],
+            "due_date": draft["due_date"],
+            "contract_amount": draft["contract_amount"],
+            "payment_terms": [
+                {k: t[k] for k in ("stage", "label", "ratio", "amount", "requirement")}
+                for t in draft["payment_terms"]
+            ],
+        },
+        headers=key(),
+    )
+    assert proj.status_code == 201, proj.text
+
+
+def test_new_be_01_sub_hundredth_percent_ratio_project_draft_and_create(client: TestClient) -> None:
+    from decimal import Decimal
+
+    from app.services.payment_terms import parse_payment_terms
+    from tests.pdfs import text_pdf
+    from tests.test_contracts import CONTRACT_LINES, run_worker_once, upload
+    from tests.test_invoices import key
+
+    parsed = parse_payment_terms("선금 0.001%, 잔금 99.999%", Decimal(1000000))
+    assert [(t.label, t.ratio, t.amount) for t in parsed] == [
+        ("선금 0.001%", None, Decimal(10)),
+        ("잔금 99.999%", Decimal("100.00"), Decimal(999990)),
+    ]
+
+    register(client)
+    contract_id = upload(client, text_pdf([CONTRACT_LINES]), title="초소수점 비율 계약서").json()[
+        "contract"
+    ]["id"]
+    run_worker_once()
+    due = (today() + timedelta(days=14)).isoformat()
+    confirm_res = client.patch(
+        f"{API}/contracts/{contract_id}/fields",
+        json={
+            "values": {
+                "contract_amount": "1000000",
+                "final_due_date": due,
+                "payment_terms": "선금 0.001%, 잔금 99.999%",
+            },
+            "confirm": True,
+        },
+    )
+    assert confirm_res.status_code == 200
+
+    draft_res = client.post(f"{API}/contracts/{contract_id}/project-draft")
+    assert draft_res.status_code == 200, draft_res.text
+    draft = draft_res.json()
+    assert [(t["label"], t["ratio"], t["amount"]) for t in draft["payment_terms"]] == [
+        ("선금 0.001%", None, "10"),
+        ("잔금 99.999%", "100.00", "999990"),
+    ]
+
+    proj_res = client.post(
+        f"{API}/contracts/{contract_id}/project",
+        json={
+            "name": draft["name"],
+            "new_client_name": "초소수점 클라이언트",
+            "job_type": draft["job_type"],
+            "start_date": draft["start_date"],
+            "due_date": draft["due_date"],
+            "contract_amount": draft["contract_amount"],
+            "payment_terms": [
+                {k: t[k] for k in ("stage", "label", "ratio", "amount", "requirement")}
+                for t in draft["payment_terms"]
+            ],
+        },
+        headers=key(),
+    )
+    assert proj_res.status_code == 201, proj_res.text
+    assert [t["amount"] for t in proj_res.json()["payment_terms"]] == ["10", "999990"]

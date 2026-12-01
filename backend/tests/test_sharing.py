@@ -3,9 +3,10 @@
 import io
 import threading
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes.public import get_write_limiter
+from app.api.routes.public import get_view_event_limiter, get_write_limiter
 from tests.conftest import register
 from tests.test_projects import add_task, make_project
 
@@ -39,7 +40,18 @@ def test_template_creates_steps_by_job_type(client: TestClient) -> None:
     assert {t["source"] for t in tasks} == {"template"}
     assert make_project(client, use_template=False)["total_tasks"] == 0
     templates = {t["job_type"]: t["steps"] for t in client.get(f"{API}/job-templates").json()}
-    assert set(templates) == {"dev", "design", "video", "marketing"}
+    assert set(templates) == {
+        "dev",
+        "design",
+        "video",
+        "marketing",
+        "writing",
+        "translation",
+        "education",
+        "consulting",
+        "photography",
+        "other",
+    }
 
 
 def test_share_link_lifecycle(client: TestClient) -> None:
@@ -293,3 +305,129 @@ def test_other_owners_cannot_touch_sharing(client: TestClient) -> None:
     assert client.get(f"{API}/projects/{p['id']}/attachments").status_code == 404
     assert client.delete(f"{API}/attachments/{att['id']}").status_code == 404
     assert client.get(f"{API}/projects/{p['id']}/revisions").status_code == 404
+
+
+def test_f06_attachment_magic_bytes_validation(client: TestClient) -> None:
+    from app.db.models import StoredFile
+    from app.db.session import get_sessionmaker
+
+    p, _ = setup_shared(client)
+    base = f"{API}/projects/{p['id']}/attachments/file"
+
+    for fname, content in [
+        ("ok.png", b"\x89PNG\r\n\x1a\nrest"),
+        ("ok.jpg", b"\xff\xd8\xff\xe0rest"),
+        ("note.txt", "안녕하세요 hello".encode()),
+    ]:
+        ok = client.post(base, files={"file": (fname, io.BytesIO(content), "application/octet-stream")})
+        assert ok.status_code == 201, ok.text
+
+    with get_sessionmaker()() as db:
+        before = db.query(StoredFile).count()
+
+    for fname, bad_content in [
+        ("empty.pdf", b""),
+        ("fake.pdf", b"<html><script>alert(1)</script></html>"),
+        ("fake.png", b"MZ\x90\x00"),
+        ("bad.txt", b"hello\x00world"),
+    ]:
+        bad = client.post(base, files={"file": (fname, io.BytesIO(bad_content), "application/octet-stream")})
+        assert bad.status_code == 422 and bad.json()["error"]["code"] == "file_type_not_allowed"
+
+    with get_sessionmaker()() as db:
+        assert db.query(StoredFile).count() == before
+
+
+def test_f14_public_project_orders_tasks_by_status_and_exposes_project_deliverables(
+    client: TestClient,
+) -> None:
+    p, token = setup_shared(client)
+    t_done = add_task(client, p["id"], "완료 작업")
+    client.post(f"{API}/tasks/{t_done['id']}/move", json={"status": "done", "index": 0})
+    t_doing = add_task(client, p["id"], "진행 작업")
+    client.post(f"{API}/tasks/{t_doing['id']}/move", json={"status": "doing", "index": 0})
+    add_task(client, p["id"], "할 일 작업")
+
+    proj_deliv = client.post(
+        f"{API}/projects/{p['id']}/attachments/file",
+        files={"file": ("proj_final.zip", io.BytesIO(b"PK\x03\x04proj"), "application/zip")},
+        data={"kind": "deliverable", "title": "프로젝트 전체 결과물"},
+    ).json()
+
+    visitor = anon(client)
+    pub_data = visitor.get(pub(token)).json()
+    assert [t["title"] for t in pub_data["tasks"]] == ["할 일 작업", "진행 작업", "완료 작업"]
+    assert [d["title"] for d in pub_data["deliverables"]] == ["프로젝트 전체 결과물"]
+    dl = visitor.get(pub(token, f"/attachments/{proj_deliv['id']}/file"))
+    assert dl.status_code == 200 and dl.content == b"PK\x03\x04proj"
+
+
+def test_f17_attachment_patch_and_invoice_link(client: TestClient) -> None:
+    from tests.test_invoices import key, stage_invoice, term_ids
+    from tests.test_invoices import project_from_contract as make_contract_project
+
+    register(client)
+    project, _ = make_contract_project(client)
+    terms = term_ids(client, project["id"])
+    inv = stage_invoice(client, project["id"], terms["선금 50%"], "500000", "선금")
+    assert client.post(f"{API}/invoices/{inv['id']}/issue", json={}, headers=key()).status_code == 200
+
+    att = client.post(
+        f"{API}/projects/{project['id']}/attachments/file",
+        files={"file": ("tax.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+        data={"kind": "evidence", "doc_type": "tax_invoice", "invoice_id": inv["id"]},
+    )
+    assert att.status_code == 201 and att.json()["invoice_id"] == inv["id"]
+    att_id = att.json()["id"]
+
+    delete_res = client.delete(f"{API}/attachments/{att_id}")
+    assert delete_res.status_code == 409 and delete_res.json()["error"]["code"] == "attachment_linked"
+
+    patch_res = client.patch(
+        f"{API}/attachments/{att_id}",
+        json={"title": "수정된 세금계산서", "amount": "500000", "issued_on": "2026-11-28", "memo": "확인"},
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["title"] == "수정된 세금계산서" and patch_res.json()["amount"] == "500000"
+
+    bad_url = client.patch(f"{API}/attachments/{att_id}", json={"url": "https://example.com"})
+    assert bad_url.status_code == 422
+
+    link = client.post(
+        f"{API}/projects/{project['id']}/attachments/link",
+        json={"title": "참고", "url": "https://example.com/1"},
+    ).json()
+    patched_link = client.patch(
+        f"{API}/attachments/{link['id']}", json={"url": "https://example.com/2"}
+    )
+    assert patched_link.status_code == 200 and patched_link.json()["url"] == "https://example.com/2"
+
+
+def test_f20_public_get_deduplicates_view_events(client: TestClient) -> None:
+    p, token = setup_shared(client)
+    get_view_event_limiter().reset()
+    visitor = anon(client)
+    assert visitor.get(pub(token)).status_code == 200
+    assert visitor.get(pub(token)).status_code == 200
+    events = [
+        e for e in client.get(f"{API}/projects/{p['id']}/view-events").json() if e["kind"] == "open"
+    ]
+    assert len(events) == 1
+
+
+def test_xc05_attachment_storage_quota_exceeded(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+    from app.db.models import StoredFile
+    from app.db.session import get_sessionmaker
+
+    p, _ = setup_shared(client)
+    monkeypatch.setattr(get_settings(), "max_user_storage_mb", 0)
+    res = client.post(
+        f"{API}/projects/{p['id']}/attachments/file",
+        files={"file": ("doc.pdf", io.BytesIO(b"%PDF-1.4"), "application/pdf")},
+    )
+    assert res.status_code == 413 and res.json()["error"]["code"] == "storage_quota_exceeded"
+    with get_sessionmaker()() as db:
+        assert db.query(StoredFile).count() == 0

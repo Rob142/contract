@@ -39,6 +39,8 @@ def _add_months(day: date, delta: int) -> date:
 @router.get("/monthly-income", response_model=MonthlyIncomeOut)
 def monthly_income(
     months: int = Query(default=12, ge=1, le=36),
+    from_month: str | None = Query(default=None, description="시작 월 YYYY-MM"),
+    to_month: str | None = Query(default=None, description="종료 월 YYYY-MM"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> MonthlyIncomeOut:
@@ -46,7 +48,30 @@ def monthly_income(
 
     입금이 없는 달도 0으로 채워 돌려준다. 청구액은 발행일 기준 참고 지표다.
     """
-    first = _add_months(today().replace(day=1), -(months - 1))
+    if from_month or to_month:
+        end_month = _month_start(to_month) if to_month else today().replace(day=1)
+        first = _month_start(from_month) if from_month else _add_months(end_month, -(months - 1))
+        if first > end_month:
+            raise AppError(
+                422,
+                "validation_error",
+                "from_month must be <= to_month",
+                {"fields": ["from_month", "to_month"]},
+            )
+        span = (end_month.year - first.year) * 12 + (end_month.month - first.month) + 1
+        if span > 36:
+            raise AppError(
+                422,
+                "validation_error",
+                "period cannot exceed 36 months",
+                {"fields": ["from_month", "to_month"]},
+            )
+        end_exclusive = _next_month(end_month)
+    else:
+        first = _add_months(today().replace(day=1), -(months - 1))
+        span = months
+        end_exclusive = _next_month(today().replace(day=1))
+
     received = {
         r.m: r.total
         for r in db.execute(
@@ -55,11 +80,11 @@ def monthly_income(
                 SELECT to_char(p.paid_on, 'YYYY-MM') AS m, sum(p.amount) AS total
                   FROM payments p JOIN invoices i ON i.id = p.invoice_id
                  WHERE i.owner_id = :owner AND p.voided_at IS NULL AND i.status = 'issued'
-                   AND p.paid_on >= :first
+                   AND p.paid_on >= :first AND p.paid_on < :end
                  GROUP BY 1
                 """
             ),
-            {"owner": user.id, "first": first},
+            {"owner": user.id, "first": first, "end": end_exclusive},
         )
     }
     billed = {
@@ -69,15 +94,16 @@ def monthly_income(
                 """
                 SELECT to_char(issue_date, 'YYYY-MM') AS m, sum(total) AS total
                   FROM invoices
-                 WHERE owner_id = :owner AND status = 'issued' AND issue_date >= :first
+                 WHERE owner_id = :owner AND status = 'issued'
+                   AND issue_date >= :first AND issue_date < :end
                  GROUP BY 1
                 """
             ),
-            {"owner": user.id, "first": first},
+            {"owner": user.id, "first": first, "end": end_exclusive},
         )
     }
     rows = []
-    for offset in range(months):
+    for offset in range(span):
         key = _add_months(first, offset).strftime("%Y-%m")
         rows.append(
             MonthlyIncome(
@@ -122,9 +148,18 @@ def list_evidence(
     project_id: UUID | None = Query(default=None),
     doc_type: str | None = Query(default=None),
     month: str | None = Query(default=None, description="YYYY-MM (발행일 기준)"),
+    from_date: date | None = Query(default=None, description="시작일 YYYY-MM-DD (발행일 기준)"),
+    to_date: date | None = Query(default=None, description="종료일 YYYY-MM-DD (발행일 기준)"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[EvidenceDoc]:
+    if from_date and to_date and from_date > to_date:
+        raise AppError(
+            422,
+            "validation_error",
+            "from_date must be <= to_date",
+            {"fields": ["from_date", "to_date"]},
+        )
     stmt = (
         select(Attachment, Project.name, StoredFile.id)
         .join(Project, Project.id == Attachment.project_id)
@@ -139,6 +174,10 @@ def list_evidence(
     if month:
         start = _month_start(month)
         stmt = stmt.where(Attachment.issued_on >= start, Attachment.issued_on < _next_month(start))
+    if from_date:
+        stmt = stmt.where(Attachment.issued_on >= from_date)
+    if to_date:
+        stmt = stmt.where(Attachment.issued_on <= to_date)
     return [
         EvidenceDoc(
             id=a.id,

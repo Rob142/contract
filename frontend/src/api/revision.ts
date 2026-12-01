@@ -12,7 +12,7 @@ export type OldTerm = S['OldTerm']
 /** 수정 계약 반영 초안 (저장하지 않음) */
 export function useRevisionDraft(projectId: string, versionId: string | null) {
   return useQuery({
-    queryKey: ['projects', 'revision-draft', projectId, versionId],
+    queryKey: ['revision-draft', projectId, versionId],
     queryFn: () =>
       api<RevisionDraft>('POST', `/projects/${projectId}/revision-draft`, { contract_version_id: versionId }),
     enabled: Boolean(versionId),

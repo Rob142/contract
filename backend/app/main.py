@@ -4,10 +4,12 @@ from app.api.router import api_router
 from app.core.csrf import OriginCheckMiddleware
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware, configure_logging
+from app.core.security import warn_if_default_encryption_key
 
 
 def create_app() -> FastAPI:
     configure_logging()
+    warn_if_default_encryption_key()
     app = FastAPI(
         title="Freelance Hub API",
         version="0.1.0",

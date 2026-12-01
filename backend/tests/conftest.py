@@ -24,6 +24,7 @@ from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.api.routes.auth import get_login_limiter  # noqa: E402
+from app.api.routes.public import get_view_event_limiter, get_write_limiter  # noqa: E402
 from app.db.session import get_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
 
@@ -58,6 +59,8 @@ def clean_tables() -> Iterator[None]:
     with get_engine().begin() as conn:
         conn.execute(text("TRUNCATE users, idempotency_keys, audit_events CASCADE"))
     get_login_limiter().reset()
+    get_write_limiter().reset()
+    get_view_event_limiter().reset()
 
 
 @pytest.fixture

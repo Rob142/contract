@@ -392,3 +392,287 @@ def test_user_llm_settings_and_litellm_provider(client: TestClient) -> None:
     del_res = client.delete(f"{API}/users/me/llm-models/{model_id}")
     assert del_res.status_code == 200
     assert len(del_res.json()["llm_models"]) == 1
+
+
+def test_f02_cancel_queued_analyze_restores_version_status(client: TestClient) -> None:
+    register(client)
+    contract_id = confirmed_korean_contract(client)
+
+    # ready -> analyzing -> cancel while queued -> ready
+    res1 = client.post(
+        f"{API}/contracts/{contract_id}/analyze", json={"llm_mode": "commercial", "consent_external": True}
+    )
+    assert res1.status_code == 202
+    job1_id = res1.json()["job"]["id"]
+    assert client.get(f"{API}/contracts/{contract_id}").json()["status"] == "analyzing"
+
+    cancel1 = client.post(f"{API}/jobs/{job1_id}/cancel")
+    assert cancel1.status_code == 200 and cancel1.json()["status"] == "cancelled"
+    assert client.get(f"{API}/contracts/{contract_id}").json()["status"] == "ready"
+
+    # 분석 완료('analyzed') 후 force=True -> cancel while queued -> analyzed
+    res2 = client.post(
+        f"{API}/contracts/{contract_id}/analyze", json={"llm_mode": "commercial", "consent_external": True}
+    )
+    assert res2.status_code == 202
+    run_job("analyze")
+    assert client.get(f"{API}/contracts/{contract_id}").json()["status"] == "analyzed"
+
+    res3 = client.post(
+        f"{API}/contracts/{contract_id}/analyze",
+        json={"llm_mode": "commercial", "consent_external": True, "force": True},
+    )
+    assert res3.status_code == 202
+    cancel2 = client.post(f"{API}/jobs/{res3.json()['job']['id']}/cancel")
+    assert cancel2.status_code == 200 and cancel2.json()["status"] == "cancelled"
+    assert client.get(f"{API}/contracts/{contract_id}").json()["status"] == "analyzed"
+
+
+def test_f04_lease_exceeds_llm_timeout_and_heartbeat_loop_extends_lease(client: TestClient) -> None:
+    import time
+
+    from app.db.models import AnalysisJob
+    from app.worker.queue import heartbeat_loop
+
+    s = get_settings()
+    assert s.job_lease_seconds > s.llm_timeout_seconds
+
+    register(client)
+    contract_id = confirmed_korean_contract(client)
+    res = client.post(
+        f"{API}/contracts/{contract_id}/analyze", json={"llm_mode": "commercial", "consent_external": True}
+    )
+    assert res.status_code == 202
+    with get_sessionmaker()() as db:
+        job = claim_job(db, ["analyze"], 60)
+        assert job is not None
+        row = db.get(AnalysisJob, job.id)
+        assert row is not None
+        initial_lease = row.lease_expires_at
+
+    with heartbeat_loop(get_sessionmaker(), job, "analyzing", lease_seconds=60, interval=0.05) as hb:
+        time.sleep(0.18)
+    assert hb.error is None
+
+    with get_sessionmaker()() as db:
+        refreshed = db.get(AnalysisJob, job.id)
+        assert refreshed is not None
+        assert refreshed.lease_expires_at is not None and initial_lease is not None
+        assert refreshed.lease_expires_at > initial_lease
+
+
+def test_f12_patch_me_syncs_llm_models_and_llm_test_uses_active_entry(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    import litellm
+
+    register(client)
+    add = client.post(
+        f"{API}/users/me/llm-models",
+        json={
+            "mode": "commercial",
+            "model": "gpt-4o",
+            "api_base": "https://api.openai.com/v1",
+            "api_key": "sk-first",
+        },
+    )
+    assert add.status_code == 201
+
+    patched = client.patch(f"{API}/users/me", json={"commercial_llm_api_key": "sk-updated"})
+    assert patched.status_code == 200
+    assert patched.json()["has_commercial_llm_api_key"] is True
+    assert patched.json()["llm_models"][0]["api_base"] == "https://api.openai.com/v1"
+
+    captured: list[dict[str, Any]] = []
+
+    def fake_completion(**kwargs: Any) -> Any:
+        captured.append(kwargs)
+        msg = SimpleNamespace(content='{"status": "ok"}')
+        return SimpleNamespace(
+            choices=[SimpleNamespace(finish_reason="stop", message=msg)],
+            model="gpt-4o",
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+        )
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    test_res = client.post(f"{API}/llm/test", json={"mode": "commercial", "model": "gpt-4o"})
+    assert test_res.status_code == 200
+    assert captured[0]["api_key"] == "sk-updated"
+    assert captured[0]["api_base"] == "https://api.openai.com/v1"
+
+
+def test_p_be_07_llm_test_supports_keyless_api_base_and_isolates_new_model(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    import litellm
+
+    register(client)
+    add = client.post(
+        f"{API}/users/me/llm-models",
+        json={
+            "mode": "commercial",
+            "model": "gpt-4o",
+            "api_base": "https://api.openai.com/v1",
+            "api_key": "sk-existing-secret",
+        },
+    )
+    assert add.status_code == 201
+
+    captured: list[dict[str, Any]] = []
+
+    def fake_completion(**kwargs: Any) -> Any:
+        captured.append(kwargs)
+        msg = SimpleNamespace(content='{"status": "ok"}')
+        return SimpleNamespace(
+            choices=[SimpleNamespace(finish_reason="stop", message=msg)],
+            model=kwargs["model"],
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+        )
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+
+    # 다른 상용 모델(claude-3-5-sonnet)을 키 없이 테스트할 때 기존 gpt-4o의 키·Base URL을 끌어오지 않는다
+    no_key_res = client.post(
+        f"{API}/llm/test", json={"mode": "commercial", "model": "claude-3-5-sonnet"}
+    )
+    assert no_key_res.status_code == 409 and no_key_res.json()["error"]["code"] == "llm_not_configured"
+    assert captured == []
+
+    # api_base가 있는 키리스 상용 엔드포인트 테스트는 허용하되 기존 키는 상속하지 않는다
+    keyless_res = client.post(
+        f"{API}/llm/test",
+        json={
+            "mode": "commercial",
+            "model": "vllm-qwen",
+            "api_base": "https://vllm.example.com/v1",
+        },
+    )
+    assert keyless_res.status_code == 200, keyless_res.text
+    assert captured[-1]["api_base"] == "https://vllm.example.com/v1"
+    assert captured[-1]["api_key"] == "custom"
+
+    # 키 없이 api_base만 있는 상용 모델을 활성 모델로 등록하면 /llm/status와 /llm/test가 모두 허용한다
+    add_keyless = client.post(
+        f"{API}/users/me/llm-models",
+        json={
+            "mode": "commercial",
+            "model": "vllm-qwen",
+            "api_base": "https://vllm.example.com/v1",
+        },
+    )
+    assert add_keyless.status_code == 201
+    status = client.get(f"{API}/llm/status").json()
+    assert status["commercial"]["available"] is True
+    active_test = client.post(f"{API}/llm/test", json={"mode": "commercial"})
+    assert active_test.status_code == 200, active_test.text
+
+
+def test_new_be_02_llm_test_does_not_leak_new_key_to_saved_base(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    import litellm
+
+    register(client)
+    add_comm = client.post(
+        f"{API}/users/me/llm-models",
+        json={
+            "mode": "commercial",
+            "model": "gpt-4o",
+            "api_base": "https://proxy.example.com/v1",
+            "api_key": "sk-old-proxy",
+        },
+    )
+    assert add_comm.status_code == 201
+    add_local = client.post(
+        f"{API}/users/me/llm-models",
+        json={
+            "mode": "local",
+            "model": "qwen2.5:7b",
+            "api_base": "http://localhost:11434",
+            "api_key": "local-old-key",
+        },
+    )
+    assert add_local.status_code == 201
+
+    captured: list[dict[str, Any]] = []
+
+    def fake_completion(**kwargs: Any) -> Any:
+        captured.append(kwargs)
+        msg = SimpleNamespace(content='{"status": "ok"}')
+        return SimpleNamespace(
+            choices=[SimpleNamespace(finish_reason="stop", message=msg)],
+            model=kwargs["model"],
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+        )
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+
+    # 1) 상용: 같은 모델명 + 새 api_key + api_base 생략 → 이전 saved_base로 키를 보내지 않는다
+    res_omitted_base = client.post(
+        f"{API}/llm/test",
+        json={"mode": "commercial", "model": "gpt-4o", "api_key": "sk-new-official"},
+    )
+    assert res_omitted_base.status_code == 200, res_omitted_base.text
+    assert captured[-1]["api_key"] == "sk-new-official"
+    assert captured[-1].get("api_base") is None
+
+    # 2) 상용: 같은 모델명 + 새 api_key + api_base="" → 이전 saved_base로 키를 보내지 않는다
+    res_blank_base = client.post(
+        f"{API}/llm/test",
+        json={"mode": "commercial", "model": "gpt-4o", "api_base": "", "api_key": "sk-new-official"},
+    )
+    assert res_blank_base.status_code == 200, res_blank_base.text
+    assert captured[-1]["api_key"] == "sk-new-official"
+    assert captured[-1].get("api_base") is None
+
+    # 3) 상용: 같은 모델명 + api_base="" + api_key 생략 → saved_key를 api_base=None으로 보내지 않는다
+    before_count = len(captured)
+    res_explicit_clear = client.post(
+        f"{API}/llm/test",
+        json={"mode": "commercial", "model": "gpt-4o", "api_base": ""},
+    )
+    assert res_explicit_clear.status_code == 409
+    assert res_explicit_clear.json()["error"]["code"] == "llm_not_configured"
+    assert len(captured) == before_count
+
+    # 4) 상용: 같은 모델명 + api_key·api_base 모두 생략 → 저장된 활성 모델 재테스트 정상 동작
+    res_retest = client.post(
+        f"{API}/llm/test",
+        json={"mode": "commercial", "model": "gpt-4o"},
+    )
+    assert res_retest.status_code == 200, res_retest.text
+    assert captured[-1]["api_key"] == "sk-old-proxy"
+    assert captured[-1].get("api_base") == "https://proxy.example.com/v1"
+
+    # 5) 로컬: 같은 모델명 + 새 api_key + api_base 생략 → 이전 saved_base로 새 키를 보내지 않는다
+    res_local_new_key = client.post(
+        f"{API}/llm/test",
+        json={"mode": "local", "model": "qwen2.5:7b", "api_key": "local-new-key"},
+    )
+    assert res_local_new_key.status_code == 200, res_local_new_key.text
+    assert captured[-1]["api_key"] == "local-new-key"
+    assert captured[-1].get("api_base") is None
+
+    # 6) 로컬: 같은 모델명 + 명시적 빈 api_base="" + api_key 생략 → 이전 saved_key를 쓰지 않는다
+    res_local_clear = client.post(
+        f"{API}/llm/test",
+        json={"mode": "local", "model": "qwen2.5:7b", "api_base": ""},
+    )
+    assert res_local_clear.status_code == 200, res_local_clear.text
+    assert captured[-1]["api_key"] == "local"
+    assert captured[-1].get("api_base") is None
+
+    # 7) 로컬: 같은 모델명 + api_key·api_base 모두 생략 → 저장된 활성 모델 재테스트 정상 동작
+    res_local_retest = client.post(
+        f"{API}/llm/test",
+        json={"mode": "local", "model": "qwen2.5:7b"},
+    )
+    assert res_local_retest.status_code == 200, res_local_retest.text
+    assert captured[-1]["api_key"] == "local-old-key"
+    assert captured[-1].get("api_base") == "http://localhost:11434"

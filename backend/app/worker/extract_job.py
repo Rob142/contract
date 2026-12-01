@@ -16,10 +16,18 @@ from app.db.models import (
     ContractVersion,
     StoredFile,
 )
+from app.db.session import get_sessionmaker
 from app.extraction.extractor import ExtractionCancelledError, PageResult, extract_pdf
 from app.extraction.fields import TextLine, find_fields
 from app.extraction.ocr import OcrEngine
-from app.worker.queue import ClaimedJob, JobCancelledError, finish_job, heartbeat, lock_own_job
+from app.worker.queue import (
+    ClaimedJob,
+    JobCancelledError,
+    finish_job,
+    heartbeat,
+    heartbeat_loop,
+    lock_own_job,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +75,10 @@ def run_extract(
             raise ExtractionCancelledError from exc
         logger.info("job %s page %d/%d %s", job.id, page_no, total, method or "")
 
-    with storage.open(stored.object_key) as stream:
+    with (
+        storage.open(stored.object_key) as stream,
+        heartbeat_loop(get_sessionmaker(), job, "extracting", settings.job_lease_seconds) as hb,
+    ):
         pages = extract_pdf(
             stream,
             ocr=ocr,
@@ -75,6 +86,10 @@ def run_extract(
             min_chars=settings.min_text_chars_per_page,
             on_page=on_page,
         )
+    if hb.error is not None:
+        if isinstance(hb.error, JobCancelledError):
+            raise ExtractionCancelledError from hb.error
+        raise hb.error
 
     if not any(page.blocks for page in pages):
         reason = "no_text" if ocr is not None else "no_text_ocr_disabled"

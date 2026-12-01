@@ -35,10 +35,11 @@ from app.schemas.revision import (
     RevisionIn,
     VersionInfo,
 )
-from app.services.contracts import confirmed_values
+from app.services.contracts import confirmed_revision_count, confirmed_values
 from app.services.invoices import allocated_by_term, project_terms
 from app.services.lineage import TERM_LINEAGE_CTE
 from app.services.payment_terms import parse_payment_terms
+from app.services.sharing import recompute_over_limit
 
 ZERO = Decimal(0)
 
@@ -179,6 +180,7 @@ def build_draft(db: Session, project: Project, version_id: UUID) -> RevisionDraf
         project_id=project.id,
         contract_id=contract.id,
         contract_title=contract.title,
+        project_start_date=project.start_date,
         from_version=VersionInfo(
             id=current.id,
             version_no=current.version_no,
@@ -197,6 +199,13 @@ def build_draft(db: Session, project: Project, version_id: UUID) -> RevisionDraf
 def apply_revision(db: Session, user_id: UUID, project: Project, body: RevisionIn) -> None:
     """한 트랜잭션: 새 단계 생성 → 승계 기록 → 프로젝트 전환 → 초안 배분 이동"""
     assert_version(project.updated_at, body.version)
+    if project.start_date is not None and body.due_date is not None and body.due_date < project.start_date:
+        raise AppError(
+            422,
+            "validation_error",
+            "due_date must be on or after start_date",
+            {"fields": ["due_date"]},
+        )
     current, target = _target_version(db, project, body.contract_version_id)
     db.execute(select(ContractVersion).where(ContractVersion.id == target.id).with_for_update())
 
@@ -284,10 +293,17 @@ def apply_revision(db: Session, user_id: UUID, project: Project, body: RevisionI
             )
         )
 
+    old_included = confirmed_revision_count(db, current.id)
+    new_included = confirmed_revision_count(db, target.id)
     project.contract_version_id = target.id
     project.contract_amount = body.contract_amount
     project.due_date = body.due_date
+    if new_included is not None:
+        project.included_revisions = new_included
+    elif old_included is not None:
+        project.included_revisions = None
     db.flush()
+    recompute_over_limit(db, project)
 
     # 옛 단계를 가리키던 초안 배분은 이어진 새 단계로 옮긴다 (초안은 고칠 수 있는 문서)
     draft_items = (

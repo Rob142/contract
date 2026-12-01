@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -9,7 +10,13 @@ from app.core.config import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(get_settings().database_url, pool_pre_ping=True)
+    settings = get_settings()
+    tz = ZoneInfo(settings.timezone).key
+    return create_engine(
+        settings.database_url,
+        pool_pre_ping=True,
+        connect_args={"options": f"-c timezone={tz}"},
+    )
 
 
 @lru_cache

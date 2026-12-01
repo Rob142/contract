@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from app.core.config import get_settings
+from app.core.security import decrypt_secret
+from app.core.url_safety import UnsafeApiBaseError, validate_api_base
 
 logger = logging.getLogger(__name__)
 
@@ -135,10 +137,15 @@ class LiteLlmProvider:
         api_base: str | None = None,
         timeout_seconds: int = 180,
         provider_name: str | None = None,
+        mode: Mode = "commercial",
     ) -> None:
         self.model_id = model_id
         self.api_key = api_key
-        self.api_base = api_base
+        self.mode: Mode = mode
+        try:
+            self.api_base = validate_api_base(api_base, mode=mode, raise_app_error=False)
+        except UnsafeApiBaseError as exc:
+            raise LlmUnavailableError("invalid_api_base", str(exc)) from exc
         self.timeout_seconds = timeout_seconds
         if provider_name:
             self.provider = provider_name
@@ -172,7 +179,12 @@ class LiteLlmProvider:
         if self.api_key:
             kwargs["api_key"] = self.api_key
         if self.api_base:
-            kwargs["api_base"] = self.api_base
+            try:
+                safe_base = validate_api_base(self.api_base, mode=self.mode, raise_app_error=False)
+            except UnsafeApiBaseError as exc:
+                raise LlmUnavailableError("invalid_api_base", str(exc)) from exc
+            if safe_base:
+                kwargs["api_base"] = safe_base
 
         try:
             response = _complete_dropping_unsupported(litellm, litellm_exc, kwargs)
@@ -364,16 +376,16 @@ def _active_entry(user: Any | None, mode: Mode) -> tuple[str | None, str | None,
     mode_items = [m for m in models if isinstance(m, dict) and m.get("mode") == mode]
     if mode_items:
         active = next((m for m in mode_items if m.get("is_active")), mode_items[0])
-        return active.get("model"), active.get("api_key"), active.get("api_base")
+        return active.get("model"), decrypt_secret(active.get("api_key")), active.get("api_base")
     if mode == "commercial":
         return (
             getattr(user, "commercial_llm_model", None),
-            getattr(user, "commercial_llm_api_key", None),
+            decrypt_secret(getattr(user, "commercial_llm_api_key", None)),
             getattr(user, "commercial_llm_api_base", None),
         )
     return (
         getattr(user, "local_llm_model", None),
-        getattr(user, "local_llm_api_key", None),
+        decrypt_secret(getattr(user, "local_llm_api_key", None)),
         getattr(user, "local_llm_api_base", None),
     )
 
@@ -447,6 +459,7 @@ def get_provider(mode: Mode, user: Any | None = None) -> LlmProvider:
             api_base=local_base,
             timeout_seconds=s.llm_timeout_seconds,
             provider_name=prov,
+            mode="local",
         )
 
     # commercial 모드
@@ -470,6 +483,7 @@ def get_provider(mode: Mode, user: Any | None = None) -> LlmProvider:
             api_base=user_c_base,
             timeout_seconds=s.llm_timeout_seconds,
             provider_name=prov,
+            mode="commercial",
         )
 
     if s.llm_commercial_provider == "fake":

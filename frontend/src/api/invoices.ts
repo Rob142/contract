@@ -4,6 +4,7 @@ import { api } from './client'
 import { contractKeys } from './contracts'
 import { keys as projectKeys, type ProjectDetail } from './projects'
 import type { components } from './schema'
+import { sharingKeys } from './sharing'
 
 type S = components['schemas']
 export type InvoiceSummary = S['InvoiceSummary']
@@ -26,11 +27,13 @@ export const invoiceKeys = {
   candidates: (projectId: string) => ['invoices', 'candidates', projectId] as const,
 }
 
-/** 청구·입금이 바뀌면 인보이스 목록, 프로젝트 미수액, 대시보드가 함께 바뀐다 */
+/** 청구·입금이 바뀌면 인보이스 목록, 프로젝트 미수액, 대시보드, 정산(월별 수입)이 함께 바뀐다 */
 function invalidateBilling(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: invoiceKeys.all })
   void qc.invalidateQueries({ queryKey: projectKeys.projects })
   void qc.invalidateQueries({ queryKey: projectKeys.dashboard })
+  void qc.invalidateQueries({ queryKey: sharingKeys.income })
+  void qc.invalidateQueries({ queryKey: sharingKeys.monthDetailRoot })
 }
 
 export const invoicePdfUrl = (id: string, download = false) =>

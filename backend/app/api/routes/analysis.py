@@ -13,6 +13,7 @@ from app.analysis.llm import (
     LlmProvider,
     LlmTransientError,
     LlmUnavailableError,
+    _active_entry,
     _normalize_commercial_model,
     _normalize_local_model,
     get_provider,
@@ -23,7 +24,9 @@ from app.analysis.rules import RULES_VERSION, rules_for
 from app.api.deps import get_current_user
 from app.core.audit import record_audit
 from app.core.clock import now_utc
+from app.core.config import get_settings
 from app.core.errors import AppError, conflict
+from app.core.url_safety import validate_api_base
 from app.db.models import AnalysisJob, AnalysisResult, Contract, ContractVersion, User
 from app.db.session import get_db
 from app.schemas.analysis import (
@@ -59,10 +62,21 @@ def test_llm_connection(body: LlmTestIn, user: User = Depends(get_current_user))
     try:
         provider: LlmProvider
         if body.model is not None or body.api_key is not None or body.api_base is not None:
+            saved_model, saved_key, saved_base = _active_entry(user, body.mode)
+            body_model = (body.model or "").strip()
+            body_base = (body.api_base or "").strip()
+            body_key = (body.api_key or "").strip()
+            # 다른 모델명·Base URL이나 새 API 키로 테스트할 때는 기존 활성 모델의 키·엔드포인트를 쓰지 않는다
+            same_model = not body_model or body_model == saved_model
+            raw_base = body_base or (
+                saved_base if same_model and not body_key and body.api_base is None else None
+            )
+            same_base = (raw_base or None) == (saved_base or None)
+
             if body.mode == "local":
-                raw_model = (body.model or "").strip() or user.local_llm_model
-                api_base = (body.api_base or "").strip() or user.local_llm_api_base
-                local_key = (body.api_key or "").strip() or user.local_llm_api_key or "local"
+                raw_model = body_model or saved_model
+                api_base = validate_api_base(raw_base, mode="local")
+                local_key = body_key or (saved_key if same_model and same_base else None) or "local"
                 if not raw_model:
                     raise LlmUnavailableError("local_llm_not_configured", "로컬 모델명을 입력해 주세요.")
                 if raw_model == "fake":
@@ -75,23 +89,31 @@ def test_llm_connection(body: LlmTestIn, user: User = Depends(get_current_user))
                         api_base=api_base,
                         timeout_seconds=15,
                         provider_name=prov,
+                        mode="local",
                     )
             else:
-                raw_model = (body.model or "").strip() or user.commercial_llm_model
-                api_base = (body.api_base or "").strip() or user.commercial_llm_api_base
-                comm_key = (body.api_key or "").strip() or user.commercial_llm_api_key
+                raw_model = body_model or saved_model
+                api_base = validate_api_base(raw_base, mode="commercial")
+                comm_key = body_key or (saved_key if same_model and same_base else None)
                 if raw_model == "fake":
                     provider = FakeProvider()
                 elif raw_model or comm_key or api_base:
-                    norm_model, prov = _normalize_commercial_model(raw_model or "gemini/gemini-2.5-flash")
-                    if not comm_key:
+                    s = get_settings()
+                    norm_model, prov = _normalize_commercial_model(raw_model or s.gemini_model, api_base)
+                    effective_key = (
+                        comm_key
+                        or (s.gemini_api_key if prov == "gemini" else None)
+                        or ("custom" if api_base else None)
+                    )
+                    if not effective_key:
                         raise LlmUnavailableError("llm_not_configured", "API 키를 입력해 주세요.")
                     provider = LiteLlmProvider(
                         model_id=norm_model,
-                        api_key=comm_key,
+                        api_key=effective_key,
                         api_base=api_base,
                         timeout_seconds=15,
                         provider_name=prov,
+                        mode="commercial",
                     )
                 else:
                     provider = get_provider("commercial", user)
@@ -119,6 +141,8 @@ def test_llm_connection(body: LlmTestIn, user: User = Depends(get_current_user))
             message=f"연결에 성공했어요 ({res.model_id}).",
         )
     except LlmUnavailableError as exc:
+        if exc.code == "invalid_api_base":
+            raise AppError(422, exc.code, str(exc), {"fields": ["api_base"]}) from exc
         raise conflict(exc.code, str(exc)) from exc
     except (LlmTransientError, LlmOutputError) as exc:
         raise conflict(exc.code, str(exc)) from exc
@@ -152,6 +176,8 @@ def request_analysis(
     try:
         provider = get_provider(body.llm_mode, user)
     except LlmUnavailableError as exc:
+        if exc.code == "invalid_api_base":
+            raise AppError(422, exc.code, str(exc), {"fields": ["api_base"]}) from exc
         raise conflict(exc.code, str(exc)) from exc
 
     text_version = latest_text_version(db, version.id)

@@ -17,10 +17,22 @@ from app.api.deps import get_current_user
 from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.errors import AppError, not_found
-from app.core.storage import FileStorage, FileTooLargeError, get_storage
-from app.db.models import Attachment, StoredFile, User
+from app.core.file_validation import validate_attachment_bytes
+from app.core.storage import (
+    FileStorage,
+    FileTooLargeError,
+    enforce_user_storage_quota,
+    get_storage,
+)
+from app.db.models import Attachment, Invoice, StoredFile, User
 from app.db.session import get_db
-from app.schemas.sharing import AttachmentKind, AttachmentOut, DocType, LinkAttachmentIn
+from app.schemas.sharing import (
+    AttachmentKind,
+    AttachmentOut,
+    AttachmentUpdate,
+    DocType,
+    LinkAttachmentIn,
+)
 from app.services.projects import get_owned_project, get_owned_task
 
 router = APIRouter(tags=["attachments"])
@@ -55,6 +67,18 @@ def _check_task(db: Session, user: User, project_id: UUID, task_id: UUID | None)
         raise not_found("task")
 
 
+def _check_invoice(db: Session, user: User, project_id: UUID, invoice_id: UUID | None) -> None:
+    if invoice_id is None:
+        return
+    exists = db.execute(
+        select(Invoice.id).where(
+            Invoice.id == invoice_id, Invoice.owner_id == user.id, Invoice.project_id == project_id
+        )
+    ).scalar_one_or_none()
+    if exists is None:
+        raise not_found("invoice")
+
+
 @router.get("/projects/{project_id}/attachments", response_model=list[AttachmentOut])
 def list_attachments(
     project_id: UUID,
@@ -83,10 +107,12 @@ def add_link(
 ) -> AttachmentOut:
     get_owned_project(db, user.id, project_id)
     _check_task(db, user, project_id, body.task_id)
+    _check_invoice(db, user, project_id, body.invoice_id)
     att = Attachment(
         owner_id=user.id,
         project_id=project_id,
         task_id=body.task_id,
+        invoice_id=body.invoice_id,
         kind=body.kind,
         title=body.title.strip(),
         url=body.url,
@@ -104,6 +130,7 @@ def add_file(
     kind: AttachmentKind = Form(default="deliverable"),
     title: str | None = Form(default=None, max_length=200),
     task_id: UUID | None = Form(default=None),
+    invoice_id: UUID | None = Form(default=None),
     doc_type: DocType | None = Form(default=None),
     issued_on: date | None = Form(default=None),
     amount: Decimal | None = Form(default=None, ge=0, max_digits=14, decimal_places=0),
@@ -114,9 +141,15 @@ def add_file(
 ) -> AttachmentOut:
     get_owned_project(db, user.id, project_id)
     _check_task(db, user, project_id, task_id)
+    _check_invoice(db, user, project_id, invoice_id)
     filename = os.path.basename((file.filename or "").replace("\\", "/")).strip()[:200] or "file"
-    if os.path.splitext(filename)[1].lower() not in ALLOWED_EXTENSIONS:
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in ALLOWED_EXTENSIONS:
         raise AppError(422, "file_type_not_allowed", "this file type is not allowed")
+
+    head = file.file.read(4096)
+    file.file.seek(0)
+    validate_attachment_bytes(ext, head)
 
     max_mb = get_settings().max_upload_mb
     try:
@@ -125,6 +158,7 @@ def add_file(
         raise AppError(413, "file_too_large", f"the file exceeds {max_mb}MB") from exc
 
     try:
+        enforce_user_storage_quota(db, user.id, stored.size_bytes)
         mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
         row = StoredFile(
             owner_id=user.id,
@@ -141,6 +175,7 @@ def add_file(
             owner_id=user.id,
             project_id=project_id,
             task_id=task_id,
+            invoice_id=invoice_id,
             kind=kind,
             doc_type=doc_type,
             issued_on=issued_on,
@@ -157,6 +192,52 @@ def add_file(
         raise
     db.refresh(att)
     return to_out(att, row)
+
+
+@router.patch("/attachments/{attachment_id}", response_model=AttachmentOut)
+def update_attachment(
+    attachment_id: UUID,
+    body: AttachmentUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AttachmentOut:
+    att = _owned_attachment(db, user.id, attachment_id)
+    changes = body.model_dump(exclude_unset=True)
+    if "title" in changes:
+        cleaned_title = (body.title or "").strip()
+        if not cleaned_title:
+            raise AppError(422, "validation_error", "title cannot be empty", {"fields": ["title"]})
+        att.title = cleaned_title
+    if "kind" in changes:
+        if body.kind is None:
+            raise AppError(422, "validation_error", "kind cannot be empty", {"fields": ["kind"]})
+        att.kind = body.kind
+    if "url" in changes:
+        if att.file_id is not None:
+            raise AppError(
+                422, "validation_error", "url cannot be changed on a file attachment", {"fields": ["url"]}
+            )
+        if body.url is None:
+            raise AppError(422, "validation_error", "url cannot be empty", {"fields": ["url"]})
+        att.url = body.url
+    if "task_id" in changes:
+        _check_task(db, user, att.project_id, body.task_id)
+        att.task_id = body.task_id
+    if "invoice_id" in changes:
+        _check_invoice(db, user, att.project_id, body.invoice_id)
+        att.invoice_id = body.invoice_id
+    if "doc_type" in changes:
+        att.doc_type = body.doc_type
+    if "issued_on" in changes:
+        att.issued_on = body.issued_on
+    if "amount" in changes:
+        att.amount = body.amount
+    if "memo" in changes:
+        att.memo = (body.memo or "").strip() or None
+    db.commit()
+    db.refresh(att)
+    stored = db.get(StoredFile, att.file_id) if att.file_id else None
+    return to_out(att, stored)
 
 
 def stream_file(stored: StoredFile, storage: FileStorage, download: bool) -> StreamingResponse:

@@ -90,7 +90,14 @@ function MonthTimeline({ projects }: { projects: ProjectSummary[] }) {
             <span className="muted small">프로젝트</span>
             <div className="timeline-track">
               {ticks.map((d) => (
-                <span key={d} className="timeline-tick" style={{ left: `${((d - 1) / daysInMonth) * 100}%` }}>
+                <span
+                  key={d}
+                  className="timeline-tick"
+                  style={{
+                    left: `${((d - 1) / daysInMonth) * 100}%`,
+                    transform: d === 1 ? 'translateY(-50%)' : d >= 28 ? 'translate(-100%, -50%)' : 'translate(-50%, -50%)',
+                  }}
+                >
                   {d}일
                 </span>
               ))}

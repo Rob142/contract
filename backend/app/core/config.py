@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 300
 
+    # 사용자 API 키 등 DB 저장 비밀값 암호화 키 (미설정 시 database_url에서 파생)
+    secret_encryption_key: str | None = None
+
     # 비공개 파일 저장소 (웹 공개 경로 밖)
     storage_root: str = "/data/files"
 
@@ -30,11 +33,12 @@ class Settings(BaseSettings):
 
     # 계약서 업로드 한도 (설계서 3장: 설정 가능한 한도)
     max_upload_mb: int = 20
+    max_user_storage_mb: int = 500
     max_pdf_pages: int = 50
 
     # 작업자 (설계서 5장)
     worker_poll_seconds: float = 2.0
-    job_lease_seconds: int = 120
+    job_lease_seconds: int = 240
     job_timeout_seconds: int = 600
 
     # OCR: "tesseract" 또는 "none"(OCR 없이 텍스트 PDF만 처리)
@@ -52,6 +56,7 @@ class Settings(BaseSettings):
     local_llm_model: str | None = None
     local_llm_api_base: str | None = None
     local_llm_api_key: str | None = None
+    allowed_llm_hosts: list[str] = []
     llm_timeout_seconds: int = 180
     # 한 번에 모델로 보내는 문서 글자 수 상한. 넘으면 페이지 단위로 나눠 보낸다
     analysis_chunk_chars: int = 60000

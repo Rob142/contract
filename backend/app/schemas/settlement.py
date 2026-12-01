@@ -3,30 +3,30 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.schemas.common import Won
+from app.schemas.common import AggregatedWon, Won
 
 
 class MonthlyIncome(BaseModel):
     month: str  # YYYY-MM
-    received: Won  # 입금일 기준 입금액 = 수입 (취소된 입금 제외)
-    billed: Won  # 발행월 기준 청구액 (참고)
+    received: AggregatedWon  # 입금일 기준 입금액 = 수입 (취소된 입금 제외)
+    billed: AggregatedWon  # 발행월 기준 청구액 (참고)
 
 
 class MonthlyIncomeOut(BaseModel):
     months: list[MonthlyIncome]
-    received_total: Won
-    billed_total: Won
+    received_total: AggregatedWon
+    billed_total: AggregatedWon
 
 
 class MonthProject(BaseModel):
     project_id: UUID
     name: str
-    received: Won
+    received: AggregatedWon
 
 
 class MonthDetail(BaseModel):
     month: str
-    received: Won
+    received: AggregatedWon
     projects: list[MonthProject]
 
 

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.common import Hours, JobType, Won
+from app.schemas.common import AggregatedWon, Hours, JobType, Won
 
 ItemKind = Literal["payment_stage", "task", "hourly", "extra"]
 InvoiceStatus = Literal["draft", "issued", "cancelled"]
@@ -93,7 +93,7 @@ class TermCandidate(BaseModel):
     amount: Won
     requirement: str | None
     billed_amount: Won = Field(description="발행된 인보이스에 배분된 금액")
-    drafted_amount: Won = Field(description="초안 인보이스에 잡혀 있는 금액")
+    drafted_amount: AggregatedWon = Field(description="초안 인보이스에 잡혀 있는 금액")
     carried_amount: Won = Field(
         default=Decimal(0), description="수정 전 계약에서 이어진 발행 청구액 (billed_amount에 포함)"
     )
@@ -107,14 +107,26 @@ class TaskCandidate(BaseModel):
     completed_at: datetime | None
     hours: Hours | None
     hourly_rate: Won | None
-    billed_amount: Won
+    billed_amount: AggregatedWon
+
+
+class ExtraQuoteCandidate(BaseModel):
+    extra_quote_id: UUID
+    title: str
+    description: str | None
+    amount: Won
+    billed_amount: Won = Decimal(0)
+    drafted_amount: AggregatedWon = Decimal(0)
+    created_at: datetime
 
 
 class BillingCandidates(BaseModel):
     project_id: UUID
     contract_version_id: UUID | None
+    project_contract_amount: Won | None = None
     payment_terms: list[TermCandidate]
     tasks: list[TaskCandidate]
+    extra_quotes: list[ExtraQuoteCandidate] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- 인보이스
@@ -128,6 +140,7 @@ class InvoiceItemIn(BaseModel):
     unit_price: Won
     payment_term_id: UUID | None = None
     task_id: UUID | None = None
+    extra_quote_id: UUID | None = None
     # 지급 요건 확인 (예: "최종 납품 및 검수 확인"). 요건이 있는 지급 단계는 발행 전에 필수
     basis_note: str | None = Field(default=None, max_length=200)
     basis_confirmed: bool = False
@@ -140,6 +153,8 @@ class InvoiceItemIn(BaseModel):
             raise ValueError(f"{self.kind} items need task_id only")
         if self.kind == "extra" and (self.task_id or self.payment_term_id):
             raise ValueError("extra items cannot link a payment term or task")
+        if self.kind != "extra" and self.extra_quote_id is not None:
+            raise ValueError("extra_quote_id is only allowed on extra items")
         if self.kind == "payment_stage" and self.quantity != 1:
             raise ValueError("payment_stage items have quantity 1")
         return self
@@ -208,6 +223,7 @@ class InvoiceItemOut(BaseModel):
     amount: Won
     payment_term_id: UUID | None
     task_id: UUID | None
+    extra_quote_id: UUID | None = None
     basis_note: str | None
     basis_confirmed_at: datetime | None
 
@@ -246,11 +262,11 @@ class InvoiceDetail(InvoiceSummary):
 
 
 class InvoiceKpis(BaseModel):
-    billed_this_month: Won
-    paid_total: Won
-    outstanding_total: Won
+    billed_this_month: AggregatedWon
+    paid_total: AggregatedWon
+    outstanding_total: AggregatedWon
     overdue_count: int
-    overdue_balance: Won
+    overdue_balance: AggregatedWon
 
 
 class InvoiceCounts(BaseModel):

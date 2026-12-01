@@ -51,7 +51,7 @@ describe('api errors', () => {
 
 describe('money and dates', () => {
   it('groups digits without floating point', async () => {
-    const { formatWon, groupDigits, digitsOnly } = await import('./format')
+    const { formatWon, groupDigits, digitsOnly, normalizeAmountDigits } = await import('./format')
     expect(formatWon('1000000')).toBe('1,000,000원')
     expect(formatWon('0')).toBe('0원')
     expect(formatWon(null)).toBe('—')
@@ -59,15 +59,27 @@ describe('money and dates', () => {
     expect(groupDigits('2.50')).toBe('2.50')
     expect(digitsOnly('1,000,000원')).toBe('1000000')
     expect(digitsOnly('007')).toBe('7')
+    expect(normalizeAmountDigits('10,000')).toBe('10000')
+    expect(normalizeAmountDigits('10,00')).toBe('1000')
+    expect(normalizeAmountDigits('0')).toBe('0')
+    expect(normalizeAmountDigits('007')).toBe('7')
+    expect(normalizeAmountDigits('1234567890123456')).toBe('12345678901234')
   })
 
   it('formats plain dates without timezone shifts', async () => {
-    const { formatMonthDay, formatShortDate, formatFullDate, daysBetween } = await import('./format')
+    const { formatMonthDay, formatShortDate, formatFullDate, daysBetween, todayKstIso, addDaysIso } = await import('./format')
     expect(formatMonthDay('2026-11-05')).toBe('11월 05일')
     expect(formatShortDate('2026-11-14')).toBe('11.14')
     expect(formatFullDate('2026-01-02')).toBe('2026.01.02')
     expect(daysBetween('2026-11-12', '2026-11-14')).toBe(2)
     expect(daysBetween('2026-12-31', '2027-01-01')).toBe(1)
+    expect(todayKstIso(new Date('2026-11-29T14:59:59Z'))).toBe('2026-11-29')
+    expect(todayKstIso(new Date('2026-11-29T15:00:00Z'))).toBe('2026-11-30')
+    expect(todayKstIso(new Date('2026-11-29T23:59:59Z'))).toBe('2026-11-30')
+    expect(todayKstIso(new Date('2026-12-31T15:00:00Z'))).toBe('2027-01-01')
+    expect(addDaysIso('2026-11-30', 14)).toBe('2026-12-14')
+    expect(addDaysIso('2026-12-25', 14)).toBe('2027-01-08')
+    expect(addDaysIso(todayKstIso(new Date('2026-11-30T15:30:00Z')), 14)).toBe('2026-12-15')
   })
 })
 

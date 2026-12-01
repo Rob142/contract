@@ -25,7 +25,9 @@ export const contractKeys = {
   all: ['contracts'] as const,
   list: (group: StatusGroup | 'all', q: string) => ['contracts', 'list', group, q] as const,
   detail: (id: string) => ['contracts', 'detail', id] as const,
-  text: (id: string) => ['contracts', 'text', id] as const,
+  textRoot: (id: string) => ['contracts', 'text', id] as const,
+  text: (id: string, versionId?: string) =>
+    versionId ? (['contracts', 'text', id, versionId] as const) : (['contracts', 'text', id] as const),
 }
 
 /** 작업자 처리 중에는 2초마다 상태를 다시 읽는다 (설계서 5장) */
@@ -66,11 +68,11 @@ export function useContract(id: string) {
   return query
 }
 
-export function useContractText(id: string, enabled: boolean) {
+export function useContractText(id: string, versionId: string | undefined, enabled: boolean) {
   return useQuery({
-    queryKey: contractKeys.text(id),
+    queryKey: contractKeys.text(id, versionId),
     queryFn: () => api<ContractText>('GET', `/contracts/${id}/text`),
-    enabled,
+    enabled: Boolean(id && versionId && enabled),
     staleTime: Infinity, // 추출 결과는 버전마다 고정
   })
 }
@@ -126,7 +128,7 @@ export function useRetryExtract(id: string) {
     mutationFn: () => api<UploadResult>('POST', `/contracts/${id}/extract`),
     onSuccess: (result) => {
       qc.setQueryData(contractKeys.detail(id), result.contract)
-      qc.removeQueries({ queryKey: contractKeys.text(id) })
+      qc.removeQueries({ queryKey: contractKeys.textRoot(id) })
       void qc.invalidateQueries({ queryKey: ['contracts', 'list'] })
     },
   })
@@ -146,7 +148,7 @@ export function useDeleteContract(id: string) {
     mutationFn: () => api<void>('DELETE', `/contracts/${id}`),
     onSuccess: () => {
       qc.removeQueries({ queryKey: contractKeys.detail(id) })
-      qc.removeQueries({ queryKey: contractKeys.text(id) })
+      qc.removeQueries({ queryKey: contractKeys.textRoot(id) })
       void qc.invalidateQueries({ queryKey: ['contracts', 'list'] })
     },
   })

@@ -8,6 +8,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 FIELD_KEYS = ("contract_amount", "final_due_date", "payment_terms", "revision_count")
 REQUIRED_FIELD_KEYS = ("contract_amount", "final_due_date", "payment_terms")
@@ -37,6 +38,50 @@ AMOUNT = re.compile(
     _spaced("총 계약 금액", "계약 금액", "용역 대금", "총 금액", "대금", "금액")
     + r"[^0-9\n]{0,15}(?:금\s*)?([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{4,})\s*원"
 )
+# 한글/혼합 금액 표기: "총계약 금액은 금 일억원으로 한다", "계약금액: 금 삼백오십만원정", "1억 5천만원"
+AMOUNT_KO = re.compile(
+    _spaced("총 계약 금액", "계약 금액", "용역 대금", "총 금액", "대금", "금액")
+    + r"[^\n]{0,15}?(?:금\s*)?([0-9일이삼사오육칠팔구십백천만억조\s]{1,25}?)\s*원"
+)
+
+_KO_DIGITS = {"일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9}
+_KO_SMALL = {"십": 10, "백": 100, "천": 1000}
+_KO_LARGE = {"만": 10_000, "억": 100_000_000, "조": 1_000_000_000_000}
+
+
+def _parse_korean_amount(raw: str) -> str | None:
+    """'일억', '삼백오십만', '1억 5천만' 같은 한글·혼합 금액 문자열을 원 단위 정수로 변환한다."""
+    s = re.sub(r"\s+", "", raw)
+    if not s or not any(ch in _KO_SMALL or ch in _KO_LARGE for ch in s):
+        return None
+    total = 0
+    section = 0
+    num = 0
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if ch.isdigit():
+            j = i
+            while j < len(s) and s[j].isdigit():
+                j += 1
+            num = int(s[i:j])
+            i = j
+            continue
+        if ch in _KO_DIGITS:
+            num = _KO_DIGITS[ch]
+        elif ch in _KO_SMALL:
+            section += (num or 1) * _KO_SMALL[ch]
+            num = 0
+        elif ch in _KO_LARGE:
+            section += num
+            total += (section or 1) * _KO_LARGE[ch]
+            section = 0
+            num = 0
+        else:
+            return None
+        i += 1
+    result = total + section + num
+    return str(result) if result >= 1000 else None
 DATE = r"(20\d{2})\s*[년.\-/]\s*(\d{1,2})\s*[월.\-/]\s*(\d{1,2})\s*일?"
 # 최종 납기: "최종 납품일은 …", "최종 산출물은 2026년 12월 4일까지 전달한다"
 DUE = re.compile(
@@ -51,7 +96,9 @@ PERIOD_END = re.compile(
 )
 # 단계 이름과 비율 사이에 다른 말이 끼어도 된다: "선금은 총 계약 금액의 50%인"
 STAGE_RATIO = re.compile(
-    "(" + _spaced("선금", "계약금", "착수금", "중도금", "잔금") + r")[^0-9%\n]{0,20}?(\d{1,3})\s*%"
+    "("
+    + _spaced("선금", "계약금", "착수금", "중도금", "잔금")
+    + r")[^0-9%\n]{0,20}?(\d{1,3}(?:\.\d+)?)\s*%"
 )
 REVISION = re.compile(_spaced("수정") + r"\s*(?:횟수|요청)?[^0-9\n]{0,10}(\d{1,2})\s*회")
 
@@ -96,9 +143,13 @@ def _stage_terms(text: str) -> list[tuple[str, str]]:
                         break
             if len(requirement) > MAX_REQUIREMENT_CHARS:
                 requirement = ""
+            pct = Decimal(m.group(2))
+            if not (Decimal(0) < pct <= Decimal(100)):
+                continue
             name = re.sub(r"\s+", "", m.group(1))
             name = STAGE_NAMES.get(name, name)
-            terms.append((name, f"{requirement} {name} {int(m.group(2))}%".strip()))
+            pct_text = f"{pct.normalize():f}"
+            terms.append((name, f"{requirement} {name} {pct_text}%".strip()))
     return terms
 
 
@@ -115,10 +166,14 @@ def find_fields(lines: Sequence[TextLine]) -> list[FieldCandidate]:
 
     for line in lines:
         text = line.text
-        if "contract_amount" not in found and (m := AMOUNT.search(text)):
-            found["contract_amount"] = FieldCandidate(
-                "contract_amount", m.group(1).replace(",", ""), line.key
-            )
+        if "contract_amount" not in found:
+            if m := AMOUNT.search(text):
+                found["contract_amount"] = FieldCandidate(
+                    "contract_amount", m.group(1).replace(",", ""), line.key
+                )
+            elif m := AMOUNT_KO.search(text):
+                if parsed := _parse_korean_amount(m.group(1)):
+                    found["contract_amount"] = FieldCandidate("contract_amount", parsed, line.key)
         if "final_due_date" not in found and (m := DUE.search(text)):
             if iso := _iso(*m.group(1, 2, 3)):
                 found["final_due_date"] = FieldCandidate("final_due_date", iso, line.key)

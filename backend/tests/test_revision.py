@@ -1,5 +1,7 @@
 """청구 후 수정 계약 반영 (계약_변경_반영_설계.md 9장)"""
 
+from datetime import timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -42,7 +44,7 @@ def upload_version(
             json={
                 "values": {
                     "contract_amount": amount,
-                    "final_due_date": "2026-12-20",
+                    "final_due_date": (today() + timedelta(days=30)).isoformat(),
                     "payment_terms": "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%",
                 },
                 "confirm": True,
@@ -79,7 +81,7 @@ def revise(client: TestClient, project: dict, version_id: str, **overrides: obje
         "contract_version_id": version_id,
         "version": detail["version"],
         "contract_amount": "1200000",
-        "due_date": "2026-12-20",
+        "due_date": (today() + timedelta(days=30)).isoformat(),
         "payment_terms": V2_TERMS,
         "carry": [{"from_term_id": old.get("선금 50%") or old.get("선금"), "to_key": "a"}],
     }
@@ -112,7 +114,8 @@ def test_revision_carries_billing_into_new_stages(client: TestClient) -> None:
     res = revise(client, project, v2)
     assert res.status_code == 200, res.text
     detail = res.json()
-    assert detail["contract_amount"] == "1200000" and detail["due_date"] == "2026-12-20"
+    assert detail["contract_amount"] == "1200000"
+    assert detail["due_date"] == (today() + timedelta(days=30)).isoformat()
     terms = {t["label"]: t for t in detail["payment_terms"]}
     assert terms["선금"]["carried_amount"] == "500000" and terms["선금"]["billing_status"] == "paid"
     assert terms["중도금"]["billing_status"] == "unbilled"
@@ -341,3 +344,194 @@ def test_dashboard_suggests_pending_revision(client: TestClient) -> None:
     todo = next(t for t in todos if t["kind"] == "contract_revision")
     assert todo["target"] == "project_revision" and todo["target_id"] == project["id"]
     assert "v1 → v2" in todo["detail"]
+
+
+def test_f03_dashboard_todos_exclude_carried_stages_after_revision(client: TestClient) -> None:
+    project, _ = billed_deposit(client)
+    v2 = upload_version(client, project["contract_id"])
+    assert revise(client, project, v2).status_code == 200
+    client.patch(f"{API}/projects/{project['id']}", json={"status": "completed"})
+
+    todos = client.get(f"{API}/dashboard").json()["todos"]
+    stage_todos = [t for t in todos if t["kind"] == "stage_to_bill"]
+    titles = {t["title"] for t in stage_todos}
+    assert "선금 청구하기" not in titles
+    assert "중도금 청구하기" in titles and "잔금 청구하기" in titles
+
+
+def test_f09_revision_draft_with_out_of_bounds_ratio(client: TestClient) -> None:
+    project, _ = billed_deposit(client)
+    v2 = upload_version(client, project["contract_id"], confirm=False)
+    res = client.patch(
+        f"{API}/contracts/{project['contract_id']}/fields",
+        json={
+            "values": {
+                "contract_amount": "1200000",
+                "final_due_date": (today() + timedelta(days=30)).isoformat(),
+                "payment_terms": "선금 0%, 잔금 150%",
+            },
+            "confirm": True,
+        },
+    )
+    assert res.status_code == 200
+    draft = client.post(
+        f"{API}/projects/{project['id']}/revision-draft", json={"contract_version_id": v2}
+    )
+    assert draft.status_code == 200, draft.text
+    assert [t["label"] for t in draft.json()["new_terms"]] == ["일시불 100%"]
+
+
+def test_f15_replace_and_revise_contract_update_included_revisions(client: TestClient) -> None:
+    register(client)
+    c1 = confirmed_contract(client)
+    draft1 = client.post(f"{API}/contracts/{c1}/project-draft").json()
+    project = client.post(
+        f"{API}/contracts/{c1}/project",
+        json={
+            "name": draft1["name"],
+            "new_client_name": "모노",
+            "job_type": draft1["job_type"],
+            "start_date": draft1["start_date"],
+            "due_date": draft1["due_date"],
+            "contract_amount": draft1["contract_amount"],
+            "payment_terms": [
+                {k: t[k] for k in ("stage", "label", "ratio", "amount", "requirement")}
+                for t in draft1["payment_terms"]
+            ],
+        },
+        headers=key(),
+    ).json()
+
+    c2 = upload_version_new_contract(client, revision_count="5회")
+    draft2 = client.post(f"{API}/contracts/{c2}/project-draft").json()
+    replaced = client.post(
+        f"{API}/contracts/{c2}/project",
+        json={
+            "project_id": project["id"],
+            "replace_contract": True,
+            "name": draft2["name"],
+            "job_type": draft2["job_type"],
+            "start_date": draft2["start_date"],
+            "due_date": draft2["due_date"],
+            "contract_amount": draft2["contract_amount"],
+            "payment_terms": [
+                {k: t[k] for k in ("stage", "label", "ratio", "amount", "requirement")}
+                for t in draft2["payment_terms"]
+            ],
+        },
+        headers=key(),
+    )
+    assert replaced.status_code == 200, replaced.text
+    assert replaced.json()["included_revisions"] == 5
+
+    token = client.post(f"{API}/projects/{project['id']}/share-link").json()["token"]
+    for i in range(3):
+        req = client.post(f"{API}/public/p/{token}/revision-requests", json={"body": f"수정 {i + 1}"})
+        assert req.json()["over_limit"] is False
+
+    # v2로 수정 횟수를 2회로 줄이면 기존 3번째 요청이 over_limit=True로 재계산된다
+    v2 = upload_version(client, c2, confirm=False)
+    client.patch(
+        f"{API}/contracts/{c2}/fields",
+        json={
+            "values": {
+                "contract_amount": "1200000",
+                "final_due_date": (today() + timedelta(days=30)).isoformat(),
+                "payment_terms": "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%",
+                "revision_count": "2회",
+            },
+            "confirm": True,
+        },
+    )
+    rev_res = revise(client, replaced.json(), v2, carry=[])
+    assert rev_res.status_code == 200, rev_res.text
+    assert rev_res.json()["included_revisions"] == 2
+    reqs = client.get(f"{API}/projects/{project['id']}/revisions").json()["requests"]
+    assert [r["over_limit"] for r in reqs] == [False, False, True]
+
+
+def test_p_be_03_revision_draft_exposes_start_date_and_rejects_due_before_start(
+    client: TestClient,
+) -> None:
+    project, _ = billed_deposit(client)
+    v2 = upload_version(client, project["contract_id"])
+
+    draft = client.post(
+        f"{API}/projects/{project['id']}/revision-draft", json={"contract_version_id": v2}
+    )
+    assert draft.status_code == 200
+    assert draft.json()["project_start_date"] == project["start_date"]
+
+    bad_due = (today() - timedelta(days=1)).isoformat()
+    res = revise(client, project, v2, due_date=bad_due)
+    assert res.status_code == 422
+    assert res.json()["error"]["code"] == "validation_error"
+    assert res.json()["error"]["details"] == {"fields": ["due_date"]}
+    # 프로젝트는 바뀌지 않는다
+    assert client.get(f"{API}/projects/{project['id']}").json()["due_date"] == project["due_date"]
+
+
+def test_new_be_01_sub_hundredth_percent_ratio_revision_draft_and_apply(client: TestClient) -> None:
+    project, _ = billed_deposit(client)
+    v2 = upload_version(client, project["contract_id"], confirm=False)
+    confirm_res = client.patch(
+        f"{API}/contracts/{project['contract_id']}/fields",
+        json={
+            "values": {
+                "contract_amount": "1200000",
+                "final_due_date": (today() + timedelta(days=30)).isoformat(),
+                "payment_terms": "선금 0.001%, 잔금 99.999%",
+            },
+            "confirm": True,
+        },
+    )
+    assert confirm_res.status_code == 200
+
+    draft_res = client.post(
+        f"{API}/projects/{project['id']}/revision-draft", json={"contract_version_id": v2}
+    )
+    assert draft_res.status_code == 200, draft_res.text
+    draft = draft_res.json()
+    assert [(t["label"], t["ratio"], t["amount"]) for t in draft["new_terms"]] == [
+        ("선금 0.001%", None, "12"),
+        ("잔금 99.999%", "100.00", "1199988"),
+    ]
+
+    old_deposit = next(t for t in draft["old_terms"] if t["must_carry"])
+    rev_res = revise(
+        client,
+        project,
+        v2,
+        payment_terms=[
+            {k: t[k] for k in ("key", "stage", "label", "ratio", "amount", "requirement")}
+            for t in draft["new_terms"]
+        ],
+        carry=[{"from_term_id": old_deposit["term_id"], "to_key": "t2"}],
+    )
+    assert rev_res.status_code == 200, rev_res.text
+    assert [t["amount"] for t in rev_res.json()["payment_terms"]] == ["12", "1199988"]
+
+
+def upload_version_new_contract(client: TestClient, revision_count: str) -> str:
+    res = client.post(
+        f"{API}/contracts",
+        files={"file": ("c2.pdf", text_pdf([CONTRACT_LINES]), "application/pdf")},
+        data={"title": "교체 계약서"},
+    )
+    assert res.status_code == 202
+    cid = res.json()["contract"]["id"]
+    run_worker_once()
+    patch = client.patch(
+        f"{API}/contracts/{cid}/fields",
+        json={
+            "values": {
+                "contract_amount": "1000000",
+                "final_due_date": (today() + timedelta(days=14)).isoformat(),
+                "payment_terms": "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%",
+                "revision_count": revision_count,
+            },
+            "confirm": True,
+        },
+    )
+    assert patch.status_code == 200
+    return cid

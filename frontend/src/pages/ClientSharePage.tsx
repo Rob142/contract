@@ -2,8 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError } from '../api/client'
-import { usePublicActions, usePublicProject, type PublicTask } from '../api/sharing'
-import { Loading, ProgressBar } from '../components/ui'
+import { messageOf } from '../api/messages'
+import { usePublicActions, usePublicProject, type PublicAttachment, type PublicTask } from '../api/sharing'
+import { EmptyState, Loading, ProgressBar } from '../components/ui'
 import { useNoIndex } from '../lib/useNoIndex'
 import { formatFullDate, formatWon } from '../lib/format'
 
@@ -32,6 +33,38 @@ const stamp = (iso: string) => {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg)(\?.*)?$/i
+
+function DeliverableList({ deliverables, token }: { deliverables: PublicAttachment[]; token: string }) {
+  return (
+    <ul className="row-list">
+      {deliverables.map((d) => {
+        const href = d.url ?? `/api/v1/public/p/${token}/attachments/${d.id}/file`
+        const isImage = !d.url && d.has_file && IMAGE_EXT.test(d.title)
+        return (
+          <li key={d.id}>
+            {d.url ? (
+              <a href={href} target="_blank" rel="noopener noreferrer">
+                {d.title}
+              </a>
+            ) : (
+              <a href={href}>{d.title}</a>
+            )}
+            {isImage && (
+              <img
+                src={href}
+                alt={d.title}
+                loading="lazy"
+                style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 8, marginTop: 8, display: 'block' }}
+              />
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 function TaskBlock({
   task,
   token,
@@ -45,13 +78,24 @@ function TaskBlock({
 }) {
   const actions = usePublicActions(token)
   const [text, setText] = useState('')
+  const [feedbackSent, setFeedbackSent] = useState(false)
+  const [ackSent, setAckSent] = useState(false)
   const status = STATUS[task.status]
 
   const send = (e: FormEvent) => {
     e.preventDefault()
     if (!text.trim()) return
     saveName(name.trim())
-    actions.feedback.mutate({ taskId: task.id, body: text.trim(), name: name.trim() }, { onSuccess: () => setText('') })
+    actions.feedback.mutate(
+      { taskId: task.id, body: text.trim(), name: name.trim() },
+      {
+        onSuccess: () => {
+          setText('')
+          setFeedbackSent(true)
+          window.setTimeout(() => setFeedbackSent(false), 3000)
+        },
+      },
+    )
   }
 
   return (
@@ -61,21 +105,7 @@ function TaskBlock({
         <span className={status.className}>{status.label}</span>
       </div>
       {task.completed_at && <p className="muted small">{stamp(task.completed_at)} 완료</p>}
-      {task.deliverables.length > 0 && (
-        <ul className="row-list">
-          {task.deliverables.map((d) => (
-            <li key={d.id}>
-              {d.url ? (
-                <a href={d.url} target="_blank" rel="noopener noreferrer">
-                  {d.title}
-                </a>
-              ) : (
-                <a href={`/api/v1/public/p/${token}/attachments/${d.id}/file`}>{d.title}</a>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      {task.deliverables.length > 0 && <DeliverableList deliverables={task.deliverables} token={token} />}
       {task.feedback.length > 0 && (
         <ul className="row-list">
           {task.feedback.map((f) => (
@@ -88,44 +118,69 @@ function TaskBlock({
           ))}
         </ul>
       )}
-      <div className="head-actions">
-        {task.acknowledged_at ? (
-          <span className="muted small">✓ {stamp(task.acknowledged_at)}에 확인했어요</span>
-        ) : task.status !== 'todo' ? (
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={actions.ack.isPending}
-            onClick={() => {
-              saveName(name.trim())
-              actions.ack.mutate({ taskId: task.id, viewer: name.trim() })
-            }}
-          >
-            확인했어요
-          </button>
-        ) : null}
-        {!task.acknowledged_at && task.status !== 'todo' && (
-          <span className="muted small">단계 내용을 봤다는 표시로 기록돼요. 승인이나 동의를 뜻하지는 않아요.</span>
-        )}
-      </div>
+      {(task.acknowledged_at || task.status !== 'todo') && (
+        <div className="ack-box">
+          {task.acknowledged_at ? (
+            <span className="badge badge-green">✓ {stamp(task.acknowledged_at)} 확인 완료</span>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={actions.ack.isPending}
+                onClick={() => {
+                  saveName(name.trim())
+                  actions.ack.mutate(
+                    { taskId: task.id, viewer: name.trim() },
+                    {
+                      onSuccess: () => {
+                        setAckSent(true)
+                        window.setTimeout(() => setAckSent(false), 3000)
+                      },
+                    },
+                  )
+                }}
+              >
+                {actions.ack.isPending ? '기록 중…' : '확인했어요'}
+              </button>
+              <span className="muted small">단순 열람 확인 표시예요 (최종 승인 아님)</span>
+            </>
+          )}
+          {ackSent && (
+            <span className="small" role="status" style={{ color: 'var(--color-primary-text)', fontWeight: 600 }}>
+              ✓ 확인 시각을 기록했어요.
+            </span>
+          )}
+        </div>
+      )}
       {canFeedback && (
-        <form className="inline-add" onSubmit={send}>
-          <input
-            className="input"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={2000}
-            placeholder="이 단계에 대한 의견을 남겨 주세요"
-            aria-label={`${task.title} 피드백`}
-          />
-          <button type="submit" className="btn btn-secondary" disabled={actions.feedback.isPending || !text.trim()}>
-            남기기
-          </button>
-        </form>
+        <div className="stack-xs">
+          <form className="inline-add" onSubmit={send}>
+            <input
+              className="input"
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value)
+                setFeedbackSent(false)
+              }}
+              maxLength={2000}
+              placeholder="이 단계에 대한 의견을 남겨 주세요"
+              aria-label={`${task.title} 피드백`}
+            />
+            <button type="submit" className="btn btn-secondary" disabled={actions.feedback.isPending || !text.trim()}>
+              {actions.feedback.isPending ? '남기는 중…' : '남기기'}
+            </button>
+          </form>
+          {feedbackSent && (
+            <p className="small" role="status" style={{ color: 'var(--color-primary-text)', fontWeight: 600, margin: 0 }}>
+              ✓ 의견을 남겼어요.
+            </p>
+          )}
+        </div>
       )}
       {(actions.ack.isError || actions.feedback.isError) && (
         <p className="field-error" role="alert">
-          잠시 후 다시 시도해 주세요.
+          {messageOf(actions.ack.error ?? actions.feedback.error)}
         </p>
       )}
     </li>
@@ -140,6 +195,7 @@ export function ClientSharePage() {
   const actions = usePublicActions(token)
   const [name, setName] = useState(loadName)
   const [text, setText] = useState('')
+  const [revisionTaskId, setRevisionTaskId] = useState('')
   const [overOk, setOverOk] = useState(false)
   const [sent, setSent] = useState(false)
 
@@ -153,7 +209,7 @@ export function ClientSharePage() {
           <p className="muted">
             {gone
               ? '링크가 만료됐거나 공유가 중단됐어요. 작업자에게 새 링크를 요청해 주세요.'
-              : '잠시 후 다시 시도해 주세요.'}
+              : messageOf(project.error)}
           </p>
         </div>
       </main>
@@ -167,10 +223,11 @@ export function ClientSharePage() {
     if (!text.trim() || (isOver && !overOk)) return
     saveName(name.trim())
     actions.revision.mutate(
-      { body: text.trim(), name: name.trim() },
+      { body: text.trim(), name: name.trim(), taskId: revisionTaskId || undefined },
       {
         onSuccess: () => {
           setText('')
+          setRevisionTaskId('')
           setOverOk(false)
           setSent(true)
         },
@@ -223,11 +280,26 @@ export function ClientSharePage() {
         <p className="muted small">확인 시각과 의견은 기록으로 남아요. 이름을 적어 두면 누가 남겼는지 구분돼요.</p>
       </section>
 
-      <ul className="stack" style={{ listStyle: 'none', padding: 0 }}>
-        {p.tasks.map((t) => (
-          <TaskBlock key={t.id} task={t} token={token} name={name} canFeedback={p.allow_feedback} />
-        ))}
-      </ul>
+      {p.tasks.length > 0 ? (
+        <ul className="stack" style={{ listStyle: 'none', padding: 0 }}>
+          {p.tasks.map((t) => (
+            <TaskBlock key={t.id} task={t} token={token} name={name} canFeedback={p.allow_feedback} />
+          ))}
+        </ul>
+      ) : (p.deliverables ?? []).length === 0 ? (
+        <section className="card">
+          <EmptyState title="아직 공유된 단계나 결과물이 없어요." />
+        </section>
+      ) : null}
+
+      {(p.deliverables ?? []).length > 0 && (
+        <section className="card" aria-labelledby="deliverables-title">
+          <h2 id="deliverables-title" className="card-title">
+            전체 결과물
+          </h2>
+          <DeliverableList deliverables={p.deliverables ?? []} token={token} />
+        </section>
+      )}
 
       {p.allow_feedback && (
         <section className="card stack-sm" aria-labelledby="rev-title">
@@ -245,6 +317,23 @@ export function ClientSharePage() {
             <div className="notice">포함된 수정 횟수를 모두 사용했어요. 추가 수정은 별도 비용이 들 수 있어요. 요청은 기록되고, 작업자가 견적을 안내해 드려요.</div>
           )}
           <form className="stack-sm" onSubmit={sendRevision}>
+            {p.tasks.length > 0 && (
+              <label className="stack-xs">
+                <span className="field-label">해당 단계 (선택)</span>
+                <select
+                  className="input"
+                  value={revisionTaskId}
+                  onChange={(e) => setRevisionTaskId(e.target.value)}
+                >
+                  <option value="">전체 / 단계 선택 안 함</option>
+                  {p.tasks.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <textarea
               className="input"
               rows={3}
@@ -295,7 +384,7 @@ export function ClientSharePage() {
           )}
           {actions.revision.isError && (
             <p className="field-error" role="alert">
-              요청을 보내지 못했어요. 잠시 후 다시 시도해 주세요.
+              {messageOf(actions.revision.error)}
             </p>
           )}
         </section>
@@ -315,7 +404,12 @@ export function ClientSharePage() {
                 )}{' '}
                 <span className={i.status === 'paid' ? 'badge badge-green' : 'badge badge-amber'}>
                   {i.status === 'paid' ? '입금 완료' : '입금 대기'}
-                </span>
+                </span>{' '}
+                {i.id && (
+                  <a href={`/api/v1/public/p/${token}/invoices/${i.id}/pdf`} className="link-strong small">
+                    PDF 내려받기
+                  </a>
+                )}
               </li>
             ))}
           </ul>

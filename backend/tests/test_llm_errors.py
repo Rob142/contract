@@ -135,3 +135,59 @@ def test_test_endpoint_reports_the_specific_code(client: TestClient, monkeypatch
     script(monkeypatch, [unsupported("temperature"), ok_response()])
     res = client.post(f"{API}/llm/test", json=body)
     assert res.status_code == 200 and res.json()["ok"] is True
+
+
+@pytest.mark.parametrize(
+    ("mode", "bad_url"),
+    [
+        ("commercial", "http://169.254.169.254/latest/meta-data/"),
+        ("local", "http://169.254.169.254/latest/meta-data/"),
+        ("commercial", "file:///etc/passwd"),
+        ("local", "http://api:8000/v1"),
+        ("commercial", "http://db:5432"),
+        ("local", "http://0.0.0.0:11434"),
+        ("commercial", "http://127.0.0.1:8000"),
+        ("commercial", "http://localhost:11434"),
+        ("commercial", "https://user:pass@api.openai.com/v1"),
+    ],
+)
+def test_f05_ssrf_blocks_unsafe_api_base(client: TestClient, mode: str, bad_url: str) -> None:
+    register(client)
+    res1 = client.post(
+        f"{API}/users/me/llm-models",
+        json={"mode": mode, "model": "gpt-4o", "api_base": bad_url, "api_key": "k"},
+    )
+    assert res1.status_code == 422 and res1.json()["error"]["code"] == "invalid_api_base"
+
+    field = "local_llm_api_base" if mode == "local" else "commercial_llm_api_base"
+    res2 = client.patch(f"{API}/users/me", json={field: bad_url})
+    assert res2.status_code == 422 and res2.json()["error"]["code"] == "invalid_api_base"
+
+    res3 = client.post(
+        f"{API}/llm/test",
+        json={"mode": mode, "model": "gpt-4o", "api_base": bad_url, "api_key": "k"},
+    )
+    assert res3.status_code == 422 and res3.json()["error"]["code"] == "invalid_api_base"
+
+    with pytest.raises(LlmUnavailableError) as caught:
+        LiteLlmProvider(model_id="openai/gpt-4o", api_key="k", api_base=bad_url, mode=mode)  # type: ignore[arg-type]
+    assert caught.value.code == "invalid_api_base"
+
+
+def test_f05_allows_expected_local_and_commercial_urls(client: TestClient) -> None:
+    register(client)
+    ok_local = client.post(
+        f"{API}/users/me/llm-models",
+        json={"mode": "local", "model": "qwen2.5:7b", "api_base": "http://host.docker.internal:11434"},
+    )
+    assert ok_local.status_code == 201
+    ok_comm = client.post(
+        f"{API}/users/me/llm-models",
+        json={
+            "mode": "commercial",
+            "model": "gpt-4o",
+            "api_base": "https://api.openai.com/v1",
+            "api_key": "k",
+        },
+    )
+    assert ok_comm.status_code == 201

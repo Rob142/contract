@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session_token
 from app.core.errors import AppError
-from app.core.security import hash_password, token_digest, verify_password
+from app.core.security import encrypt_secret, hash_password, token_digest, verify_password
+from app.core.url_safety import validate_api_base
 from app.db.models import User, UserSession
 from app.db.session import get_db
 from app.schemas.users import LlmModelCreate, PasswordChangeIn, UserOut, UserUpdate
@@ -49,8 +50,8 @@ def add_llm_model(
     model_str = body.model.strip()
     if not model_str:
         raise AppError(422, "validation_error", "model is required", {"fields": ["model"]})
-    api_base = (body.api_base or "").strip() or None
-    api_key = (body.api_key or "").strip() or None
+    api_base = validate_api_base(body.api_base, mode=body.mode)
+    api_key = encrypt_secret((body.api_key or "").strip() or None)
 
     existing = [dict(m) for m in (user.llm_models or []) if isinstance(m, dict)]
     for m in existing:
@@ -113,12 +114,65 @@ def update_me(
     cleared = sorted(k for k, v in changes.items() if v is None and k in _REQUIRED_FIELDS)
     if cleared:
         raise AppError(422, "validation_error", "these fields cannot be empty", {"fields": cleared})
+    if "commercial_llm_api_base" in changes:
+        changes["commercial_llm_api_base"] = validate_api_base(
+            changes["commercial_llm_api_base"], mode="commercial", field="commercial_llm_api_base"
+        )
+    if "local_llm_api_base" in changes:
+        changes["local_llm_api_base"] = validate_api_base(
+            changes["local_llm_api_base"], mode="local", field="local_llm_api_base"
+        )
     for field, value in changes.items():
         if isinstance(value, str):
             stripped = value.strip()
-            setattr(user, field, stripped or None if field not in _REQUIRED_FIELDS else stripped)
+            cleaned = stripped or None if field not in _REQUIRED_FIELDS else stripped
+            if field in ("commercial_llm_api_key", "local_llm_api_key"):
+                cleaned = encrypt_secret(cleaned)
+            setattr(user, field, cleaned)
         else:
             setattr(user, field, value)
+
+    llm_touched = [
+        mode
+        for mode, prefix in (("commercial", "commercial_llm"), ("local", "local_llm"))
+        if any(f"{prefix}_{suffix}" in changes for suffix in ("model", "api_base", "api_key"))
+    ]
+    if llm_touched:
+        models = [dict(m) for m in (user.llm_models or []) if isinstance(m, dict)]
+        for mode in llm_touched:
+            prefix = f"{mode}_llm"
+            mode_items = [m for m in models if m.get("mode") == mode]
+            active = next(
+                (m for m in mode_items if m.get("is_active")),
+                mode_items[0] if mode_items else None,
+            )
+            if active is not None:
+                if f"{prefix}_model" in changes:
+                    active["model"] = getattr(user, f"{prefix}_model") or ""
+                if f"{prefix}_api_base" in changes:
+                    active["api_base"] = getattr(user, f"{prefix}_api_base")
+                if f"{prefix}_api_key" in changes:
+                    active["api_key"] = getattr(user, f"{prefix}_api_key")
+                if not (active.get("model") or active.get("api_base") or active.get("api_key")):
+                    models = [m for m in models if m.get("id") != active.get("id")]
+            else:
+                model_val = getattr(user, f"{prefix}_model")
+                base_val = getattr(user, f"{prefix}_api_base")
+                key_val = getattr(user, f"{prefix}_api_key")
+                if model_val or base_val or key_val:
+                    models.append(
+                        {
+                            "id": str(uuid.uuid4()),
+                            "mode": mode,
+                            "model": model_val or "",
+                            "api_base": base_val,
+                            "api_key": key_val,
+                            "is_active": True,
+                        }
+                    )
+        user.llm_models = models
+        _sync_active_llm_fields(user)
+
     db.commit()
     return user
 
