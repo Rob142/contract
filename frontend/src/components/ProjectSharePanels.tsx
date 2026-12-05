@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 
 import { messageOf } from '../api/messages'
 import type { Task } from '../api/projects'
@@ -10,12 +10,14 @@ import {
   useProjectFeedback,
   useRevisionActions,
   useRevisions,
+  useSelection,
   useShareLink,
   useShareLinkActions,
   useViewEvents,
   type AttachmentKind,
 } from '../api/sharing'
 import { formatWon } from '../lib/format'
+import { compressShots } from '../lib/shots'
 import { eulReul, withIGa } from '../lib/korean'
 import { EmptyState, LoadError, Loading } from './ui'
 import { TextField } from './Field'
@@ -666,6 +668,141 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
           {error}
         </p>
       )}
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- 사진 셀렉
+export function SelectionCard({ projectId }: { projectId: string }) {
+  const state = useSelection(projectId)
+  const quote = useRevisionActions(projectId).quote
+  const [unitPrice, setUnitPrice] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [quoted, setQuoted] = useState(false)
+
+  const head = (badge?: ReactNode) => (
+    <div className="card-head">
+      <h2 id="selection-title" className="card-title">
+        사진 셀렉
+      </h2>
+      {badge}
+    </div>
+  )
+
+  if (state.isPending) return <Loading />
+  if (state.isError) {
+    return (
+      <section className="card" aria-labelledby="selection-title">
+        {head()}
+        <LoadError error={state.error} onRetry={() => void state.refetch()} />
+      </section>
+    )
+  }
+  const { included, current, over } = state.data
+  const history = state.data.history ?? []
+  const copy = async () => {
+    if (!current) return
+    try {
+      await navigator.clipboard.writeText(current.numbers.join(', '))
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
+  const amount = unitPrice ? String(Number(unitPrice) * over) : ''
+
+  return (
+    <section className="card stack-sm" aria-labelledby="selection-title">
+      {head(
+        <span className={over > 0 ? 'badge badge-red' : 'badge badge-gray'}>
+          {included === null
+            ? `${current?.count ?? 0}컷 선택 · 포함 컷 수 미설정`
+            : `${current?.count ?? 0} / ${included}컷`}
+        </span>,
+      )}
+      {!current ? (
+        <EmptyState title="아직 받은 셀렉이 없어요.">
+          <p className="muted small">
+            공유 링크에서 고객이 파일 번호(예: IMG_0234, 17, 22-25)를 붙여 넣으면 여기에 정리돼요. 사진은 구글 드라이브 등 원래 쓰던 곳에 두면 돼요.
+          </p>
+        </EmptyState>
+      ) : (
+        <>
+          <p className="muted small">
+            {current.requester_name} · {stamp(current.created_at)}
+          </p>
+          <p className="selection-numbers">{compressShots(current.numbers)}</p>
+          {current.note && <p className="small">메모: {current.note}</p>}
+          <div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copy()}>
+              {copied ? '복사했어요' : '번호 복사'}
+            </button>
+          </div>
+          {over > 0 && (
+            <div className="notice stack-xs">
+              <span>
+                포함된 {included}컷보다 <strong>{over}컷</strong> 더 골랐어요.
+              </span>
+              <form
+                className="inline-add"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!amount || quote.isPending) return
+                  quote.mutate(
+                    { title: `추가 보정 ${over}컷`, amount },
+                    {
+                      onSuccess: () => {
+                        setQuoted(true)
+                        setUnitPrice('')
+                      },
+                    },
+                  )
+                }}
+              >
+                <input
+                  className="input"
+                  inputMode="numeric"
+                  value={unitPrice ? Number(unitPrice).toLocaleString('ko-KR') : ''}
+                  onChange={(e) => {
+                    setUnitPrice(e.target.value.replace(/\D/g, '').slice(0, 9))
+                    setQuoted(false)
+                  }}
+                  placeholder="컷당 추가 금액(원)"
+                  aria-label="컷당 추가 금액"
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={!amount || quote.isPending}>
+                  {amount ? `${formatWon(amount)} 추가 견적` : '추가 견적'}
+                </button>
+              </form>
+              {quoted && (
+                <span className="muted small" role="status">
+                  추가 견적을 저장했어요. 인보이스 작성에서 추가 항목으로 불러올 수 있어요.
+                </span>
+              )}
+            </div>
+          )}
+          {history.length > 0 && (
+            <details>
+              <summary className="muted small">이전 셀렉 {history.length}건</summary>
+              <ul className="row-list">
+                {history.map((h) => (
+                  <li key={h.id}>
+                    <span className="muted small">
+                      {h.requester_name} · {stamp(h.created_at)} · {h.count}컷
+                    </span>
+                    <p className="small">{compressShots(h.numbers)}</p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
+      )}
+      {quote.error ? (
+        <p className="field-error" role="alert">
+          {messageOf(quote.error)}
+        </p>
+      ) : null}
     </section>
   )
 }

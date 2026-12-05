@@ -243,7 +243,7 @@ a {
 
 .input:disabled,
 .input[readonly] {
-  background: #f3f5f6;
+  background: var(--color-hero);
   color: var(--color-text-muted);
 }
 
@@ -5036,4 +5036,16 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .attach-dropzone:hover {
   border-color: var(--color-primary);
   background: var(--color-primary-soft);
+}
+
+/* 사진 셀렉 번호 목록 */
+.selection-numbers {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }

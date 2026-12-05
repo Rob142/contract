@@ -20,11 +20,13 @@ from app.schemas.sharing import (
     JobTemplateOut,
     RevisionExcludeIn,
     RevisionState,
+    SelectionState,
     ShareLinkOut,
     ShareLinkState,
     ShareLinkUpdate,
     ViewEventOut,
 )
+from app.services.photo import selection_state
 from app.services.projects import get_owned_project, get_owned_task
 from app.services.sharing import (
     active_link,
@@ -205,6 +207,15 @@ def list_view_events(
             .limit(200)
         ).scalars()
     )
+
+
+# ---------------------------------------------------------------- 사진 셀렉
+@router.get("/projects/{project_id}/selection", response_model=SelectionState)
+def read_selection(
+    project_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> SelectionState:
+    """고객이 보낸 셀렉 번호 (가장 최근 것 + 이전 기록)."""
+    return selection_state(db, get_owned_project(db, user.id, project_id), with_history=True)
 
 
 # ---------------------------------------------------------------- 수정 요청 카운터

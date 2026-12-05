@@ -8,8 +8,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import FetchedValue, ForeignKey, Numeric, Text, column, func, table
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import FetchedValue, ForeignKey, Integer, Numeric, Text, column, func, table
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -135,6 +135,9 @@ class Project(TimestampMixin, Base):
     currency: Mapped[str] = mapped_column(Text, server_default="KRW")
     status: Mapped[str] = mapped_column(Text, server_default="active")
     included_revisions: Mapped[int | None]
+    # 사진가: 촬영일, 계약에 포함된 보정(셀렉) 컷 수
+    shoot_date: Mapped[date | None]
+    included_shots: Mapped[int | None]
 
 
 class Task(TimestampMixin, Base):
@@ -152,6 +155,8 @@ class Task(TimestampMixin, Base):
     hourly_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
     source: Mapped[str] = mapped_column(Text, server_default="manual")
     source_note: Mapped[str | None] = mapped_column(Text)
+    # 촬영일로부터 며칠 뒤가 마감인지 (음수는 며칠 전). NULL이면 직접 정한 마감일
+    shoot_offset_days: Mapped[int | None]
 
     checklist: Mapped[list["TaskChecklistItem"]] = relationship(
         order_by="TaskChecklistItem.position", lazy="selectin", cascade="all, delete-orphan"
@@ -515,6 +520,19 @@ class RevisionRequest(Base):
     over_limit: Mapped[bool] = mapped_column(server_default="false")
     excluded_at: Mapped[datetime | None]
     excluded_reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class PhotoSelection(Base):
+    """고객이 공유 페이지에서 보낸 셀렉 파일 번호. 추가만 하고 가장 최근 것이 현재 셀렉이다."""
+
+    __tablename__ = "photo_selections"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    requester_name: Mapped[str] = mapped_column(Text)
+    numbers: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 

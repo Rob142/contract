@@ -26,6 +26,7 @@ from app.schemas.projects import (
 )
 from app.schemas.revision import RevisionDraft, RevisionDraftIn, RevisionIn
 from app.services.contract_revision import apply_revision, build_draft
+from app.services.photo import sync_shoot_schedule
 from app.services.projects import (
     count_by_status,
     ensure_contract_detachable,
@@ -78,11 +79,20 @@ def create_project(
         due_date=body.due_date,
         contract_amount=body.contract_amount,
         included_revisions=body.included_revisions,
+        shoot_date=body.shoot_date,
+        included_shots=body.included_shots,
     )
     db.add(project)
     db.flush()
     if body.use_template:
-        apply_template(db, project.id, project.job_type, project.start_date, project.due_date)
+        apply_template(
+            db,
+            project.id,
+            project.job_type,
+            project.start_date,
+            project.due_date,
+            shoot_date=project.shoot_date,
+        )
     db.commit()
     return get_detail(db, user.id, project.id)
 
@@ -111,7 +121,7 @@ def update_project(
         "job_type",
         "contract_amount",
         "status",
-    }  # included_revisions는 null 허용
+    }  # included_revisions·shoot_date·included_shots는 null 허용
     cleared = sorted(k for k, v in changes.items() if v is None and k in required)
     if cleared:
         raise AppError(422, "validation_error", "these fields cannot be empty", {"fields": cleared})
@@ -127,6 +137,9 @@ def update_project(
 
     for field, value in changes.items():
         setattr(project, field, value.strip() if isinstance(value, str) else value)
+    if "shoot_date" in changes:
+        # 촬영일이 바뀌면 촬영일 기준 작업의 마감일도 같이 옮긴다
+        sync_shoot_schedule(db, project)
     db.commit()
     return get_detail(db, user.id, project.id)
 

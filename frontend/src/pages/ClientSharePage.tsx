@@ -3,10 +3,17 @@ import { useParams } from 'react-router'
 
 import { ApiError } from '../api/client'
 import { messageOf } from '../api/messages'
-import { usePublicActions, usePublicProject, type PublicAttachment, type PublicTask } from '../api/sharing'
+import {
+  usePublicActions,
+  usePublicProject,
+  type PublicAttachment,
+  type PublicTask,
+  type SelectionState,
+} from '../api/sharing'
 import { EmptyState, Loading, ProgressBar } from '../components/ui'
 import { useNoIndex } from '../lib/useNoIndex'
 import { formatFullDate, formatWon } from '../lib/format'
+import { compressShots, parseShotNumbers } from '../lib/shots'
 
 const NAME_KEY = 'fh-client-name'
 const loadName = () => {
@@ -188,6 +195,121 @@ function TaskBlock({
 }
 
 /** 가입 없이 열리는 클라이언트용 진행 현황 페이지 (/share/:token) */
+/** 사진 셀렉: 마음에 드는 사진의 파일 번호를 붙여 넣는다. 다시 보내면 새 셀렉으로 바뀐다 */
+function SelectionBlock({
+  token,
+  name,
+  state,
+  onSend,
+}: {
+  token: string
+  name: string
+  state: SelectionState
+  onSend: () => void
+}) {
+  const actions = usePublicActions(token)
+  const [raw, setRaw] = useState('')
+  const [note, setNote] = useState('')
+  const [sent, setSent] = useState(false)
+  const preview = parseShotNumbers(raw)
+  const { included, current } = state
+  const overBy = included !== null ? preview.length - included : 0
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (preview.length === 0) return
+    onSend()
+    actions.selection.mutate(
+      { raw, name: name.trim(), note: note.trim() },
+      {
+        onSuccess: () => {
+          setRaw('')
+          setNote('')
+          setSent(true)
+        },
+      },
+    )
+  }
+
+  return (
+    <section className="card stack-sm" aria-labelledby="sel-title">
+      <div className="card-head">
+        <h2 id="sel-title" className="card-title">
+          사진 셀렉
+        </h2>
+        {current && (
+          <span className={state.over > 0 ? 'badge badge-red' : 'badge badge-gray'}>
+            {included === null ? `${current.count}컷 선택` : `${current.count} / ${included}컷`}
+          </span>
+        )}
+      </div>
+      {current ? (
+        <div className="stack-xs">
+          <span className="muted small">
+            현재 셀렉 · {current.requester_name} · {stamp(current.created_at)}
+          </span>
+          <p className="selection-numbers">{compressShots(current.numbers)}</p>
+          {current.note && <p className="small">메모: {current.note}</p>}
+        </div>
+      ) : (
+        <p className="muted small">
+          마음에 드는 사진의 파일 번호를 붙여 넣어 주세요. 파일 이름 그대로 붙여 넣어도 돼요.
+        </p>
+      )}
+      <form className="stack-sm" onSubmit={submit}>
+        <textarea
+          className="input"
+          rows={3}
+          value={raw}
+          onChange={(e) => {
+            setRaw(e.target.value)
+            setSent(false)
+          }}
+          maxLength={20000}
+          placeholder={'예: IMG_0234.jpg, 17, 22-25\n줄바꿈·쉼표·띄어쓰기로 나눠 주세요. 22-25는 22부터 25까지예요.'}
+          aria-label="셀렉 파일 번호"
+        />
+        <input
+          className="input"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={500}
+          placeholder="메모 (선택) 예: 17번은 조금 밝게"
+          aria-label="셀렉 메모"
+        />
+        {raw.trim() && (
+          <p className={preview.length === 0 ? 'field-error' : 'muted small'} role="status">
+            {preview.length === 0
+              ? '파일 번호를 찾지 못했어요.'
+              : `${preview.length}컷: ${compressShots(preview)}`}
+          </p>
+        )}
+        {overBy > 0 && (
+          <div className="notice">
+            포함된 {included}컷보다 {overBy}컷 많아요. 추가 보정은 별도 비용이 들 수 있고, 작업자가 견적을 안내해 드려요.
+          </div>
+        )}
+        <div>
+          <button type="submit" className="btn btn-primary" disabled={preview.length === 0 || actions.selection.isPending}>
+            {current ? '셀렉 다시 보내기' : '셀렉 보내기'}
+          </button>
+        </div>
+        {current && <p className="muted small">다시 보내면 지금 셀렉이 새 목록으로 바뀌어요.</p>}
+        {sent && (
+          <p className="muted small" role="status">
+            셀렉을 보냈어요. 작업자가 확인하고 보정을 시작해요.
+          </p>
+        )}
+        {actions.selection.isError && (
+          <p className="field-error" role="alert">
+            {messageOf(actions.selection.error)}
+          </p>
+        )}
+      </form>
+    </section>
+  )
+}
+
 export function ClientSharePage() {
   const { token = '' } = useParams()
   useNoIndex()
@@ -262,6 +384,16 @@ export function ClientSharePage() {
               <span className="muted">포함 수정</span> <strong>{p.contract.included_revisions}회</strong>
             </span>
           )}
+          {p.contract.shoot_date && (
+            <span>
+              <span className="muted">촬영일</span> <strong>{formatFullDate(p.contract.shoot_date)}</strong>
+            </span>
+          )}
+          {p.selection?.included != null && (
+            <span>
+              <span className="muted">포함 보정</span> <strong>{p.selection.included}컷</strong>
+            </span>
+          )}
         </div>
       </section>
 
@@ -299,6 +431,10 @@ export function ClientSharePage() {
           </h2>
           <DeliverableList deliverables={p.deliverables ?? []} token={token} />
         </section>
+      )}
+
+      {p.allow_feedback && p.selection && (
+        <SelectionBlock token={token} name={name} state={p.selection} onSend={() => saveName(name.trim())} />
       )}
 
       {p.allow_feedback && (

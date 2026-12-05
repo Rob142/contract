@@ -14,7 +14,7 @@ from app.api.routes.attachments import stream_file
 from app.core.errors import AppError, not_found
 from app.core.rate_limit import SlidingWindowLimiter
 from app.core.storage import FileStorage, get_storage
-from app.db.models import Attachment, Invoice, ShareLink, StoredFile, Task, TaskFeedback
+from app.db.models import Attachment, Invoice, Project, ShareLink, StoredFile, Task, TaskFeedback
 from app.db.session import get_db
 from app.schemas.sharing import (
     AckIn,
@@ -23,8 +23,11 @@ from app.schemas.sharing import (
     PublicProject,
     RevisionRequestIn,
     RevisionRequestOut,
+    SelectionIn,
+    SelectionState,
 )
 from app.services.documents import invoice_pdf
+from app.services.photo import add_selection, selection_state
 from app.services.sharing import (
     add_revision_request,
     build_public_project,
@@ -139,6 +142,20 @@ def request_revision(
     db.commit()
     db.refresh(row)
     return RevisionRequestOut.model_validate(row)
+
+
+@router.post("/selections", status_code=201, response_model=SelectionState)
+def send_selection(
+    token: str, body: SelectionIn, request: Request, db: Session = Depends(get_db)
+) -> SelectionState:
+    """사진 셀렉 번호를 받는다. 다시 보내면 새 셀렉이 현재 셀렉이 된다 (이전 것은 기록으로 남는다)."""
+    limit_writes(request, token)
+    link = _link(token, db)
+    require_feedback_allowed(link)
+    add_selection(db, link.project_id, body.raw, clean_name(body.requester_name), body.note)
+    db.commit()
+    project = db.execute(select(Project).where(Project.id == link.project_id)).scalar_one()
+    return selection_state(db, project, with_history=False)
 
 
 @router.get("/attachments/{attachment_id}/file", response_class=StreamingResponse)

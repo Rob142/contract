@@ -172,6 +172,8 @@ def get_detail(db: Session, owner_id: UUID, project_id: UUID) -> ProjectDetail:
         **summary.model_dump(),
         contract_id=contract_id,
         included_revisions=row.Project.included_revisions,
+        shoot_date=row.Project.shoot_date,
+        included_shots=row.Project.included_shots,
         payment_terms=out_terms,
     )
 

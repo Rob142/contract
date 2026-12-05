@@ -24,6 +24,8 @@ export type Portfolio = S['PortfolioOut']
 export type PortfolioDraft = S['PortfolioDraft']
 export type PublicPortfolio = S['PublicPortfolio']
 export type JobTemplate = S['JobTemplateOut']
+export type Selection = S['SelectionOut']
+export type SelectionState = S['SelectionState']
 
 export const sharingKeys = {
   link: (projectId: string) => ['sharing', 'link', projectId] as const,
@@ -37,6 +39,8 @@ export const sharingKeys = {
   monthDetail: (month: string) => ['settlement', 'month', month] as const,
   evidence: ['settlement', 'evidence'] as const,
   portfolio: ['portfolio'] as const,
+  // 'projects' 아래에 두어 프로젝트(포함 컷 수)를 고치면 같이 새로 불러온다
+  selection: (projectId: string) => ['projects', 'selection', projectId] as const,
 }
 
 /** multipart 업로드. Content-Type은 브라우저가 경계 문자열과 함께 채운다. */
@@ -146,6 +150,15 @@ export function useRevisionActions(projectId: string) {
   }
 }
 
+// ---------------------------------------------------------------- 사진 셀렉
+export function useSelection(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: sharingKeys.selection(projectId),
+    queryFn: () => api<SelectionState>('GET', `/projects/${projectId}/selection`),
+    enabled,
+  })
+}
+
 // ---------------------------------------------------------------- 첨부
 export function useAttachments(projectId: string, kind?: AttachmentKind) {
   return useQuery({
@@ -218,6 +231,15 @@ export function usePublicActions(token: string) {
           body,
           requester_name: name || null,
           task_id: taskId || null,
+        }),
+      onSuccess: refresh,
+    }),
+    selection: useMutation({
+      mutationFn: ({ raw, name, note }: { raw: string; name?: string; note?: string }) =>
+        api<SelectionState>('POST', `/public/p/${token}/selections`, {
+          raw,
+          requester_name: name || null,
+          note: note || null,
         }),
       onSuccess: refresh,
     }),

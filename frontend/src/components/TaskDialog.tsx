@@ -6,12 +6,13 @@ import {
   useDeleteChecklistItem,
   useDeleteTask,
   useMoveTask,
+  useProject,
   useToggleChecklistItem,
   useUpdateTask,
   type Task,
   type TaskStatus,
 } from '../api/projects'
-import { formatFullDate, localDateOf } from '../lib/format'
+import { addDaysIso, formatFullDate, localDateOf } from '../lib/format'
 import { Dialog, confirmDiscard } from './Dialog'
 import { SelectField, TextField } from './Field'
 
@@ -34,10 +35,22 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
   const [title, setTitle] = useState(task.title)
   const [label, setLabel] = useState(task.label ?? '')
   const [dueDate, setDueDate] = useState(task.due_date ?? '')
+  // 사진 프로젝트: 마감일을 촬영일 + N일로 정한다 (빈 값이면 직접 정한 마감일)
+  const project = useProject(projectId)
+  const isPhoto = project.data?.job_type === 'photography'
+  const shootDate = project.data?.shoot_date ?? null
+  const initialOffset = task.shoot_offset_days == null ? '' : String(task.shoot_offset_days)
+  const [offset, setOffset] = useState(initialOffset)
+  const useShoot = offset !== '' && offset !== '-'
+  const shootDue = useShoot && shootDate ? addDaysIso(shootDate, Number(offset)) : null
   const [newItem, setNewItem] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  const dirty = title.trim() !== task.title || label.trim() !== (task.label ?? '') || dueDate !== (task.due_date ?? '')
+  const dirty =
+    title.trim() !== task.title ||
+    label.trim() !== (task.label ?? '') ||
+    dueDate !== (task.due_date ?? '') ||
+    offset !== initialOffset
   // 저장 안 한 제목·분류·마감일 또는 아직 추가하지 않은 체크리스트 입력이 있으면 닫기 전에 묻는다
   const close = () => {
     if (confirmDiscard(dirty || newItem.trim() !== '')) onClose()
@@ -48,7 +61,13 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
     e.preventDefault()
     if (!dirty || !title.trim()) return
     update.mutate(
-      { id: task.id, title: title.trim(), label: label.trim() || null, due_date: dueDate || null, version: task.version },
+      {
+        id: task.id,
+        title: title.trim(),
+        label: label.trim() || null,
+        ...(useShoot ? { shoot_offset_days: Number(offset) } : { due_date: dueDate || null }),
+        version: task.version,
+      },
       { onSuccess: onClose },
     )
   }
@@ -94,7 +113,28 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
           fieldClassName="span-2"
         />
         <TextField label="분류" placeholder="디자인, 납품 등" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={20} />
-        <TextField label="마감일" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+        <TextField
+          label="마감일"
+          type="date"
+          value={shootDue ?? dueDate}
+          disabled={useShoot}
+          onChange={(e) => setDueDate(e.target.value)}
+          hint={useShoot ? (shootDate ? '촬영일 기준으로 정해져요.' : '촬영일을 정하면 그 기준으로 채워져요.') : undefined}
+        />
+        {isPhoto && (
+          <TextField
+            label="촬영일 기준 (일)"
+            inputMode="numeric"
+            placeholder="예: 14 (촬영 후 14일)"
+            value={offset}
+            onChange={(e) => setOffset(e.target.value.replace(/[^\d-]/g, '').replace(/(?!^)-/g, '').slice(0, 4))}
+            hint={
+              shootDate
+                ? `촬영일 ${formatFullDate(shootDate)}로부터. 0은 촬영 당일, -3은 3일 전. 비우면 직접 정한 마감일을 써요.`
+                : '프로젝트에 촬영일을 넣으면 그 날짜 기준으로 마감이 정해져요. 비우면 직접 정한 마감일을 써요.'
+            }
+          />
+        )}
         <SelectField
           label="상태"
           options={STATUS_OPTIONS}

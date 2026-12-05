@@ -38,6 +38,7 @@ from app.schemas.sharing import (
     RevisionState,
     ShareLinkOut,
 )
+from app.services.photo import PHOTO_JOB, selection_state
 
 DEFAULT_CLIENT_NAME = "클라이언트"
 
@@ -306,6 +307,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
             start_date=project.start_date,
             due_date=project.due_date,
             included_revisions=project.included_revisions,
+            shoot_date=project.shoot_date,
         ),
         revision=revision_counter(db, project),
         allow_feedback=link.allow_feedback,
@@ -313,6 +315,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         deliverables=project_deliverables,
         invoices=invoices,
         revision_requests=[RevisionRequestOut.model_validate(r) for r in revision_requests],
+        selection=selection_state(db, project, with_history=False) if project.job_type == PHOTO_JOB else None,
     )
 
 

@@ -70,6 +70,9 @@ class ProjectCreate(BaseModel):
     # true면 직군별 기본 단계를 작업으로 만든다
     use_template: bool = False
     included_revisions: int | None = Field(default=None, ge=0, le=99)
+    # 사진가: 촬영일과 계약에 포함된 보정(셀렉) 컷 수
+    shoot_date: date | None = None
+    included_shots: int | None = Field(default=None, ge=0, le=9999)
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
@@ -90,6 +93,8 @@ class ProjectUpdate(BaseModel):
     contract_amount: Won | None = None
     status: ProjectStatus | None = None
     included_revisions: int | None = Field(default=None, ge=0, le=99)
+    shoot_date: date | None = None
+    included_shots: int | None = Field(default=None, ge=0, le=9999)
     # 읽은 시점의 updated_at. 그 사이 바뀌었으면 409
     version: datetime | None = None
 
@@ -135,6 +140,8 @@ class ProjectSummary(BaseModel):
 class ProjectDetail(ProjectSummary):
     contract_id: UUID | None = None
     included_revisions: int | None = None
+    shoot_date: date | None = None
+    included_shots: int | None = None
     payment_terms: list[PaymentTermOut]
 
 
@@ -189,6 +196,8 @@ class TaskOut(BaseModel):
     hourly_rate: Won | None
     source: TaskSource
     source_note: str | None
+    # 촬영일로부터 며칠 뒤가 마감인지. null이면 직접 정한 마감일
+    shoot_offset_days: int | None = None
     checklist: list[ChecklistItemOut]
     version: datetime = Field(validation_alias="updated_at")
 
@@ -212,6 +221,8 @@ class TaskUpdate(BaseModel):
     due_date: date | None = None
     hours: Hours | None = None
     hourly_rate: Won | None = None
+    # 값을 주면 마감일을 촬영일 + N일로 정한다. due_date만 바꾸면 촬영일 기준이 풀린다
+    shoot_offset_days: int | None = Field(default=None, ge=-365, le=365)
     version: datetime | None = None
 
 

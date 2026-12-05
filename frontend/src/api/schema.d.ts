@@ -1148,6 +1148,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Selection
+         * @description 고객이 보낸 셀렉 번호 (가장 최근 것 + 이전 기록).
+         */
+        get: operations["read_selection_api_v1_projects__project_id__selection_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/revisions": {
         parameters: {
             query?: never;
@@ -1267,6 +1287,26 @@ export interface paths {
          * @description 수정 요청을 받는다. 포함 횟수를 넘겨도 기록은 받고 over_limit만 표시한다.
          */
         post: operations["request_revision_api_v1_public_p__token__revision_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/p/{token}/selections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Selection
+         * @description 사진 셀렉 번호를 받는다. 다시 보내면 새 셀렉이 현재 셀렉이 된다 (이전 것은 기록으로 남는다).
+         */
+        post: operations["send_selection_api_v1_public_p__token__selections_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3139,6 +3179,10 @@ export interface components {
             use_template: boolean;
             /** Included Revisions */
             included_revisions?: number | null;
+            /** Shoot Date */
+            shoot_date?: string | null;
+            /** Included Shots */
+            included_shots?: number | null;
         };
         /** ProjectDetail */
         ProjectDetail: {
@@ -3192,6 +3236,10 @@ export interface components {
             contract_id?: string | null;
             /** Included Revisions */
             included_revisions?: number | null;
+            /** Shoot Date */
+            shoot_date?: string | null;
+            /** Included Shots */
+            included_shots?: number | null;
             /** Payment Terms */
             payment_terms: components["schemas"]["PaymentTermOut"][];
         };
@@ -3339,6 +3387,10 @@ export interface components {
             status?: ("active" | "completed" | "archived") | null;
             /** Included Revisions */
             included_revisions?: number | null;
+            /** Shoot Date */
+            shoot_date?: string | null;
+            /** Included Shots */
+            included_shots?: number | null;
             /** Version */
             version?: string | null;
         };
@@ -3371,6 +3423,8 @@ export interface components {
             due_date: string | null;
             /** Included Revisions */
             included_revisions: number | null;
+            /** Shoot Date */
+            shoot_date?: string | null;
         };
         /** PublicInvoice */
         PublicInvoice: {
@@ -3442,6 +3496,7 @@ export interface components {
             invoices: components["schemas"]["PublicInvoice"][] | null;
             /** Revision Requests */
             revision_requests: components["schemas"]["RevisionRequestOut"][];
+            selection?: components["schemas"]["SelectionState"] | null;
         };
         /** PublicQuote */
         PublicQuote: {
@@ -3710,6 +3765,59 @@ export interface components {
             /** Quotes */
             quotes: components["schemas"]["ExtraQuoteOut"][];
         };
+        /**
+         * SelectionIn
+         * @description 붙여 넣은 파일 번호 목록. 예: "IMG_0234.jpg, 17, 22-25"
+         */
+        SelectionIn: {
+            /** Raw */
+            raw: string;
+            /** Requester Name */
+            requester_name?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** SelectionOut */
+        SelectionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Requester Name */
+            requester_name: string;
+            /** Numbers */
+            numbers: number[];
+            /** Count */
+            count: number;
+            /** Note */
+            note: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** SelectionState */
+        SelectionState: {
+            /**
+             * Included
+             * @description 계약에 포함된 보정(셀렉) 컷 수. null이면 초과 계산 안 함
+             */
+            included: number | null;
+            /** @description 가장 최근에 받은 셀렉 */
+            current: components["schemas"]["SelectionOut"] | null;
+            /**
+             * Over
+             * @description 포함 컷 수를 넘은 컷 수
+             */
+            over: number;
+            /**
+             * History
+             * @description 이전 셀렉 (작업자 화면에서만)
+             */
+            history?: components["schemas"]["SelectionOut"][];
+        };
         /** ShareLinkOut */
         ShareLinkOut: {
             /**
@@ -3845,6 +3953,8 @@ export interface components {
             source: "contract" | "estimated" | "manual" | "template";
             /** Source Note */
             source_note: string | null;
+            /** Shoot Offset Days */
+            shoot_offset_days?: number | null;
             /** Checklist */
             checklist: components["schemas"]["ChecklistItemOut"][];
             /**
@@ -3865,6 +3975,8 @@ export interface components {
             hours?: number | string | null;
             /** Hourly Rate */
             hourly_rate?: number | string | null;
+            /** Shoot Offset Days */
+            shoot_offset_days?: number | null;
             /** Version */
             version?: string | null;
         };
@@ -6657,6 +6769,37 @@ export interface operations {
             };
         };
     };
+    read_selection_api_v1_projects__project_id__selection_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectionState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_revisions_api_v1_projects__project_id__revisions_get: {
         parameters: {
             query?: never;
@@ -6883,6 +7026,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RevisionRequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_selection_api_v1_public_p__token__selections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectionState"];
                 };
             };
             /** @description Validation Error */

@@ -194,6 +194,33 @@ class ExtraQuoteOut(BaseModel):
 
 
 # ---------------------------------------------------------------- 템플릿
+# ---------------------------------------------------------------- 사진 셀렉
+class SelectionIn(BaseModel):
+    """붙여 넣은 파일 번호 목록. 예: "IMG_0234.jpg, 17, 22-25" """
+
+    model_config = ConfigDict(extra="forbid")
+
+    raw: str = Field(min_length=1, max_length=20000)
+    requester_name: str | None = Field(default=None, min_length=1, max_length=50)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class SelectionOut(BaseModel):
+    id: UUID
+    requester_name: str
+    numbers: list[int]
+    count: int
+    note: str | None
+    created_at: datetime
+
+
+class SelectionState(BaseModel):
+    included: int | None = Field(description="계약에 포함된 보정(셀렉) 컷 수. null이면 초과 계산 안 함")
+    current: SelectionOut | None = Field(description="가장 최근에 받은 셀렉")
+    over: int = Field(description="포함 컷 수를 넘은 컷 수")
+    history: list[SelectionOut] = Field(default_factory=list, description="이전 셀렉 (작업자 화면에서만)")
+
+
 class JobTemplateOut(BaseModel):
     job_type: JobType
     steps: list[str]
@@ -224,6 +251,7 @@ class PublicContract(BaseModel):
     start_date: date | None
     due_date: date | None
     included_revisions: int | None
+    shoot_date: date | None = None
 
 
 class PublicInvoice(BaseModel):
@@ -246,6 +274,8 @@ class PublicProject(BaseModel):
     deliverables: list[PublicAttachment] = Field(default_factory=list)
     invoices: list[PublicInvoice] | None
     revision_requests: list[RevisionRequestOut]
+    # 사진 프로젝트에서만 채운다
+    selection: SelectionState | None = None
 
 
 RevisionState.model_rebuild()
