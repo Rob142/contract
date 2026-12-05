@@ -52,6 +52,11 @@ export function ClientProjectView({
   ].includes(requestedTab)
     ? requestedTab
     : 'overview'
+  const reviewFiles = useCS<{ messages: { attachment: { id: string; title: string } | null }[] }>(
+    `/projects/${id}/conversation`,
+    tab === 'deliveries',
+  )
+  const reviewAttachments = reviewFiles.data?.messages.flatMap((message) => message.attachment ? [message.attachment] : []) ?? []
   const setTab = (value: string) =>
     setParams(
       (previous) => {
@@ -381,6 +386,20 @@ export function ClientProjectView({
                   </li>
                 ))}
               </ul>
+              {!!d.payload.professional_records?.length && <div className="stack-sm">
+                <h4>이 버전에 포함된 업무 기록</h4>
+                {d.payload.professional_records.map((record) => <div className="cs-card" key={record.id}>
+                  <strong>{record.kind === 'developer_preview' ? '개발 미리보기' : '요구사항'} · {record.title} · 기록 v{record.revision}</strong>
+                  {record.payload.target_screen && <p>대상 화면: {record.payload.target_screen}</p>}
+                  {record.payload.acceptance && <p>완료 기준: {record.payload.acceptance}</p>}
+                  {record.payload.release_notes && <p className="cs-pre">변경 내용: {record.payload.release_notes}</p>}
+                  {record.kind === 'developer_preview' && record.payload.preview_url?.startsWith('https://') && <>
+                    <p><a href={record.payload.preview_url} target="_blank" rel="noopener noreferrer">테스트 경로 열기 ↗</a></p>
+                    {record.payload.platform === 'web' && <details className="stack-sm"><summary>이 화면에서 웹 미리보기</summary><p className="field-hint">표시되지 않거나 로그인이 필요하면 테스트 경로를 새 탭에서 열어 주세요.</p><iframe title={`${record.title} 웹 미리보기`} src={record.payload.preview_url} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" loading="lazy" className="developer-preview-frame" /></details>}
+                  </>}
+                  {record.payload.access_instructions && <p className="cs-pre">이용 안내: {record.payload.access_instructions}</p>}
+                </div>)}
+              </div>}
               <div className="cs-messages">
                 {d.events.map((e) => (
                   <div key={e.id}>
@@ -390,6 +409,8 @@ export function ClientProjectView({
                     <small>{new Date(e.created_at).toLocaleString('ko-KR')}</small>
                     <State value={e.kind} />
                     {e.body && <p className="cs-pre">{e.body}</p>}
+                    {(e.target_screen || e.device || e.browser) && <p className="field-hint">{[e.target_screen && `화면 ${e.target_screen}`, e.device && `기기 ${e.device}`, e.browser && `브라우저 ${e.browser}`].filter(Boolean).join(' · ')}</p>}
+                    {e.attachment_id && <a href={`/api/v1/client-service/projects/${p.id}/attachments/${e.attachment_id}/file`}>의견 첨부 다운로드</a>}
                   </div>
                 ))}
               </div>
@@ -401,10 +422,18 @@ export function ClientProjectView({
                     cs('POST', `/versions/${d.id}/reviews`, {
                       kind: 'comment',
                       body: str(data, 'body'),
+                      target_screen: str(data, 'target_screen') || null,
+                      device: str(data, 'device') || null,
+                      browser: str(data, 'browser') || null,
+                      attachment_id: str(data, 'attachment_id') || null,
                     })
                   }
                 >
                   <Area label="의견 (수정 횟수 차감 없음)" name="body" required />
+                  <Input label="대상 화면·경로" name="target_screen" />
+                  <Input label="기기·운영체제" name="device" />
+                  <Input label="브라우저" name="browser" />
+                  <Select label="대화에서 공유한 첨부" name="attachment_id" options={[["", "첨부 없음"], ...reviewAttachments.map((file) => [file.id, file.title] as [string, string])]} />
                 </ActionForm>
               )}
               {p.can_write && !p.owner && (
@@ -425,10 +454,18 @@ export function ClientProjectView({
                       cs('POST', `/versions/${d.id}/reviews`, {
                         kind: 'changes',
                         body: str(data, 'body'),
+                        target_screen: str(data, 'target_screen') || null,
+                        device: str(data, 'device') || null,
+                        browser: str(data, 'browser') || null,
+                        attachment_id: str(data, 'attachment_id') || null,
                       })
                     }
                   >
                     <Area label="팀 의견을 취합한 수정 사항" name="body" required />
+                    <Input label="대상 화면·경로" name="target_screen" />
+                    <Input label="기기·운영체제" name="device" />
+                    <Input label="브라우저" name="browser" />
+                    <Select label="대화에서 공유한 첨부" name="attachment_id" options={[["", "첨부 없음"], ...reviewAttachments.map((file) => [file.id, file.title] as [string, string])]} />
                   </ActionForm>
                   <ActionForm
                     title="최종 승인"
@@ -597,6 +634,10 @@ export function FreelancerProjectTools({
     `/projects/${id}/owner-attachments`,
     section === 'deliveries',
   )
+  const records = useCS<{ records: { id: string; kind: string; title: string; revision: number }[] }>(
+    `/projects/${id}/professional-records`,
+    section === 'deliveries',
+  )
   const [invite, setInvite] = useState('')
   if (p.isPending) return <p role="status">클라이언트 연결을 불러오는 중…</p>
   if (p.error || !p.data) return <ErrorNotice error={p.error} />
@@ -687,6 +728,7 @@ export function FreelancerProjectTools({
               title: str(d, 'title'),
               note: str(d, 'note'),
               attachment_ids: d.getAll('attachments'),
+              professional_record_ids: d.getAll('professional_records'),
               due_date: str(d, 'due_date') || null,
               delivery_id: str(d, 'delivery_id') || null,
             })
@@ -718,6 +760,13 @@ export function FreelancerProjectTools({
             {!attachments.data?.length && (
               <p>먼저 기존 결과물·첨부 영역에서 파일이나 링크를 추가해 주세요.</p>
             )}
+          </fieldset>
+          <fieldset>
+            <legend>이번 버전에 포함할 요구사항·개발 미리보기</legend>
+            {records.data?.records.filter((record) => record.kind === 'requirement' || record.kind === 'developer_preview').map((record) => (
+              <Check key={record.id} name="professional_records" value={record.id} label={`${record.title} · 기록 v${record.revision}`} />
+            ))}
+            {!records.data?.records.some((record) => record.kind === 'requirement' || record.kind === 'developer_preview') && <p className="field-hint">업무 도구에 등록한 요구사항이나 개발 미리보기를 납품 버전에 함께 묶을 수 있습니다.</p>}
           </fieldset>
           <p className="cs-note">
             제출된 버전의 파일은 이력 보존을 위해 삭제할 수 없습니다. 새 버전으로 변경하세요.

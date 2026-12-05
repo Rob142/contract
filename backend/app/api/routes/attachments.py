@@ -17,7 +17,7 @@ from app.api.deps import get_current_user
 from app.core.audit import record_audit
 from app.core.config import get_settings
 from app.core.errors import AppError, not_found
-from app.core.file_validation import validate_attachment_bytes
+from app.core.file_validation import validate_app_package, validate_attachment_bytes
 from app.core.storage import (
     FileStorage,
     FileTooLargeError,
@@ -40,6 +40,7 @@ router = APIRouter(tags=["attachments"])
 ALLOWED_EXTENSIONS = {
     ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".zip", ".mp4", ".mov", ".mp3", ".wav",
     ".txt", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".hwp", ".hwpx", ".psd", ".ai", ".fig",
+    ".apk", ".ipa",
 }  # fmt: skip
 INLINE_TYPES = {"application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"}
 
@@ -158,6 +159,8 @@ def add_file(
         raise AppError(413, "file_too_large", f"the file exceeds {max_mb}MB") from exc
 
     try:
+        with storage.open(stored.object_key) as saved:
+            validate_app_package(ext, saved)
         enforce_user_storage_quota(db, user.id, stored.size_bytes)
         mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
         row = StoredFile(

@@ -48,6 +48,7 @@ class DeliveryIn(Input):
     title: str = Field(min_length=1, max_length=200)
     note: str = Field(default="", max_length=5000)
     attachment_ids: list[UUID] = Field(min_length=1, max_length=30)
+    professional_record_ids: list[UUID] = Field(default_factory=list, max_length=30)
     due_date: date | None = None
     delivery_id: UUID | None = None
 
@@ -55,6 +56,10 @@ class DeliveryIn(Input):
 class ReviewIn(Input):
     kind: Literal["comment", "seen", "changes", "approved"]
     body: str = Field(default="", max_length=5000)
+    target_screen: str | None = Field(default=None, max_length=300)
+    device: str | None = Field(default=None, max_length=300)
+    browser: str | None = Field(default=None, max_length=300)
+    attachment_id: UUID | None = None
 
     @model_validator(mode="after")
     def text_required(self) -> Self:

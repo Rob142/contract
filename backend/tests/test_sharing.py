@@ -2,6 +2,7 @@
 
 import io
 import threading
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -336,6 +337,40 @@ def test_f06_attachment_magic_bytes_validation(client: TestClient) -> None:
 
     with get_sessionmaker()() as db:
         assert db.query(StoredFile).count() == before
+
+
+def test_app_build_upload_checks_archive_structure(client: TestClient) -> None:
+    p, _ = setup_shared(client, job_type="dev")
+    base = f"{API}/projects/{p['id']}/attachments/file"
+    for extension, entries in (
+        ("apk", ["AndroidManifest.xml", "classes.dex"]),
+        ("ipa", ["Payload/Test.app/Info.plist"]),
+    ):
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, "w") as archive:
+            for entry in entries:
+                archive.writestr(entry, b"test")
+        uploaded = client.post(
+            base,
+            files={"file": (f"build.{extension}", content.getvalue(), "application/octet-stream")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        downloaded = client.get(f"{API}/attachments/{uploaded.json()['id']}/file?download=true")
+        assert downloaded.status_code == 200
+        assert downloaded.headers["content-type"] == "application/octet-stream"
+    invalid = client.post(
+        base, files={"file": ("fake.apk", b"PK\x03\x04not-a-zip", "application/octet-stream")}
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "file_type_not_allowed"
+    missing_manifest = io.BytesIO()
+    with zipfile.ZipFile(missing_manifest, "w") as archive:
+        archive.writestr("README.txt", b"not an app")
+    rejected = client.post(
+        base,
+        files={"file": ("missing.apk", missing_manifest.getvalue(), "application/octet-stream")},
+    )
+    assert rejected.status_code == 422
 
 
 def test_f14_public_project_orders_tasks_by_status_and_exposes_project_deliverables(

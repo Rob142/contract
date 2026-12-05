@@ -167,6 +167,21 @@ def delete_project(
     if has_invoices:
         # 발행·입금 이력 보존 (설계서 7·9장): 보관(archived)으로 바꾸도록 안내
         raise conflict("project_has_invoices", "projects with invoices cannot be deleted; archive it instead")
+    has_reviews = db.execute(
+        text("""
+            SELECT EXISTS (
+              SELECT 1 FROM client_review_events e
+              JOIN client_delivery_versions v ON v.id = e.version_id
+              JOIN client_deliveries d ON d.id = v.delivery_id
+              WHERE d.project_id = :pid
+            )
+        """),
+        {"pid": project.id},
+    ).scalar()
+    if has_reviews:
+        raise conflict(
+            "project_has_reviews", "reviewed projects must be archived to preserve approval history"
+        )
     record_audit(
         db,
         actor_id=user.id,

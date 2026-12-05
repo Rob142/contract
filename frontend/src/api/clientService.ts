@@ -56,6 +56,10 @@ export type Review = {
   id: string
   kind: string
   body: string
+  target_screen: string | null
+  device: string | null
+  browser: string | null
+  attachment_id: string | null
   actor_name: string
   workspace_name: string
   created_at: string
@@ -76,6 +80,13 @@ export type Delivery = {
       title: string
       url: string | null
       has_file: boolean
+    }[]
+    professional_records?: {
+      id: string
+      kind: string
+      title: string
+      revision: number
+      payload: Record<string, string>
     }[]
   }
   events: Review[]

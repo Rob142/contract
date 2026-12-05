@@ -32,6 +32,7 @@ from app.db.models import (
     ClientReviewEvent,
     ExtraQuote,
     FreelancerProfile,
+    ProfessionalRecord,
     Project,
     ProjectMessage,
     StoredFile,
@@ -400,6 +401,24 @@ def submit_delivery(
         if a is None or a.owner_id != user.id or a.project_id != pid or a.kind != "deliverable":
             raise not_found("attachment")
         snapshots.append(dict(id=str(a.id), title=a.title, url=a.url, has_file=bool(a.file_id)))
+    record_snapshots = []
+    for rid in dict.fromkeys(body.professional_record_ids):
+        record = db.get(ProfessionalRecord, rid)
+        if (
+            record is None
+            or record.project_id != pid
+            or record.kind not in ("requirement", "developer_preview")
+        ):
+            raise not_found("record")
+        record_snapshots.append(
+            dict(
+                id=str(record.id),
+                kind=record.kind,
+                title=record.title,
+                revision=record.revision,
+                payload=dict(record.payload),
+            )
+        )
     d = db.get(ClientDelivery, body.delivery_id) if body.delivery_id else None
     if body.delivery_id and (d is None or d.project_id != pid):
         raise not_found("delivery")
@@ -418,7 +437,7 @@ def submit_delivery(
     v = ClientDeliveryVersion(
         delivery_id=d.id,
         seq=count + 1,
-        payload=dict(note=body.note, attachments=snapshots),
+        payload=dict(note=body.note, attachments=snapshots, professional_records=record_snapshots),
         due_date=body.due_date,
     )
     db.add(v)
@@ -436,6 +455,16 @@ def review(
         raise not_found("version")
     db.scalar(select(Project).where(Project.id == d.project_id).with_for_update())
     p, link, m = project_access(db, d.project_id, user.id, write=True)
+    if body.attachment_id is not None:
+        attachment = db.get(Attachment, body.attachment_id)
+        exchanged = db.scalar(
+            select(ProjectMessage.id).where(
+                ProjectMessage.project_id == d.project_id,
+                ProjectMessage.attachment_id == body.attachment_id,
+            )
+        )
+        if attachment is None or attachment.project_id != d.project_id or exchanged is None:
+            raise not_found("attachment")
     decision = body.kind in ("approved", "changes")
     if decision:
         if link is None or p.owner_id == user.id:
@@ -452,7 +481,15 @@ def review(
             )
         )
         if previous:
-            if previous.kind == body.kind and previous.actor_id == user.id and previous.body == body.body:
+            if (
+                previous.kind == body.kind
+                and previous.actor_id == user.id
+                and previous.body == body.body
+                and previous.target_screen == ((body.target_screen or "").strip() or None)
+                and previous.device == ((body.device or "").strip() or None)
+                and previous.browser == ((body.browser or "").strip() or None)
+                and previous.attachment_id == body.attachment_id
+            ):
                 return {"ok": True, "id": previous.id}
             fail("이 버전은 이미 검수가 종료되었습니다")
     rev = add_revision_request(db, p.id, body.body, user.name, None) if body.kind == "changes" else None
@@ -463,6 +500,10 @@ def review(
         workspace_name=required(db, Workspace, link.workspace_id).name if link and m else "프리랜서",
         kind=body.kind,
         body=body.body,
+        target_screen=(body.target_screen or "").strip() or None,
+        device=(body.device or "").strip() or None,
+        browser=(body.browser or "").strip() or None,
+        attachment_id=body.attachment_id,
         revision_request_id=rev.id if rev else None,
     )
     db.add(event)

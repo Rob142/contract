@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Seoul"
 
     # 계약서 업로드 한도 (설계서 3장: 설정 가능한 한도)
-    max_upload_mb: int = 20
+    max_upload_mb: int = 200
     max_user_storage_mb: int = 500
     max_pdf_pages: int = 50
 

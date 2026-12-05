@@ -1,5 +1,9 @@
 """Magic-byte validation for uploaded project attachments."""
 
+import re
+import zipfile
+from typing import BinaryIO, NoReturn
+
 from app.core.errors import AppError
 from app.extraction.inspect import looks_like_pdf
 
@@ -20,7 +24,7 @@ _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _MOV_ATOMS = (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip")
 
 
-def _reject() -> None:
+def _reject() -> NoReturn:
     raise AppError(422, "file_type_not_allowed", "file content does not match its extension")
 
 
@@ -60,7 +64,7 @@ def validate_attachment_bytes(ext: str, head: bytes) -> None:
         ok = head.startswith((b"GIF87a", b"GIF89a"))
     elif ext == ".webp":
         ok = len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
-    elif ext in {".zip", ".docx", ".xlsx", ".pptx", ".hwpx"}:
+    elif ext in {".zip", ".docx", ".xlsx", ".pptx", ".hwpx", ".apk", ".ipa"}:
         ok = head.startswith(_ZIP_MAGICS)
     elif ext == ".fig":
         ok = head.startswith(_ZIP_MAGICS) or head.startswith(b"fig-kiwi")
@@ -88,4 +92,21 @@ def validate_attachment_bytes(ext: str, head: bytes) -> None:
         ok = False
 
     if not ok:
+        _reject()
+
+
+def validate_app_package(ext: str, stream: BinaryIO) -> None:
+    """Inspect archive entries without extracting or executing app packages."""
+    if ext not in {".apk", ".ipa"}:
+        return
+    try:
+        with zipfile.ZipFile(stream) as archive:
+            names = archive.namelist()
+            if ext == ".apk":
+                valid = "AndroidManifest.xml" in names
+            else:
+                valid = any(re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", name) for name in names)
+    except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile):
+        _reject()
+    if not valid:
         _reject()

@@ -161,7 +161,14 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
               ))}
           </dl>
           {record.kind === 'developer_preview' && record.payload.preview_url?.startsWith('https://') && (
-            <a className="btn btn-secondary" href={record.payload.preview_url} target="_blank" rel="noopener noreferrer">테스트 링크 열기</a>
+            <>
+              <a className="btn btn-secondary" href={record.payload.preview_url} target="_blank" rel="noopener noreferrer">테스트 링크 열기</a>
+              {record.payload.platform === 'web' && <details className="stack-sm">
+                <summary>이 화면에서 웹 미리보기</summary>
+                <p className="field-hint">외부 사이트가 삽입을 차단하거나 로그인이 필요하면 위 테스트 링크를 새 탭에서 열어 주세요.</p>
+                <iframe title={`${record.title} 웹 미리보기`} src={record.payload.preview_url} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" loading="lazy" className="developer-preview-frame" />
+              </details>}
+            </>
           )}
           {record.kind === 'interpreter_session' && record.payload.actual_minutes && (
             <p role="status">실시 {record.payload.actual_minutes}분 · 연장 {record.payload.extra_minutes}분 · 확인 요청 금액 {Number(record.payload.extra_amount ?? 0).toLocaleString('ko-KR')}원</p>

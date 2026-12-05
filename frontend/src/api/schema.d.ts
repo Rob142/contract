@@ -3035,6 +3035,8 @@ export interface components {
             note: string;
             /** Attachment Ids */
             attachment_ids: string[];
+            /** Professional Record Ids */
+            professional_record_ids?: string[];
             /** Due Date */
             due_date?: string | null;
             /** Delivery Id */
@@ -5087,6 +5089,14 @@ export interface components {
              * @default
              */
             body: string;
+            /** Target Screen */
+            target_screen?: string | null;
+            /** Device */
+            device?: string | null;
+            /** Browser */
+            browser?: string | null;
+            /** Attachment Id */
+            attachment_id?: string | null;
         };
         /** RevisionCounter */
         RevisionCounter: {

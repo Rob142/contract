@@ -721,6 +721,10 @@ class ClientReviewEvent(Base):
     workspace_name: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(Text)
     body: Mapped[str] = mapped_column(Text, default="")
+    target_screen: Mapped[str | None] = mapped_column(Text)
+    device: Mapped[str | None] = mapped_column(Text)
+    browser: Mapped[str | None] = mapped_column(Text)
+    attachment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attachments.id"))
     revision_request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("revision_requests.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

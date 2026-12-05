@@ -10,7 +10,6 @@ export default {
     { key: 'target_screen', label: '확인할 화면·경로' },
     { key: 'preview_url', label: 'HTTPS 미리보기·테스트 링크', type: 'url', optional: true },
     { key: 'attachment_id', label: '공유한 APK 또는 IPA 원본 파일', optional: true },
-    { key: 'delivery_id', label: '연결 결과물 버전', optional: true },
     { key: 'release_notes', label: '이번 버전 변경 내용' },
     { key: 'known_issues', label: '알려진 문제', optional: true },
     { key: 'access_instructions', label: '설치·접속 안내 (비밀번호 제외)' },
