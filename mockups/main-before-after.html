@@ -1,0 +1,1124 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Freelance Hub · 통합 기능 목업</title>
+  <style>
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Pretendard,"Noto Sans KR",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#edece8;color:#191815;line-height:1.5}button,input,textarea,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #65c4b6;outline-offset:2px}[hidden]{display:none!important}
+    .shell{--bg:#f6f4ef;--surface:#fff;--elevated:#fbfaf7;--text:#191815;--muted:#666159;--subtle:#969086;--border:#e7e2d9;--strong:#d5cec2;--primary:#0f766e;--soft:rgba(15,118,110,.09);--warn:#9a5b13;--warn-soft:#fff3dc;--danger:#b43d36;--danger-soft:#fce9e7;--shadow:0 1px 2px rgba(25,24,21,.05);color:var(--text)}.shell.dark{--bg:#131210;--surface:#1b1916;--elevated:#23201c;--text:#ede8df;--muted:#a69f93;--subtle:#787268;--border:rgba(237,232,223,.12);--strong:rgba(237,232,223,.22);--primary:#5cd4b9;--soft:rgba(47,184,154,.14);--warn:#e6a94e;--warn-soft:rgba(230,169,78,.14);--danger:#f06a64;--danger-soft:rgba(240,106,100,.14);--shadow:0 1px 2px rgba(0,0,0,.35)}
+    .page-head{background:#171b1a;color:#f8f8f6;padding:32px clamp(18px,4vw,64px) 26px}.eyebrow{font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#67d9bf}.page-head h1{font-size:clamp(25px,3.3vw,42px);letter-spacing:-.05em;line-height:1.2;margin:9px 0 8px}.page-head p{margin:0;color:#b9c4c1;font-size:14px;max-width:950px}.topline{display:flex;align-items:flex-start;justify-content:space-between;gap:24px}.toolbar{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.toolbar button{background:#2b3331;color:#f7faf9;border:1px solid #47514e;border-radius:9px;padding:8px 12px}.toolbar button:hover{background:#394440}.nav-wrap{background:#171b1a;padding:0 clamp(18px,4vw,64px) 18px}.scenarios{display:flex;gap:7px;overflow:auto;scrollbar-width:thin}.scenarios button{border:1px solid #38413e;background:#232a28;color:#b7c6c1;border-radius:9px;padding:10px 14px;white-space:nowrap;font-weight:700;font-size:13px}.scenarios button.active{background:#dff6ef;color:#125e52;border-color:#dff6ef}.legend{display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:16px clamp(18px,4vw,64px);background:#e5e3dc;color:#555951;font-size:12px}.legend strong{color:#212724}.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px}.dot.before{background:#8a9994}.dot.after{background:#0f766e}.canvas{max-width:1760px;margin:auto;padding:18px clamp(14px,2.5vw,40px) 64px}.scene-heading{margin:12px 2px 18px}.scene-heading h2{font-size:24px;margin:0 0 4px;letter-spacing:-.04em}.scene-heading p{margin:0;color:#5c625e;font-size:14px}.compare{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start;max-width:1100px;margin:0 auto}.column{min-width:0}.column-label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 8px;padding:0 3px;font-size:12px;font-weight:800;color:#44534e}.column-label .stage{border-radius:999px;padding:5px 10px}.column-label .old{background:#d9e0dc;color:#4e5b56}.column-label .new{background:#ccebe2;color:#145f53}.column-label small{font-weight:600;color:#67706b;text-align:right}.app{min-height:790px;background:var(--bg);border:1px solid var(--border);border-radius:16px;overflow:hidden;box-shadow:0 8px 26px rgba(0,0,0,.08)}.appbar{height:58px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 20px;gap:10px}.brand{font-size:17px;font-weight:900;letter-spacing:-.055em;white-space:nowrap}.brand em{color:var(--primary);font-style:normal}.appnav{display:flex;gap:14px;min-width:0;overflow:hidden}.appnav span{font-size:11px;color:var(--muted);white-space:nowrap}.appnav span.on{color:var(--primary);font-weight:800}.avatar{width:26px;height:26px;border-radius:50%;background:var(--soft);color:var(--primary);display:grid;place-items:center;font-size:10px;font-weight:800;flex:none}.appbody{padding:22px;display:grid;gap:15px}.page-title{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.page-title h3{font-size:21px;line-height:1.25;letter-spacing:-.04em;margin:2px 0 4px}.page-title p{font-size:11px;color:var(--muted);margin:0}.mini-label{font-size:10px;color:var(--subtle);font-weight:800;letter-spacing:.05em}.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:16px;min-width:0}.card h4{font-size:13px;margin:0 0 12px;letter-spacing:-.02em}.card p{margin:0;color:var(--muted);font-size:11px}.card+.card{margin-top:0}.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.row.top{align-items:flex-start}.row.wrap{flex-wrap:wrap}.grow{flex:1;min-width:0}.text-sm{font-size:12px}.text-xs{font-size:10px}.muted{color:var(--muted)}.subtle{color:var(--subtle)}.bold{font-weight:800}.divider{height:1px;background:var(--border);margin:11px 0}.stack{display:grid;gap:9px}.stack.tight{gap:6px}.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.metric strong{display:block;font-size:20px;letter-spacing:-.045em;margin-top:5px}.metric small{font-size:10px;color:var(--subtle)}.pill{font-size:10px;font-weight:750;white-space:nowrap;border-radius:6px;padding:4px 7px;background:var(--elevated);color:var(--muted)}.pill.green{background:var(--soft);color:var(--primary)}.pill.orange{background:var(--warn-soft);color:var(--warn)}.pill.red{background:var(--danger-soft);color:var(--danger)}.btn{border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);padding:7px 11px;font-size:10px;font-weight:800;white-space:nowrap}.btn.primary{background:var(--primary);color:var(--bg);border-color:var(--primary)}.btn.ghost{background:transparent}.btn:hover{filter:brightness(.94)}.tiny-icon{color:var(--primary);font-size:13px;font-weight:900}.progress{height:5px;background:var(--border);border-radius:99px;overflow:hidden}.progress i{display:block;height:100%;background:var(--primary);border-radius:99px}.callout{padding:10px 12px;background:var(--soft);color:var(--primary);font-size:11px;border-radius:8px}.callout.warn{background:var(--warn-soft);color:var(--warn)}.input{width:100%;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-size:11px}.textarea{min-height:74px;resize:vertical}.input::placeholder{color:var(--subtle)}.list-item{display:flex;align-items:flex-start;gap:9px;padding:9px 0;border-bottom:1px solid var(--border);font-size:11px}.list-item:last-child{border-bottom:0;padding-bottom:0}.mark{width:22px;height:22px;display:grid;place-items:center;background:var(--soft);color:var(--primary);font-size:10px;font-weight:800;border-radius:7px;flex:none}.check{width:15px;height:15px;border:1px solid var(--strong);border-radius:4px;display:inline-grid;place-items:center;color:var(--primary);flex:none;margin-top:1px}.check.done{background:var(--soft);border-color:var(--primary)}.tabs{display:flex;gap:13px;overflow:auto;border-bottom:1px solid var(--border);padding:0 0 9px;white-space:nowrap;font-size:11px;color:var(--muted)}.tabs b{color:var(--primary);position:relative}.tabs b:after{content:"";height:2px;background:var(--primary);position:absolute;bottom:-10px;left:0;right:0}.feature-box{border:1px solid var(--border);background:var(--elevated);padding:10px;border-radius:8px}.timeline{border-left:2px solid var(--border);padding-left:12px;margin-left:7px;display:grid;gap:11px}.timeline>div{position:relative;font-size:10px;color:var(--muted)}.timeline>div:before{content:"";width:7px;height:7px;background:var(--primary);border-radius:50%;position:absolute;left:-16px;top:3px}.timeline strong{color:var(--text)}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.day{min-height:37px;background:var(--elevated);border-radius:5px;padding:3px;font-size:9px;color:var(--muted)}.day.header{min-height:0;background:none;text-align:center;font-weight:800}.day.active{outline:1px solid var(--primary)}.day i{display:block;height:4px;border-radius:5px;background:var(--primary);margin-top:3px}.day i.private{background:#8d7abe}.day i.client{background:#e0a24e}.swatches{display:flex;gap:13px;color:var(--muted);font-size:9px}.swatches b{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}.kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.lane{background:var(--elevated);border-radius:8px;padding:8px;font-size:10px;min-height:122px}.lane>strong{display:block;margin-bottom:8px}.lane-card{background:var(--surface);border:1px solid var(--border);padding:7px;border-radius:6px;margin-bottom:6px}.photo-stage{background:linear-gradient(135deg,#c9c9b8,#8ea79e 48%,#5e7272);border-radius:9px;min-height:170px;position:relative;overflow:hidden}.photo-stage:before{content:"";position:absolute;width:155px;height:155px;background:#d9c5a6;border-radius:65% 45% 10% 20%;left:12%;bottom:-88px;transform:rotate(-24deg)}.photo-stage:after{content:"";position:absolute;width:220px;height:130px;background:#314a40;border-radius:45% 55% 0 0;right:-27px;bottom:-80px;transform:rotate(12deg)}.pin{position:absolute;z-index:2;border-radius:50%;background:#f8faf9;border:2px solid #0f766e;color:#0f766e;width:25px;height:25px;font-size:10px;font-weight:900;box-shadow:0 2px 5px #0005}.pin.one{left:38%;top:24%}.pin.two{right:21%;top:53%}.thumbs{display:flex;gap:7px}.thumb{width:48px;height:36px;border-radius:5px;background:linear-gradient(135deg,#b1c5bb,#5c7d74)}.thumb:nth-child(2){background:linear-gradient(135deg,#a4b6a2,#e5d2b7)}.thumb:nth-child(3){background:linear-gradient(135deg,#879e96,#526c72)}.paper{background:#fff;color:#222;border:1px solid #d7d7d7;border-radius:4px;box-shadow:0 3px 8px #0002;padding:16px;font-size:10px;min-height:150px}.paper .line{border-bottom:1px solid #ddd;padding:7px 0}.paper strong{font-size:17px}.paper.bad{color:var(--text)}.paper.bad .line{color:var(--text)}.ghost-text{opacity:.13}.modal-overlay{background:#15171566;border-radius:10px;padding:20px 15px}.modal{background:var(--surface);color:var(--text);border-radius:10px;padding:16px;box-shadow:0 9px 20px #0003}.modal h4{margin:0 0 12px}.permission-grid{display:grid;grid-template-columns:1fr auto auto;gap:0;font-size:10px}.permission-grid>*{padding:7px 0;border-bottom:1px solid var(--border)}.permission-grid strong{font-size:10px}.toggle{appearance:none;width:27px;height:16px;border-radius:99px;background:var(--strong);position:relative;cursor:pointer;vertical-align:middle;margin:0}.toggle:after{content:"";position:absolute;background:#fff;width:12px;height:12px;border-radius:50%;top:2px;left:2px;transition:left .16s}.toggle:checked{background:var(--primary)}.toggle:checked:after{left:13px}.meta-strip{display:flex;gap:6px;flex-wrap:wrap}.section-note{font-size:11px;color:#65706b;margin:13px 2px 0}.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#17231f;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px #0004;font-size:12px;z-index:10;max-width:min(90vw,480px);text-align:center}.hint{color:var(--muted);font-size:10px}.warning-border{border-color:var(--warn)!important}.section-foot{margin-top:30px;border-top:1px solid #cfd3ce;padding-top:15px;color:#5f6763;font-size:12px}.section-foot b{color:#26312d}
+    @media(max-width:1100px){.compare{grid-template-columns:1fr}.app{min-height:0}.appbody{grid-template-columns:1fr}.topline{display:block}.toolbar{justify-content:flex-start;margin-top:16px}}@media(max-width:600px){.page-head{padding-top:24px}.appbar{padding:0 12px}.appnav{gap:8px}.appnav span:nth-child(n+4){display:none}.appbody{padding:13px}.grid3{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}.page-title h3{font-size:18px}.column-label small{display:none}.canvas{padding-left:10px;padding-right:10px}.card{padding:13px}}
+    .preview-tabs{display:flex;gap:6px;flex-wrap:wrap}.preview-tab{border:1px solid var(--border);background:var(--elevated);color:var(--muted);border-radius:7px;padding:7px 10px;font-size:10px;font-weight:800}.preview-tab[aria-selected="true"]{background:var(--soft);border-color:var(--primary);color:var(--primary)}.browser-preview{border:1px solid var(--strong);border-radius:9px;overflow:hidden;background:var(--surface)}.browser-bar{display:flex;align-items:center;gap:6px;padding:6px 9px;background:var(--elevated);border-bottom:1px solid var(--border);font-size:9px;color:var(--muted)}.browser-dots{letter-spacing:2px;color:var(--subtle)}.browser-url{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:3px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sample-web{display:grid;grid-template-columns:100px 1fr;min-height:170px;background:var(--surface)}.sample-web aside{background:var(--soft);padding:12px 8px;font-size:9px;color:var(--primary)}.sample-web .sample-content{padding:12px}.sample-web h5{font-size:14px;margin:0 0 8px}.sample-web .sample-hero{height:48px;border-radius:7px;background:linear-gradient(100deg,#1d766d,#90b8a4);margin-bottom:8px}.sample-web .sample-line{height:7px;background:var(--border);border-radius:7px;margin:6px 0}.sample-web .sample-line.short{width:60%}.preview-stage{background:var(--elevated);border:1px solid var(--border);border-radius:8px;padding:10px}.wireframe{background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:12px;min-height:182px}.wire-box{height:48px;background:var(--border);border-radius:5px;margin:8px 0}.wire-box.small{height:18px;width:65%}.phone-preview{width:128px;margin:0 auto;background:#1b1d1b;border:5px solid #1b1d1b;border-radius:21px;padding:4px;box-shadow:0 5px 13px #0003}.phone-screen{background:#f7faf6;color:#16342c;border-radius:13px;min-height:214px;padding:13px 9px;font-size:9px}.phone-screen h5{font-size:12px;margin:14px 0 7px}.phone-screen .app-pill{padding:5px 6px;border-radius:5px;background:#dceee8;margin:6px 0}.install-row{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin-top:9px}.install-row .btn{font-size:9px}.preview-link{word-break:break-all;font-size:10px;color:var(--primary)}.field-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.field-pair>div{padding:8px;background:var(--elevated);border:1px solid var(--border);border-radius:7px}.field-pair small{display:block;color:var(--subtle);font-size:9px}.field-pair strong{font-size:11px}.version-list{display:flex;gap:6px;flex-wrap:wrap}.version-list span{padding:6px 8px;border-radius:6px;background:var(--elevated);font-size:10px;color:var(--muted)}.version-list span.current{background:var(--soft);color:var(--primary);font-weight:800}
+    @media(max-width:600px){.sample-web{grid-template-columns:72px 1fr}.field-pair{grid-template-columns:1fr}.browser-url{max-width:140px}}
+    .delivery-choices{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.delivery-choice{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:7px;background:var(--surface);padding:6px 8px;font-size:10px;color:var(--text);cursor:pointer}.delivery-choice:has(input:checked){border-color:var(--primary);background:var(--soft);color:var(--primary);font-weight:800}.delivery-choice input{accent-color:var(--primary);margin:0}.delivery-detail{background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:9px}.delivery-detail strong{font-size:11px}.delivery-detail p{margin:4px 0 8px}.delivery-detail .row{flex-wrap:wrap}.delivery-url{font-size:10px;color:var(--primary);overflow-wrap:anywhere}
+    .mock-dialog{width:min(520px,calc(100vw - 24px));max-height:min(82vh,760px);overflow:auto;border:1px solid var(--strong);border-radius:14px;background:var(--surface);color:var(--text);padding:20px;box-shadow:0 22px 70px #0006}.mock-dialog::backdrop{background:#1119}.mock-dialog h3{margin:0 0 5px;font-size:19px}.mock-dialog p{font-size:12px;color:var(--muted);margin:0 0 13px}.mock-dialog label{display:grid;gap:5px;font-size:11px;font-weight:800;margin:10px 0}.mock-dialog label.check-label{display:flex;align-items:flex-start;font-weight:600}.mock-dialog .dialog-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}.mock-dialog .dialog-list{display:grid;gap:9px}.mock-dialog .dialog-item{border:1px solid var(--border);border-radius:8px;background:var(--elevated);padding:10px;font-size:11px}.demo-log{border-color:var(--primary);background:var(--soft)}.demo-log h4{color:var(--primary);margin-bottom:7px}.demo-log .entry{font-size:11px;padding:5px 0;border-top:1px solid var(--border)}.demo-log .entry:first-child{border-top:0}.day:not(.header){cursor:pointer}.day:not(.header):focus-visible{outline:2px solid var(--primary)}.draft-card-choice{outline:2px solid var(--primary)}.mini-status{font-size:10px;color:var(--primary);margin-top:6px}
+  .interaction-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.interaction-grid .card{min-width:0}.interaction-grid label{display:grid;gap:5px;font-size:11px;font-weight:700;margin:8px 0}.interaction-grid .check-label{display:flex;align-items:center;gap:6px}.interaction-grid .btn{font-size:11px}.interaction-grid .lane{min-height:210px}.interaction-grid .lane-card{display:block;width:100%;text-align:left;color:var(--text);cursor:grab}.interaction-grid .lane-card.selected{outline:2px solid var(--primary)}.interaction-grid .deadline-label{font-size:10px;font-weight:800;color:var(--primary);margin:10px 0 4px}.interaction-grid .demo-status{padding:8px 10px;border-radius:7px;background:var(--soft);color:var(--primary);font-size:11px;margin-top:9px}.interaction-grid .demo-status:empty{display:none}.interaction-grid .message{padding:7px 9px;background:var(--elevated);border-radius:6px;font-size:11px;margin:6px 0}.interaction-grid .expert{padding:10px;border:1px solid var(--border);border-radius:8px;margin:7px 0}.interaction-grid .compact-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.interaction-grid .compact-row>*{min-width:0}.interaction-grid .danger{border-color:var(--danger);color:var(--danger)}@media(max-width:680px){.interaction-grid{grid-template-columns:1fr}.interaction-grid .kanban{grid-template-columns:1fr}}
+
+.showcase-app{min-height:0}.showcase-app .appbody{padding:24px;gap:16px}.showcase-app .page-title{align-items:center}.showcase-app .page-title h3{font-size:24px}.showcase-app .page-title p{font-size:12px}.showcase-app .tabs{margin:0}.showcase-banner{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:18px 20px;background:linear-gradient(110deg,var(--soft),var(--elevated));border:1px solid var(--border);border-radius:12px;overflow:hidden}.showcase-banner-copy{min-width:0}.showcase-eyebrow{display:block;font-size:9px;letter-spacing:.14em;color:var(--primary);font-weight:900;margin-bottom:3px}.showcase-banner strong{display:block;font-size:15px;letter-spacing:-.025em}.showcase-banner p{margin:4px 0 0;color:var(--muted);font-size:11px}.showcase-banner-mark{font-size:58px;font-weight:900;line-height:1;color:var(--primary);opacity:.16;letter-spacing:-.1em;flex:none}.showcase-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.showcase-grid>.card{padding:18px;border:1px solid var(--border);box-shadow:var(--shadow);transition:border-color .16s,transform .16s}.showcase-grid>.card:hover{border-color:var(--strong);transform:translateY(-1px)}.showcase-grid>.card h4{font-size:14px;margin-bottom:10px}.showcase-grid>.card>p{font-size:11px;line-height:1.65}.showcase-grid form{display:grid;gap:6px}.showcase-grid label{margin:6px 0;font-size:11px}.showcase-grid .input{padding:9px 11px;font-size:11px}.showcase-grid .btn{font-size:11px;padding:8px 11px}.showcase-grid .btn.primary{color:var(--bg)}.showcase-grid .demo-status{border:1px solid var(--border);background:var(--soft);color:var(--primary);line-height:1.5}.showcase-grid .lane{border:1px solid var(--border);padding:11px;min-height:205px}.showcase-grid .lane>strong{font-size:11px}.showcase-grid .deadline-label{border-top:1px solid var(--border);padding-top:7px}.showcase-grid .lane-card{padding:10px;font-size:10px;line-height:1.5;box-shadow:0 1px 3px #0001}.showcase-grid .lane-card strong{display:block;font-size:11px}.showcase-grid .lane-card small{display:block;color:var(--muted);font-size:9px;margin-top:2px}.showcase-grid .lane-card:active{cursor:grabbing}.showcase-grid .expert{position:relative;padding:13px 13px 13px 47px;background:var(--elevated)}.showcase-grid .expert:before{content:'◈';position:absolute;left:13px;top:13px;display:grid;place-items:center;width:25px;height:25px;border-radius:7px;background:var(--soft);color:var(--primary);font-size:13px}.showcase-grid .expert strong{font-size:11px}.showcase-grid .expert p{margin:4px 0 9px;font-size:10px}.showcase-grid .message{border:1px solid var(--border);padding:9px}.showcase-grid #versionList .list-item{border:1px solid var(--border);border-radius:8px;padding:10px;margin:6px 0;background:var(--elevated)}.showcase-grid #versionList .list-item:last-child{border-color:var(--primary);background:var(--soft);color:var(--primary);font-weight:800}.showcase-grid #privateEvents,.showcase-grid #sharedEvents{min-height:62px}.showcase-grid #privateEvents .list-item,.showcase-grid #sharedEvents .list-item{background:var(--elevated);padding:10px;border-radius:7px;margin:6px 0;border:1px solid var(--border)}.showcase-grid #privateEvents .list-item{border-left:3px solid #9079b8}.showcase-grid #sharedEvents .list-item{border-left:3px solid var(--primary)}@media(max-width:760px){.showcase-grid{grid-template-columns:1fr}.showcase-grid>.card[style*="grid-column"]{grid-column:auto!important}.showcase-app .appbody{padding:15px}.showcase-banner-mark{font-size:42px}.showcase-app .page-title h3{font-size:20px}}
+
+/* Interaction states use the same palette as the 13 proposal screens. */
+.dark .scene-heading h2{color:#26312d}
+.btn:disabled{opacity:.5;cursor:not-allowed}.preserve-lines{white-space:pre-wrap;overflow-wrap:anywhere}.form-error{color:var(--danger)!important;font-size:12px}.form-error:empty{display:none}.outside-month{opacity:.5}.day:not(.header){border:1px solid transparent;text-align:left;font-family:inherit}.pin-draft{border-style:dashed;background:#fff7d6}.list-item{flex-wrap:wrap;overflow-wrap:anywhere}.list-item .grow{min-width:100px;flex:1}.mock-dialog .dialog-item{margin-top:8px}.web-dialog{width:min(760px,calc(100vw - 24px))}.sample-search{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:14px 0}.sample-search label{flex:1;min-width:150px}.sample-results,.sample-detail{padding:12px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin:12px 0}.sample-detail .btn{display:block;margin-top:12px}.sample-results h4,.sample-detail h4{margin:0 0 8px}.saved-tasks .list-item{align-items:start}#workflow .feature-box{margin:12px 0}#workflow .feature-box label{margin-top:10px;gap:12px}#workflowRecordForm label{display:grid;gap:6px;margin:10px 0}#workflowRole{max-width:210px}#eventProposals .list-item{display:block}#eventProposals .row{margin-top:8px}#reviewHistory{max-height:320px;overflow:auto}#pinDraftPanel>.btn{margin-top:12px}.mock-dialog .input,.mock-dialog .btn{font-size:12px}.sample-detail strong{display:block;margin:10px 0}@media(max-width:600px){.mock-dialog{padding:16px}.sample-search label{min-width:100%}.page-title{flex-wrap:wrap}.field-pair strong{overflow-wrap:anywhere}.appbody,.card{min-width:0}}
+    .calendar-heading{flex-wrap:wrap;gap:10px}.calendar-heading h4{margin:0}.calendar-filter{display:grid;gap:5px;font-size:11px;font-weight:700;margin:14px 0 10px}.calendar-filter select{min-width:0}.calendar-navigation{display:flex;justify-content:flex-end;gap:6px;margin-bottom:12px}.calendar .pending-event{opacity:.65;background-image:repeating-linear-gradient(120deg,transparent 0 4px,var(--surface) 4px 6px)}.card .calendar-empty{padding:10px 0;color:var(--subtle)}.calendar-project-link{font-size:10px;margin-top:2px}.calendar-sharing-hint{padding:10px 12px;border-radius:8px;background:var(--soft)}.swatches{flex-wrap:wrap;margin-top:10px}#selectedDaySchedule>.hint{margin-bottom:6px}#selectedDaySchedule .list-item{flex-wrap:wrap}#selectedDaySchedule .grow{flex-basis:180px}
+</style>
+</head>
+<body>
+  <div class="page-head">
+    <div class="topline">
+      <div><div class="eyebrow">Freelance Hub · design proposal</div><h1>통합 기능 인터랙티브 목업</h1><p>두 작업 브랜치의 추천 기능에 개발자·통역사 업무 도구와 결과물 미리보기 의견을 더했습니다. 버튼과 입력을 눌러 흐름을 체험할 수 있습니다. 화면의 인물·프로젝트·금액은 예시입니다.</p></div>
+      <div class="toolbar"><button id="themeButton" type="button" aria-pressed="false">🌙 다크 모드 비교</button><button id="allButton" type="button">전체 화면 펼쳐 보기</button></div>
+    </div>
+  </div>
+  <div class="nav-wrap"><nav class="scenarios" aria-label="비교 화면"><button class="active" data-scene="dashboard">01 대시보드·일정</button><button data-scene="client">02 클라이언트 뷰</button><button data-scene="design">03 디자이너</button><button data-scene="photo">04 사진가</button><button data-scene="workflow">05 교육·자문·기능 설정</button><button data-scene="quality">06 입력 보호·다크 모드</button><button data-scene="development">07 개발자·웹·앱 미리보기</button><button data-scene="interpreting">08 통역사</button><button data-scene="board">09 칸반</button><button data-scene="onboarding">10 가입·거래처</button><button data-scene="service">11 협업·검수</button><button data-scene="versions">12 계약서 버전</button><button data-scene="calendars">13 일정·요청함</button></nav></div>
+  <div class="legend"><span><i class="dot after"></i><strong>통합 제안</strong> 인터랙티브 목업</span><span>▸ 탭을 눌러 화면을 바꾸고, 다크 모드로 가독성도 비교할 수 있습니다.</span></div>
+  <main class="canvas shell" id="shell">
+    <section class="scene" id="dashboard" data-title="대시보드·일정">
+      <div class="scene-heading"><h2>01. 무엇을 먼저 해야 하는지, 일정과 함께 본다</h2><p>메인 대시보드의 진행 현황은 유지하고, 클라이언트 응답·검수·자료 요청을 행동 순서로 드러냅니다.</p></div>
+      <div class="compare">
+        <div class="column"><div class="column-label"><span class="stage new">통합 제안 화면</span><small>오늘 할 일 + 월간 일정 + 공개/개인 일정</small></div><div class="app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span class="on">대시보드</span><span>계약서</span><span>프로젝트</span><span>인보이스</span><span>일정</span></div><div class="avatar">지</div></div><div class="appbody"><div class="page-title"><div><div class="mini-label">나의 워크스페이스</div><h3>안녕하세요, 지윤님</h3><p>오늘 확인할 요청이 3건 있습니다.</p></div><button class="btn primary demo-action">+ 일정</button></div><div class="grid3"><div class="card metric"><p>진행 중</p><strong>3개</strong><small>프로젝트</small></div><div class="card metric"><p>내 응답 대기</p><strong>3건</strong><small>새 피드백 포함</small></div><div class="card metric"><p>이번 주 마감</p><strong>4건</strong><small>가장 가까운 12.08</small></div></div><div class="card"><div class="row"><h4>지금 할 일</h4><span class="pill green">우선순위 순</span></div><div class="list-item"><span class="mark">1</span><div class="grow"><strong>시안 2에 달린 의견 2개 확인</strong><div class="muted">모노 스튜디오 · 오늘</div></div><span class="pill orange">피드백</span></div><div class="list-item"><span class="mark">2</span><div class="grow"><strong>라이드에서 요청한 자료 수신 확인</strong><div class="muted">브랜드 가이드 3건 · 내일 마감</div></div><span class="pill">자료</span></div><div class="list-item"><span class="mark">3</span><div class="grow"><strong>납품본 v2 승인 요청 보내기</strong><div class="muted">웨딩 스냅 · 검수 의견 반영 완료</div></div><span class="pill green">검수</span></div></div><div class="grid2"><div class="card"><div class="row"><h4>2026년 12월</h4><span class="tiny-icon">‹　›</span></div><div class="calendar"><div class="day header">일</div><div class="day header">월</div><div class="day header">화</div><div class="day header">수</div><div class="day header">목</div><div class="day header">금</div><div class="day header">토</div><div class="day">29</div><div class="day">30</div><div class="day">1</div><div class="day">2</div><div class="day">3</div><div class="day">4</div><div class="day">5</div><div class="day active">6<i></i></div><div class="day">7</div><div class="day">8<i></i></div><div class="day">9</div><div class="day">10<i class="client"></i></div><div class="day">11<i></i><i class="private"></i></div><div class="day">12</div><div class="day">13</div><div class="day">14</div><div class="day">15<i class="private"></i></div><div class="day">16</div><div class="day">17</div><div class="day">18</div><div class="day">19</div></div><div class="swatches"><span><b style="background:var(--primary)"></b>프로젝트</span><span><b style="background:#e0a24e"></b>클라이언트 공유</span><span><b style="background:#8d7abe"></b>개인</span></div></div><div class="card"><h4>선택한 날짜 · 12월 11일</h4><div class="list-item"><span class="mark">09</span><div><strong>메인 화면 시안 검토</strong><div class="muted">라이드 · 클라이언트와 공유</div></div></div><div class="list-item"><span class="mark">15</span><div><strong>병원 예약</strong><div class="muted">나만 보기 · 개인 일정</div></div></div><div class="callout">공유 일정만 클라이언트 뷰에 표시됩니다.</div></div></div></div></div></div>
+      </div>
+    </section>
+
+    <section class="scene" id="client" hidden data-title="클라이언트 뷰">
+      <div class="scene-heading"><h2>02. 클라이언트가 바로 결정하고, 검수 기록을 남긴다</h2><p>현재 공유 링크의 진척도와 수정 요청을, 참여형 프로젝트 화면으로 확장한 모습입니다. 계정·권한 도입은 단계적으로 적용하는 전제입니다.</p></div><div class="compare">
+        <div class="column"><div class="column-label"><span class="stage new">통합 제안 화면</span><small>고객 행동 우선 + 버전 검수 + 자료·일정 + 권한</small></div><div class="app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>내 프로젝트</span><span class="on">모노 스튜디오</span><span>일정</span></div><div class="avatar">모</div></div><div class="appbody"><div class="page-title"><div><div class="mini-label">클라이언트 워크스페이스 · 모노 스튜디오</div><h3>브랜드 디자인 프로젝트</h3><p>지윤님과 함께 진행 중 · 다음 마감 12.11</p></div><span class="pill green">내가 검수할 차례</span></div><div class="card warning-border"><div class="row top"><div><h4>지금 필요한 행동</h4><strong class="text-sm">로고 시안 v2를 확인해 주세요</strong><p>수정 의견을 남기거나, 이 버전을 승인할 수 있습니다.</p></div><span class="pill orange">12.11까지</span></div><div class="row wrap" style="margin-top:11px"><button class="btn primary demo-action">시안 검수하기</button><span class="hint">승인 후에는 이 버전이 납품 기록에 남아요.</span></div></div><div class="tabs"><b>개요</b><span>시안·검수</span><span>자료 요청</span><span>일정</span><span>참여자</span></div><div class="grid2"><div class="card"><h4>최신 납품본</h4><div class="feature-box"><div class="row"><strong class="text-sm">로고 시안 v2</strong><span class="pill orange">검수 중</span></div><p>12월 5일 전달 · 파일 3개</p></div><div class="divider"></div><div class="timeline"><div><strong>v1 전달</strong> · 11.28</div><div><strong>수정 요청 1건</strong> · 12.01</div><div><strong>v2 전달</strong> · 12.05</div></div><div class="row wrap" style="margin-top:12px"><button class="btn demo-action">위치별 의견 2개 보기</button><button class="btn primary demo-action">이 버전 승인</button></div></div><div class="card"><h4>자료와 결정</h4><div class="list-item"><span class="mark">1</span><div><strong>브랜드 가이드 업로드 요청</strong><div class="muted">요청자 김지윤 · 수신 확인 대기</div></div></div><div class="list-item"><span class="mark">2</span><div><strong>로고 색상 변경 요청</strong><div class="muted">일정 +2일 · 비용 영향 없음</div></div></div><button class="btn demo-action" style="margin-top:10px">자료 보내기</button></div></div><div class="card"><div class="row"><h4>함께 보는 일정</h4><span class="tiny-icon">12월 전체 →</span></div><div class="row text-sm"><span>12.11　시안 v2 검수 마감</span><span class="pill green">공유</span></div><div class="divider"></div><div class="row text-sm"><span>12.20　최종 파일 전달</span><span class="pill green">공유</span></div></div><div class="card"><div class="row"><h4>프로젝트 참여자·권한</h4><span class="pill">단계 적용</span></div><div class="permission-grid"><strong>참여자</strong><strong>파일</strong><strong>승인</strong><span>김지윤 · 담당 프리랜서</span><span>관리</span><span>관리</span><span>이모노 · 클라이언트</span><span>보기·제출</span><span>승인</span><span>박담당 · 클라이언트 팀원</span><span>보기</span><span>—</span></div></div><div class="callout">프로젝트 담당 프리랜서가 참여자와 사용할 기능을 설정합니다. 기존 공유 링크는 단계적으로 연결할 수 있습니다.</div></div></div></div>
+      </div>
+    </section>
+
+    <section class="scene" id="design" hidden data-title="디자이너">
+      <div class="scene-heading"><h2>03. 시안을 고르고, 이미지의 정확한 위치에 의견을 남긴다</h2><p>자료 종류에 ‘시안’을 추가하고 선택 이력과 이미지 핀을 연결합니다. 승인·수정 회차도 시안 그룹 단위로 보입니다.</p></div><div class="compare">
+        <div class="column"><div class="column-label"><span class="stage new">통합 제안 화면</span><small>시안 선택 보드 + 위치별 핀 + 선택 기록</small></div><div class="app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span class="on">프로젝트</span><span>파일</span></div><div class="avatar">지</div></div><div class="appbody"><div class="page-title"><div><div class="mini-label">디자인 프로젝트 · 사용 기능: 시안 보드, 이미지 핀</div><h3>시안 검토 · 로고 2차</h3><p>모노 스튜디오 · 12월 11일까지 선택</p></div><span class="pill green">선택 대기</span></div><div class="tabs"><span>업무</span><b>시안 보드</b><span>파일</span><span>검수 기록</span></div><div class="grid2"><div class="card"><div class="row"><h4>시안 A</h4><span class="pill">미선택</span></div><div class="photo-stage" style="background:linear-gradient(145deg,#f6eee3,#b6d0c4)"><div style="position:absolute;z-index:2;left:16px;top:60px;font-size:33px;color:#304d46;font-weight:900;letter-spacing:-.08em">MONO</div></div><div class="row" style="margin-top:10px"><span class="hint">첨부 2개 · 의견 1개</span><div class="row wrap"><button class="btn demo-action">자세히 보기</button><button class="btn demo-action">시안 A 선택</button></div></div></div><div class="card"><div class="row"><h4>시안 B</h4><span class="pill green">선택됨</span></div><div class="photo-stage"><div style="position:absolute;z-index:2;left:23px;top:60px;font-size:33px;color:#f8f5ec;font-weight:900;letter-spacing:-.08em">MONO</div><button class="pin one demo-action" aria-label="핀 1의 의견 보기">1</button><button class="pin two demo-action" aria-label="핀 2의 의견 보기">2</button></div><div class="row" style="margin-top:10px"><span class="hint">첨부 2개 · 위치별 의견 2개</span><div class="row wrap"><button class="btn demo-action">시안 B 선택</button><button class="btn primary demo-action">선택 기록 보기</button></div></div></div></div><div class="card"><h4>선택 및 의견 기록</h4><div class="list-item"><span class="mark">✓</span><div class="grow"><strong>클라이언트가 시안 B 선택</strong><div class="muted">12.06 14:22 · 선택자 이모노</div></div><span class="pill green">확정</span></div><div class="list-item"><span class="mark">1</span><div><strong>“글자 간격을 조금 넓혀 주세요”</strong><div class="muted">이미지 왼쪽 상단 · 12.06 14:28</div></div></div><div class="list-item"><span class="mark">2</span><div><strong>“이 곡선은 더 부드럽게”</strong><div class="muted">이미지 오른쪽 하단 · 12.06 14:31</div></div></div></div><div class="callout">시안 B의 의견 2개를 한 번의 수정 요청으로 묶습니다. 현재 수정 2 / 3회.</div></div></div></div>
+      </div>
+    </section>
+
+    <section class="scene" id="photo" hidden data-title="사진가">
+      <div class="scene-heading"><h2>04. 촬영일에서 일정이 잡히고, 셀렉과 계약 조건이 이어진다</h2><p>사진 기능은 우선 실제 사용자를 통해 파일 번호 셀렉 방식을 검증하는 제안입니다. 번호 중복과 원본 파일 매칭 문제는 구현 전에 설계해야 합니다.</p></div><div class="compare">
+        <div class="column"><div class="column-label"><span class="stage new">통합 제안 화면</span><small>촬영일 기준 마감 + 번호 셀렉 시범 + 사진 계약 체크</small></div><div class="app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span class="on">프로젝트</span><span>계약서</span></div><div class="avatar">지</div></div><div class="appbody"><div class="page-title"><div><div class="mini-label">사진 프로젝트 · 촬영일 12월 14일</div><h3>한강 야외 스냅</h3><p>기본 일정은 촬영일 기준으로 계산 · 단계별 조정 가능</p></div><button class="btn demo-action">촬영일 수정</button></div><div class="card"><div class="row"><h4>촬영 일정과 마감</h4><span class="pill green">자동 계산</span></div><div class="list-item"><span class="mark">07</span><div class="grow"><strong>준비·자료 확인</strong><div class="muted">촬영 7일 전</div></div><span class="pill">12.07</span></div><div class="list-item"><span class="mark">14</span><div class="grow"><strong>촬영</strong><div class="muted">기준일</div></div><span class="pill">12.14</span></div><div class="list-item"><span class="mark">24</span><div class="grow"><strong>클라이언트 셀렉</strong><div class="muted">촬영 10일 후</div></div><span class="pill">12.24</span></div><div class="list-item"><span class="mark">28</span><div class="grow"><strong>보정본 납품</strong><div class="muted">촬영 14일 후</div></div><span class="pill">12.28</span></div></div><div class="grid2"><div class="card"><div class="row"><h4>파일 번호 셀렉 · 시범</h4><span class="pill orange">검증 대상</span></div><p>클라이언트가 공유 페이지에서 번호를 붙여 넣습니다.</p><textarea class="input textarea" id="photoNumbers" aria-label="셀렉 파일 번호" style="min-height:48px;margin-top:8px" placeholder="예: DSC_0108, 125, 136, 142">DSC_0108, 125, 136, 142</textarea><p id="photoPreview" role="status" style="margin-top:6px">4컷 선택 예정 · 포함 20컷</p><div class="row" style="margin-top:8px"><span class="hint">4개 선택 · 계약 20장</span><button class="btn primary demo-action">셀렉 제출</button></div><div class="callout warn" style="margin-top:8px">제출 전 실제 원본 파일과 번호를 대조합니다.</div></div><div class="card"><h4>셀렉 이력</h4><div class="timeline"><div><strong>12.20 클라이언트 제출</strong><br>108, 125, 136</div><div><strong>12.21 수정 제출</strong><br>108, 125, 136, 142</div></div><div class="divider"></div><p>추가 컷 비용과 초과 선택 여부를 함께 확인합니다.</p></div></div><div class="card"><div class="row"><h4>사진 계약 확인</h4><span class="pill green">8개 항목</span></div><div class="meta-strip"><span class="pill">촬영 장소·시간</span><span class="pill">보정 범위</span><span class="pill">납품 컷 수</span><span class="pill">원본 제공</span><span class="pill">셀렉 기한</span><span class="pill">초상권</span><span class="pill">재촬영</span><span class="pill">추가 비용</span></div></div></div></div></div>
+      </div>
+    </section>
+
+    <section class="scene" id="workflow" hidden data-title="교육·자문·기능 설정">
+      <div class="scene-heading"><h2>05. 직군별 기능은 기본값으로, 기록은 꺼도 남는다</h2><p>직군은 현재 main의 10개를 유지합니다. 교육·자문 전용 도구와 3개 공통 도구를 기능으로 추가하고 프로젝트마다 담당 프리랜서가 켭니다.</p></div><div class="compare">
+        <div class="column"><div class="column-label"><span class="stage new">통합 제안 화면</span><small>교육 4 + 자문 2 + 공통 3 도구 · 프리랜서 설정</small></div><div class="app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span class="on">프로젝트</span><span>업무 도구</span></div><div class="avatar">지</div></div><div class="appbody"><div class="page-title"><div><div class="mini-label">프로젝트 → 업무 도구 → 사용할 기능 설정</div><h3>브랜드 전략 워크숍</h3><p>직군: 교육 · 담당 프리랜서가 설정 · 클라이언트 화면에도 반영</p></div><span class="pill green">교육 기본 기능</span></div><div class="tabs"><span>업무</span><b>업무 도구</b><span>정산</span><span>파일</span><span>공유</span></div><div class="card"><div class="row"><h4>사용할 기능</h4><span class="hint">기록은 꺼도 보관되고, 다시 켜면 복원</span></div><div class="grid2"><div class="feature-box"><div class="row text-sm"><strong>교육 전용 · 4개</strong><span class="pill green">기본 표시</span></div><div class="stack tight" style="margin-top:8px"><div class="row text-xs">교육 의뢰서·회차별 일정 <input class="toggle" type="checkbox" checked aria-label="교육 의뢰서 켜기"></div><div class="row text-xs">교안 검수·녹화·배포·재사용 조건 <input class="toggle" type="checkbox" checked aria-label="교안 조건 켜기"></div><div class="row text-xs">강의 실시 시간·추가 비용 <input class="toggle" type="checkbox" checked aria-label="강의 실시 기록 켜기"></div><div class="row text-xs">강의 결과·이행 기록 <input class="toggle" type="checkbox" checked aria-label="강의 결과 켜기"></div></div></div><div class="feature-box"><div class="row text-sm"><strong>다른 직군 · 자문 2개</strong><span class="pill">추가 가능</span></div><div class="stack tight" style="margin-top:8px"><div class="row text-xs">과업 범위 합의서 <input class="toggle" type="checkbox" aria-label="자문 과업 범위 켜기"></div><div class="row text-xs">자문 제공량·잔여 회차/시간 <input class="toggle" type="checkbox" aria-label="자문 제공량 켜기"></div></div></div></div></div><div class="card"><div class="row wrap"><h4>기능 설정 저장</h4><div class="row wrap"><button class="btn demo-action">직군 기본 구성 선택</button><button class="btn primary demo-action">설정 저장</button></div></div><p id="featureSaveState">체크 항목을 바꾸고 저장하면 양쪽 화면에 반영됩니다.</p></div><div class="card"><h4>모든 직군 공통 · 3개</h4><div class="stack tight"><label class="row text-xs">자료 요청·수신 확인 <input class="toggle" type="checkbox" checked aria-label="자료 요청 기능 켜기"></label><label class="row text-xs">요구사항 ↔ 작업·결과물 <input class="toggle" type="checkbox" checked aria-label="요구사항 연결 기능 켜기"></label><label class="row text-xs">결정·변경 요청 영향 <input class="toggle" type="checkbox" checked aria-label="변경 요청 기능 켜기"></label></div><div class="divider"></div><div class="meta-strip"><span class="pill green">자료 요청·수신 확인</span><span class="pill green">요구사항 ↔ 작업·결과물</span><span class="pill green">결정·변경 요청의 일정·비용 영향</span></div><div class="divider"></div><div class="list-item"><span class="mark">1</span><div><strong>강의 자료 요청</strong><div class="muted">고객 자료 수신 3 / 4개 · 담당자 확인 대기</div></div></div><div class="list-item"><span class="mark">2</span><div><strong>3회차 교안 수정 요청</strong><div class="muted">요구사항 R-07 → 작업 T-12 → 교안 v3 · 일정 +2일</div></div></div></div><div class="card"><h4>교육 진행 기록 예시</h4><div class="grid2"><div class="feature-box"><strong class="text-sm">회차별 강의 일정</strong><p>1회차 12.12 · 90분 / 2회차 12.19 · 90분</p></div><div class="feature-box"><strong class="text-sm">녹화·재사용 조건</strong><p>내부 교육용 배포만 허용 · 재사용 시 별도 협의</p></div></div><div class="divider"></div><div class="row text-xs"><span>실제 강의 2시간 10분 · 약정 대비 +40분</span><span class="pill orange">추가 비용 확인</span></div></div><div class="card"><h4>자문 프로젝트에서 보이는 기록 예시</h4><div class="grid2"><div class="feature-box"><strong class="text-sm">과업 범위 합의서</strong><p>브랜드 진단·월 2회 미팅 · 결과물: 진단 보고서</p></div><div class="feature-box"><strong class="text-sm">자문 제공량</strong><p>약정 6회 / 수행 2회 / 잔여 4회 · 잔여 8시간</p></div></div></div><div class="callout">자문 프로젝트로 만들면 과업 범위와 제공량 도구가 기본 표시됩니다. 다른 직군도 필요한 도구를 직접 추가할 수 있습니다.</div></div></div></div>
+      </div>
+    </section>
+
+    <section class="scene" id="quality" hidden data-title="입력 보호·다크 모드">
+      <div class="scene-heading"><h2>06. 입력은 잃지 않고, 문서는 읽히는 색으로 유지한다</h2><p>팝업 닫기와 다크 모드 가독성 문제를 함께 확인합니다. 아래 창에서 내용을 입력한 뒤 닫기 버튼을 눌러 동작을 체험할 수 있습니다.</p></div><div class="compare">
+        <div class="column"><div class="column-label"><span class="stage new">통합 제안 화면</span><small>변경 내용 보호 + 다크 모드 색상 분리 + 종이 문서 고정</small></div><div class="app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span>프로젝트</span><span class="on">인보이스</span></div><div class="avatar">지</div></div><div class="appbody"><div class="page-title"><div><div class="mini-label">공통 UI 개선</div><h3>작성 중인 내용을 지킵니다</h3><p>닫기·뒤로 가기·바깥 영역 클릭에도 변경 여부를 확인</p></div></div><div class="modal-overlay" id="demoOverlay"><div class="modal" id="demoModal"><div class="row"><h4>새 작업</h4><button class="btn" id="closeDemo" type="button" aria-label="새 작업 창 닫기">×</button></div><input class="input" id="taskTitle" placeholder="작업 이름을 입력하세요" aria-label="새 작업 이름"><textarea class="input textarea" id="taskBody" style="margin-top:7px" placeholder="메모를 입력하세요" aria-label="새 작업 메모"></textarea><div class="row" style="margin-top:8px"><span class="hint" id="saveState">입력 후 닫기를 눌러 보세요.</span><button class="btn primary" id="saveDemo" type="button">저장</button></div></div><div class="modal" id="confirmDemo" hidden><h4>작성 중인 내용이 있어요</h4><p>닫으면 저장하지 않은 내용이 사라집니다.</p><div class="row" style="margin-top:12px"><button class="btn" id="keepDemo" type="button">계속 작성</button><button class="btn" id="discardDemo" type="button">버리고 닫기</button></div></div></div><div class="card"><h4>발행된 인보이스 미리보기</h4><div class="paper"><div class="row"><strong>INVOICE</strong><span>INV-2026-011</span></div><div class="line">받는 사람　모노 스튜디오</div><div class="line">브랜드 디자인 잔금　500,000원</div><div class="line">합계　500,000원</div></div><p style="margin-top:8px">미리보기 문서는 테마와 관계없이 흰 종이·짙은 글씨를 유지합니다.</p></div><div class="card"><h4>상태 정보</h4><div style="background:var(--elevated);border:1px solid var(--border);border-radius:7px;padding:10px;color:var(--text);font-size:11px">검수 요청이 접수되었습니다. 담당자 확인을 기다립니다.</div></div></div></div></div>
+      </div>
+    </section>
+    <section class="scene" id="development" hidden data-title="개발자·미리보기">
+      <div class="scene-heading"><h2>07. 개발 결과물을 실제로 열어 보고, 버전별로 검수한다</h2><p>디자인 목업·작동하는 웹·앱 테스트를 같은 납품 버전에 묶습니다. 웹은 등록한 미리보기 주소를 열고, 앱은 Android APK·Play 내부 테스트·Expo 빌드 링크 또는 iPhone TestFlight·Expo 내부 배포 중 제공 방식을 고릅니다.</p></div>
+      <div class="compare">
+        <div class="column"><div class="column-label"><span class="stage new">통합 제안 화면</span><small>요구사항 → 납품 버전 → 실사용 미리보기 → 의견·승인</small></div><div class="app">
+          <div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span class="on">프로젝트</span><span>업무 도구</span><span>결과물·검수</span></div><div class="avatar">지</div></div>
+          <div class="appbody"><div class="page-title"><div><div class="mini-label">개발 프로젝트 · 라이드 웹사이트 리뉴얼</div><h3>납품 버전 v2 검수</h3><p>12월 6일 제출 · 로그인·검색 개선 · 클라이언트 확인 대기</p></div><span class="pill orange">검수 중</span></div>
+            <div class="tabs"><span>업무</span><span>업무 도구</span><b>결과물·검수</b><span>파일</span><span>공유</span></div>
+            <div class="card"><div class="row"><h4>버전 기록</h4><span class="hint">모든 의견·승인은 버전에 남습니다.</span></div><div class="version-list"><span>v1 · 11.27 · 수정 2건</span><span class="current">v2 · 12.06 · 검수 중</span></div><div class="divider"></div><div class="row text-xs"><span>요구사항 R-01 로그인, R-02 검색 → 작업 T-14, T-19 → v2</span><span class="pill green">연결됨</span></div></div>
+            <div class="card"><div class="row wrap"><h4>이번 버전 미리보기</h4><span class="hint">탭을 눌러 체험 방식을 바꿔 보세요.</span></div>
+              <div class="preview-tabs" role="tablist" aria-label="개발 결과물 미리보기 방식"><button class="preview-tab" type="button" role="tab" data-preview="mock" aria-controls="preview-mock" aria-selected="false">화면 목업</button><button class="preview-tab" type="button" role="tab" data-preview="web" aria-controls="preview-web" aria-selected="true">작동하는 웹</button><button class="preview-tab" type="button" role="tab" data-preview="app" aria-controls="preview-app" aria-selected="false">앱 설치·검수</button></div>
+              <div id="preview-mock" class="preview-stage" role="tabpanel" hidden style="margin-top:9px"><div class="wireframe"><strong class="text-sm">화면 설계 · 로그인 → 상품 검색</strong><div class="wire-box"></div><div class="wire-box small"></div><div class="grid2"><div class="wire-box"></div><div class="wire-box"></div></div></div><div class="row" style="margin-top:9px"><span class="hint">화면별 의견 3개 · 디자인 링크 또는 이미지</span><button class="btn demo-action">목업 자세히 보기</button></div></div>
+              <div id="preview-web" class="preview-stage" role="tabpanel" style="margin-top:9px"><div class="browser-preview"><div class="browser-bar"><span class="browser-dots">● ● ●</span><span class="browser-url">https://preview.example.com/ride/v2</span><span>↗</span></div><div class="sample-web"><aside><strong>RIDE</strong><div style="margin-top:12px">대시보드</div><div style="margin-top:8px">상품 검색</div><div style="margin-top:8px">주문 현황</div></aside><div class="sample-content"><div class="sample-hero"></div><h5>상품을 찾아보세요</h5><div class="sample-line"></div><div class="sample-line short"></div></div></div></div><div class="row wrap" style="margin-top:9px"><span class="hint">개발자가 등록한 v2 미리보기 주소</span><button class="btn demo-action">웹 미리보기 열기</button></div><div class="field-pair" style="margin-top:9px"><div><small>먼저 제공</small><strong>개발자가 배포한 미리보기 주소 등록</strong></div><div><small>확장안</small><strong>Freelance Hub가 프로젝트별 미리보기 주소 제공</strong></div></div><p style="margin-top:7px">화면 안 삽입이 막힌 사이트는 새 탭으로 안내합니다.</p></div>
+              <div id="preview-app" class="preview-stage" role="tabpanel" hidden style="margin-top:9px">
+                <div class="row wrap"><strong class="text-sm">앱 테스트 전달 방식</strong><span class="pill green">플랫폼별 선택</span></div>
+                <p style="margin-top:4px">담당 개발자가 제공 방식을 고르면 클라이언트에게 해당 설치 경로가 표시됩니다.</p>
+                <div class="grid2" style="margin-top:10px">
+                  <div class="feature-box"><strong class="text-sm">Android</strong><div class="delivery-choices" role="radiogroup" aria-label="Android 테스트 배포 방식">
+                    <label class="delivery-choice"><input type="radio" name="androidDelivery" value="apk" checked>APK 파일</label>
+                    <label class="delivery-choice"><input type="radio" name="androidDelivery" value="play">Play 내부 테스트</label>
+                    <label class="delivery-choice"><input type="radio" name="androidDelivery" value="expo">Expo 빌드 링크</label>
+                  </div>
+                  <div class="delivery-detail" data-delivery-panel="android-apk"><strong>ride-android-v2.apk · 24 MB</strong><p>파일을 올리면 클라이언트가 Android 기기에서 받습니다.</p><button class="btn primary demo-action">APK 설치 안내</button></div>
+                  <div class="delivery-detail" data-delivery-panel="android-play" hidden><strong>Google Play 내부 테스트</strong><p>테스터 참가 링크를 등록하고 클라이언트에게 보냅니다.</p><div class="delivery-url">play.google.com/apps/testing/ride.example</div><button class="btn primary demo-action" style="margin-top:8px">테스트 참여 링크 열기</button></div>
+                  <div class="delivery-detail" data-delivery-panel="android-expo" hidden><strong>Expo 내부 배포 빌드</strong><p>클라우드에서 빌드된 설치 링크를 등록합니다. 개발 PC 접속이나 VPN이 필요하지 않습니다.</p><div class="delivery-url">expo.dev/accounts/team/projects/ride/builds/v2</div><button class="btn primary demo-action" style="margin-top:8px">Expo 설치 링크 열기</button></div>
+                  </div>
+                  <div class="feature-box"><strong class="text-sm">iPhone</strong><div class="delivery-choices" role="radiogroup" aria-label="iPhone 테스트 배포 방식">
+                    <label class="delivery-choice"><input type="radio" name="iosDelivery" value="testflight" checked>TestFlight</label>
+                    <label class="delivery-choice"><input type="radio" name="iosDelivery" value="expo">Expo 내부 배포</label>
+                  </div>
+                  <div class="delivery-detail" data-delivery-panel="ios-testflight"><strong>앱 v2 · TestFlight 초대</strong><p>클라이언트가 TestFlight에서 설치해 검수합니다.</p><button class="btn primary demo-action">초대 링크 열기</button></div>
+                  <div class="delivery-detail" data-delivery-panel="ios-expo" hidden><strong>Expo iOS 내부 배포 빌드</strong><p>테스트 기기 등록과 해당 기기를 포함한 빌드가 필요합니다.</p><div class="delivery-url">expo.dev/accounts/team/projects/ride/builds/ios-v2</div><button class="btn primary demo-action" style="margin-top:8px">Expo 설치 링크 열기</button></div>
+                  <p style="margin-top:7px">IPA 파일은 납품 기록에 보관할 수 있습니다. 일반 클라이언트 테스트는 TestFlight가 간편합니다.</p></div>
+                </div>
+                <div class="callout" style="margin-top:10px">Expo Go 로컬 개발 링크는 개발 PC가 켜져 있어야 하며 같은 네트워크 또는 터널이 필요합니다. 클라우드 빌드 링크와는 다른 방식입니다.</div>
+                <p style="margin-top:8px">앱의 테스트 서버가 사설망에 있으면 설치 방식과 관계없이 별도 접근 설정이 필요합니다.</p>
+              </div>
+            </div>
+            <div class="grid2"><div class="card"><h4>클라이언트 검수</h4><div class="list-item"><span class="mark">1</span><div><strong>R-01 로그인</strong><div class="muted">완료 기준: 이메일 로그인 후 대시보드 이동</div></div></div><div class="list-item"><span class="mark">2</span><div><strong>R-02 상품 검색</strong><div class="muted">완료 기준: 키워드와 카테고리 동시 적용</div></div></div><textarea class="input textarea" style="margin-top:9px" placeholder="확인한 화면과 수정 의견을 적어주세요" aria-label="버전 v2 수정 의견"></textarea><div class="row wrap" style="margin-top:8px"><button class="btn demo-action">의견 남기기</button><button class="btn primary demo-action">v2 승인</button></div></div><div class="card"><h4>개발자 업무 도구</h4><div class="list-item"><span class="mark">R</span><div><strong>요구사항·완료 기준</strong><div class="muted">요청 6개 중 5개 완료 · 작업·버전과 연결</div></div></div><div class="list-item"><span class="mark">V</span><div><strong>버전별 납품·검수</strong><div class="muted">v1 수정 → v2 제출 → 고객 승인 대기</div></div></div><div class="list-item"><span class="mark">H</span><div><strong>배포·인수</strong><div class="muted">소스 권한·운영 문서·유지보수 시작일</div></div></div></div></div>
+          </div>
+        </div></div>
+      </div>
+    </section>
+
+    <section class="scene" id="interpreting" hidden data-title="통역사">
+      <div class="scene-heading"><h2>08. 통역은 번역물 납품보다 행사 조건과 준비·실시 기록이 중심이다</h2><p>기존 ‘번역·통역’ 직군 안에서 세부 유형을 선택합니다. 통역을 선택하면 통역 의뢰서·사전 자료·실시 시간 도구가 기본으로 보입니다.</p></div>
+      <div class="compare">
+        <div class="column"><div class="column-label"><span class="stage new">통합 제안 화면</span><small>통역 세부 유형 + 의뢰·자료·시간 + 고객 확인</small></div><div class="app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span class="on">프로젝트</span><span>업무 도구</span></div><div class="avatar">지</div></div><div class="appbody"><div class="page-title"><div><div class="mini-label">번역·통역 → 세부 유형: 통역</div><h3>해외 투자자 미팅 통역</h3><p>통역일 12월 14일 · 준비 자료 2개 수신 대기</p></div><span class="pill green">조건 확정</span></div><div class="tabs"><span>업무</span><b>업무 도구</b><span>자료</span><span>정산</span><span>공유</span></div><div class="card"><div class="row"><h4>통역 의뢰서</h4><span class="pill green">클라이언트 확인 완료</span></div><div class="grid3"><div class="feature-box"><span class="hint">언어 방향</span><div class="bold text-sm">한국어 ↔ 영어</div></div><div class="feature-box"><span class="hint">통역 방식</span><div class="bold text-sm">순차 통역</div></div><div class="feature-box"><span class="hint">예정 시간</span><div class="bold text-sm">14:00–17:00</div></div></div><div class="divider"></div><p>주제: 투자자 미팅 · 온라인 회의 · 참석자 8명 · 녹음·배포는 별도 동의</p></div><div class="grid2"><div class="card"><div class="row"><h4>사전 자료·용어집</h4><span class="pill orange">2 / 4 수신</span></div><div class="list-item"><span class="check done">✓</span><div class="grow"><strong>행사 일정표</strong><div class="muted">12.05 수신 확인</div></div></div><div class="list-item"><span class="check done">✓</span><div class="grow"><strong>기업 소개서</strong><div class="muted">12.05 수신 확인</div></div></div><div class="list-item"><span class="check"></span><div class="grow"><strong>발표 자료·참석자 명단</strong><div class="muted">클라이언트 제공 대기 · 12.10까지</div></div></div><button class="btn demo-action" style="margin-top:9px">자료 요청 보내기</button></div><div class="card"><h4>실시 시간·추가 비용</h4><div class="field-pair"><div><small>예정</small><strong>14:00–17:00 · 3시간</strong></div><div><small>실제</small><strong>14:10–17:40 · 3시간 30분</strong></div></div><div class="divider"></div><div class="row text-xs"><span>연장 30분 · 추가 50,000원</span><span class="pill orange">확인 대기</span></div><div class="row wrap" style="margin-top:9px"><button class="btn primary demo-action">클라이언트 확인 요청</button><button class="btn demo-action">클라이언트가 확인</button></div></div></div><div class="card"><h4>통역 계약 확인</h4><div class="meta-strip"><span class="pill">언어·방식</span><span class="pill">근무·연장 시간</span><span class="pill">자료 제공</span><span class="pill">취소 조건</span><span class="pill orange">녹음·배포 범위 확인 필요</span></div></div><div class="callout">번역물 권리·원문 수정과 같은 번역 전용 항목은 통역 프로젝트의 기본 확인 목록에서 분리합니다.</div></div></div></div>
+      </div>
+    </section>
+
+    <section class="scene" id="board" hidden data-title="칸반">
+      <div class="scene-heading"><h2>09. 칸반 작업을 묶고 이동한다</h2><p>마감일 묶음·드래그 이동·체크리스트 완료 처리는 이미 main에 있습니다. 브랜치의 열 안 작업 추가 방식을 함께 체험합니다.</p></div>
+      <div class="compare"><div class="column"><div class="column-label"><span class="stage new">현재 main + 브랜치 변경</span><small>작업을 끌거나 클릭해 상태 변경</small></div><div class="app showcase-app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span class="on">프로젝트</span><span>업무</span><span>파일</span></div><div class="avatar">지</div></div><div class="appbody showcase-body"><div class="page-title"><div><div class="mini-label">프로젝트 · 업무 보드</div><h3>모노 스튜디오 브랜드 디자인</h3><p>마감일별 작업을 확인하고 카드 상태를 옮겨 보세요.</p></div><span class="pill green">진행 중</span></div><div class="tabs"><b>업무 보드</b><span>프로젝트 정보</span><span>파일·기록</span><span>공유</span></div><div class="showcase-banner"><div class="showcase-banner-copy"><span class="showcase-eyebrow">WORKFLOW PREVIEW</span><strong>마감일별 정리 → 작업 이동 → 완료 자동 반영</strong><p>현재 main의 칸반 흐름과 브랜치의 열 안 작업 추가를 한 화면에 묶었습니다.</p></div><div class="showcase-banner-mark" aria-hidden="true">09</div></div><div class="showcase-grid interaction-grid">
+        <div class="card" style="grid-column:1/-1"><h4>프로젝트 업무 보드</h4><div id="boardLanes" class="kanban"></div><div class="demo-status" id="boardStatus" role="status"></div></div>
+        <div class="card"><h4>열 안에서 작업 추가 · 브랜치 변경</h4><form id="boardAdd"><label>작업명<input class="input" name="title" required placeholder="예: 발표 자료 검수"></label><label>상태<select class="input" name="status"><option value="todo">할 일</option><option value="doing">진행 중</option><option value="done">완료</option></select></label><label>마감일<input class="input" name="due" type="date"></label><button class="btn primary" type="submit">작업 추가</button></form></div>
+        <div class="card"><h4>선택한 작업 상세</h4><p id="boardSelected">작업 카드를 눌러 보세요.</p><label>상태<select class="input" id="boardMove"><option value="todo">할 일</option><option value="doing">진행 중</option><option value="done">완료</option></select></label><label class="check-label"><input type="checkbox" id="boardChecklist"> 체크리스트 마지막 항목 완료</label><p>진행 중 작업의 체크리스트를 모두 마치면 완료 열로 이동합니다.</p></div>
+      </div></div></div></div></div>
+    </section>
+    <section class="scene" id="onboarding" hidden data-title="가입·거래처">
+      <div class="scene-heading"><h2>10. 가입 방식과 프로젝트 입력을 확인한다</h2><p>직업 10개와 지급 조건 예시는 main에 있습니다. 프리랜서·클라이언트 이용 방식 선택과 거래처 입력 흐름을 함께 살펴봅니다.</p></div>
+      <div class="compare"><div class="column"><div class="column-label"><span class="stage new">main + 브랜치 변경</span><small>직업 10개 유지</small></div><div class="app showcase-app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span class="on">회원가입</span><span>프로젝트</span><span>계약</span></div><div class="avatar">지</div></div><div class="appbody showcase-body"><div class="page-title"><div><div class="mini-label">가입 → 프로젝트 생성</div><h3>일을 시작하는 첫 화면</h3><p>이용 방식을 고르고, 직군과 거래처·지급 조건을 정합니다.</p></div><span class="pill green">설정 중</span></div><div class="tabs"><b>가입 → 프로젝트 생성</b><span>프로젝트 정보</span><span>파일·기록</span><span>공유</span></div><div class="showcase-banner"><div class="showcase-banner-copy"><span class="showcase-eyebrow">WORKFLOW PREVIEW</span><strong>이용 방식 선택 → 직업군 지정 → 거래처·계약 조건</strong><p>가입의 직업 10개와 지급 조건 예시는 현재 main에도 있습니다.</p></div><div class="showcase-banner-mark" aria-hidden="true">10</div></div><div class="showcase-grid interaction-grid">
+        <div class="card"><h4>회원가입 · 이용 방식</h4><form id="signupDemo"><label class="check-label"><input type="radio" name="mode" value="freelancer" checked> 프리랜서</label><label class="check-label"><input type="radio" name="mode" value="client"> 클라이언트</label><label>기본 직업군<select class="input" name="job"><option>디자이너</option><option>개발자</option><option>영상 제작자</option><option>마케터</option><option>작가·콘텐츠 작성자</option><option>번역가·통역사</option><option>강사·교육 전문가</option><option>컨설턴트·기획자</option><option>사진가</option><option>기타 프리랜서</option></select></label><label class="check-label"><input type="checkbox" name="terms" required> 이용약관 동의</label><label class="check-label"><input type="checkbox" name="privacy" required> 개인정보 처리 동의</label><button class="btn primary" type="submit">가입 화면 확인</button></form><div class="demo-status" id="signupStatus" role="status"></div></div>
+        <div class="card"><h4>프로젝트 거래처·지급 조건</h4><form id="clientTermsDemo"><label>거래처<select class="input" name="client" id="clientSelect"><option value="existing">모노 스튜디오</option><option value="new">+ 새 거래처 입력</option></select></label><label id="newClientField" hidden>새 거래처 이름<input class="input" name="newClient" placeholder="예: 라이드 컴퍼니"></label><label>지급 조건 예시<select class="input" name="terms"><option value="custom">직접 입력</option><option>계약 체결 후 선금 50% · 검수 완료 후 잔금 50%</option><option>계약 체결 후 선금 30% · 중간 검수 후 중도금 40% · 최종 검수 후 잔금 30%</option><option>착수 전 전액 지급</option><option>최종 검수 완료 후 전액 지급</option></select></label><label>실제 계약의 지급 조건<input class="input" name="actualTerms" placeholder="계약서와 같은 조건을 입력"></label><button class="btn primary" type="submit">프로젝트 입력 확인</button></form><div class="demo-status" id="clientTermsStatus" role="status"></div></div>
+      </div></div></div></div></div>
+    </section>
+    <section class="scene" id="service" hidden data-title="협업·검수">
+      <div class="scene-heading"><h2>11. 전문가 탐색부터 상호 수락·검수까지</h2><p>브랜치에 있는 클라이언트 서비스의 전문가 탐색, 문의, 상호 수락 후 대화, 납품 의견·승인을 하나의 흐름으로 체험합니다.</p></div>
+      <div class="compare"><div class="column"><div class="column-label"><span class="stage new">브랜치 변경</span><small>클라이언트와 프리랜서 화면 연결</small></div><div class="app showcase-app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span class="on">전문가 찾기</span><span>문의함</span><span>프로젝트</span></div><div class="avatar">지</div></div><div class="appbody showcase-body"><div class="page-title"><div><div class="mini-label">클라이언트 서비스 · 협업</div><h3>전문가를 찾고 납품을 확인하기까지</h3><p>문의부터 수락, 대화, 검수, 청구 근거까지 이어집니다.</p></div><span class="pill green">협업 체험</span></div><div class="tabs"><b>협업</b><span>프로젝트 정보</span><span>파일·기록</span><span>공유</span></div><div class="showcase-banner"><div class="showcase-banner-copy"><span class="showcase-eyebrow">WORKFLOW PREVIEW</span><strong>전문가 탐색·문의 → 상호 수락·대화 → 납품 검수·승인</strong><p>이재우 씨 브랜치의 클라이언트 서비스 흐름을 한 화면에 압축했습니다.</p></div><div class="showcase-banner-mark" aria-hidden="true">11</div></div><div class="showcase-grid interaction-grid">
+        <div class="card"><h4>전문가 찾기</h4><label>분야 검색<input class="input" id="expertSearch" placeholder="예: 디자인, 개발"></label><div id="expertsList"><div class="expert" data-field="디자인"><strong>김디자인 · 브랜드 디자이너</strong><p>로고·브랜드 가이드 · 완료 프로젝트 12건</p><button class="btn" id="expertInquiry">협업 문의</button></div><div class="expert" data-field="개발"><strong>이개발 · 웹 개발자</strong><p>웹사이트·관리자 도구 · 완료 프로젝트 8건</p><button class="btn" id="expertInquiryDev">협업 문의</button></div></div><div class="demo-status" id="expertStatus" role="status"></div></div>
+        <div class="card"><h4>협업 요청함</h4><p id="inquiryText">새 문의를 보내면 여기에 표시됩니다.</p><button class="btn primary" id="acceptInquiry" type="button">프리랜서가 수락</button><div class="demo-status" id="inquiryStatus" role="status"></div></div>
+        <div class="card"><h4>상호 수락 후 대화</h4><div id="chatMessages"><div class="message">클라이언트: 12월 안에 시안을 받을 수 있나요?</div></div><form id="chatForm"><label>메시지<input class="input" name="message" required placeholder="문의 내용을 적어 주세요"></label><button class="btn primary" type="submit">메시지 보내기</button></form><div class="demo-status" id="chatStatus" role="status"></div></div>
+        <div class="card"><h4>납품본 v2 검수·승인</h4><p>의견은 수정 횟수와 별도로 남고, 수정 요청은 1회로 기록됩니다. 승인은 확인 후 확정합니다.</p><label>의견<textarea class="input textarea" id="reviewText" placeholder="수정할 부분을 적어 주세요"></textarea></label><div class="compact-row"><button class="btn" id="reviewComment" type="button">의견 남기기</button><button class="btn" id="reviewChange" type="button">수정 요청</button></div><label class="check-label"><input type="checkbox" id="approvalCheck"> v2 결과물을 확인했습니다</label><button class="btn primary" id="approveDelivery" type="button">v2 승인</button><div class="demo-status" id="reviewStatus" role="status"></div></div>
+        <div class="card" style="grid-column:1/-1"><h4>승인 기록을 청구 근거로 연결</h4><p>고객 승인된 납품 버전을 청구 항목의 근거로 연결합니다. 금액·지급 기한은 계약 조건과 함께 다시 확인합니다.</p><button class="btn" id="billingBasis" type="button" style="margin-top:9px">v2 승인 근거로 청구 초안 만들기</button><div class="demo-status" id="billingStatus" role="status"></div></div>
+      </div></div></div></div></div>
+    </section>
+    <section class="scene" id="versions" hidden data-title="계약서 버전">
+      <div class="scene-heading"><h2>12. 계약서 최신 수정본만 삭제한다</h2><p>다른 팀원 브랜치의 추가 기능입니다. 처리 중이거나 프로젝트에 반영한 버전은 삭제할 수 없습니다.</p></div>
+      <div class="compare"><div class="column"><div class="column-label"><span class="stage new">브랜치 변경</span><small>원본과 이전 버전 보존</small></div><div class="app showcase-app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span>대시보드</span><span class="on">계약서</span><span>분석</span><span>프로젝트</span></div><div class="avatar">지</div></div><div class="appbody showcase-body"><div class="page-title"><div><div class="mini-label">계약서 · 버전 관리</div><h3>최신 수정본만 되돌리기</h3><p>원본은 그대로 두고 최신 수정본만 안전하게 삭제합니다.</p></div><span class="pill green">v3 최신</span></div><div class="tabs"><b>버전 관리</b><span>프로젝트 정보</span><span>파일·기록</span><span>공유</span></div><div class="showcase-banner"><div class="showcase-banner-copy"><span class="showcase-eyebrow">WORKFLOW PREVIEW</span><strong>삭제 가능 조건 확인 → 현재 버전 재확인 → 이전 버전으로 복귀</strong><p>분석 중·프로젝트 반영 버전과 v1은 삭제할 수 없습니다.</p></div><div class="showcase-banner-mark" aria-hidden="true">12</div></div><div class="showcase-grid interaction-grid">
+        <div class="card"><h4>계약서 버전 기록</h4><div id="versionList"><div class="list-item"><span class="mark">1</span><div>v1 · 원본 계약서</div></div><div class="list-item"><span class="mark">2</span><div>v2 · 수정 계약서</div></div><div class="list-item"><span class="mark">3</span><div>v3 · 최신 수정본</div></div></div><div class="compact-row" style="margin-top:10px"><button class="btn danger" id="deleteLatest" type="button">최신 수정본만 삭제</button><button class="btn" id="restoreVersions" type="button">예시 초기화</button></div><div class="demo-status" id="versionStatus" role="status"></div></div>
+        <div class="card"><h4>삭제 조건 확인</h4><label class="check-label"><input type="checkbox" id="versionProcessing"> 최신 버전 분석 진행 중</label><label class="check-label"><input type="checkbox" id="versionInUse"> 최신 버전 프로젝트에 반영됨</label><p>삭제를 누르면 현재 버전 번호를 다시 확인하고, 바로 앞 버전으로 돌아갑니다. v1만 남으면 수정본 삭제 버튼은 사용할 수 없습니다.</p></div>
+      </div></div></div></div></div>
+    </section>
+    <section class="scene" id="calendars" hidden data-title="일정·요청함">
+      <div class="scene-heading"><h2>13. 프로젝트에 일정을 연결하고, 공유 범위를 구분한다</h2><p>프로젝트별로 일정을 모아 보고, 공유할 일정만 해당 고객에게 제안합니다. 개인 일정은 나만 봅니다.</p></div>
+      <div class="compare"><div class="column"><div class="column-label"><span class="stage new">브랜치 변경</span><small>프로젝트 연결 · 개인/고객 공유 구분</small></div><div class="app showcase-app"><div class="appbar"><div class="brand">Freelance <em>Hub</em></div><div class="appnav"><span class="on">대시보드</span><span>일정</span><span>프로젝트</span><span>요청함</span></div><div class="avatar">지</div></div><div class="appbody showcase-body"><div class="page-title"><div><div class="mini-label">일정 · 협업 요청</div><h3>프로젝트별 일정과 개인 일정</h3><p>프로젝트를 선택해 업무 일정을 확인하고, 공유 제안은 해당 고객의 수락 후 반영합니다.</p></div><span class="pill green">공개 범위 구분</span></div><div class="tabs"><b>협업 요청</b><span>프로젝트 정보</span><span>파일·기록</span><span>공유</span></div><div class="showcase-banner"><div class="showcase-banner-copy"><span class="showcase-eyebrow">WORKFLOW PREVIEW</span><strong>프로젝트 선택 → 일정 제안 → 고객 확인</strong><p>프로젝트에 연결한 일정도 나만 볼 수 있습니다. 공유한 일정만 해당 고객에게 표시됩니다.</p></div><div class="showcase-banner-mark" aria-hidden="true">13</div></div><div class="showcase-grid interaction-grid">
+        <div class="card"><h4>개인 일정 · 나만 보기</h4><div id="privateEvents"><div class="list-item">12.15 · 병원 예약 · 나만 보기</div></div><form id="privateEventForm"><label>일정<input class="input" name="title" required placeholder="개인 일정 이름"></label><button class="btn" type="submit">개인 일정 추가</button></form></div>
+        <div class="card"><h4>프로젝트 공유 일정</h4><div id="sharedEvents"><div class="list-item">12.11 · 시안 검토 · 양쪽 화면</div></div><form id="sharedEventForm"><label>제안할 일정<input class="input" name="title" required placeholder="예: 2차 검수 미팅"></label><button class="btn" type="submit">일정 제안</button></form><button class="btn primary" id="acceptEvent" type="button" style="margin-top:8px">상대방이 일정 확인</button><div class="demo-status" id="eventStatus" role="status"></div></div>
+        <div class="card" style="grid-column:1/-1"><h4>대시보드 · 받은 협업 요청</h4><div class="list-item">브랜드 가이드 자료 요청 · 모노 스튜디오 · 응답 대기</div><button class="btn" id="openInbox" type="button">요청 상세 열기</button><div class="demo-status" id="inboxStatus" role="status"></div></div>
+      </div></div></div></div></div>
+    </section>
+    <div class="section-foot"><b>범위 메모</b> · 사진 파일 번호 셀렉은 사용자 검증을 전제로 넣었습니다. 워크스페이스·참여자 권한은 클라이언트 뷰에 단계적으로 도입합니다. 개발자 웹 미리보기는 등록한 배포 주소를 여는 방식으로 시작하고, 앱은 Android APK·Play 내부 테스트·Expo 빌드 링크와 iPhone TestFlight·Expo 내부 배포를 선택할 수 있게 표시합니다. Expo Go의 로컬 링크는 개발 PC 연결이 필요한 시연용입니다. 이 파일의 버튼·입력·승인 흐름은 브라우저 안에서 체험할 수 있습니다. 입력 내용은 서버에 저장되지 않고 새로고침하면 초기화됩니다. 예시 주소는 실제 서비스에 연결되지 않습니다. 전문가 탐색·상호 수락 대화·계약서 최신 수정본 삭제도 이번 목업에 포함했습니다. 직군 수는 현재 main과 동일한 10개입니다.</div>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script>
+(() => {
+  'use strict';
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const byId = (id) => document.getElementById(id);
+  const el = (tag, className = '', value) => {
+    const item = document.createElement(tag);
+    item.className = className;
+    if (value != null) item.textContent = value;
+    return item;
+  };
+  const button = (label, action, className = 'btn') => {
+    const item = el('button', className, label);
+    item.type = 'button';
+    item.addEventListener('click', action);
+    return item;
+  };
+  const body = (scene) => $(`#${scene} .appbody`);
+  const card = (scene, title) => $$('.card', body(scene)).find((item) => $('h4', item)?.textContent.includes(title));
+  const stamp = () => new Date().toLocaleString('ko-KR');
+  const say = (id, message) => { byId(id).textContent = message; };
+  const row = (target, title, detail = '') => {
+    const item = el('div', 'list-item');
+    const content = el('div', 'grow');
+    content.append(el('strong', '', title));
+    if (detail) content.append(el('div', 'muted preserve-lines', detail));
+    item.append(content);
+    target.append(item);
+    return item;
+  };
+  let toastTimer;
+  const showToast = (message) => {
+    say('toast', message); byId('toast').hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { byId('toast').hidden = true; }, 3500);
+  };
+  const logs = new Map();
+  function record(scene, message) {
+    if (!logs.has(scene)) logs.set(scene, { entries: [], expanded: false });
+    const log = logs.get(scene);
+    log.entries.unshift({ message, at: stamp() });
+    let panel = $('.demo-log', body(scene));
+    if (!panel) { panel = el('div', 'card demo-log'); body(scene).append(panel); }
+    const render = () => {
+      panel.replaceChildren(el('h4', '', `활동 기록 · ${log.entries.length}건`));
+      const entries = log.expanded ? log.entries : log.entries.slice(0, 5);
+      entries.forEach((entry) => row(panel, entry.message, entry.at));
+      if (log.entries.length > 5) panel.append(button(log.expanded ? '최근 5개만 보기' : `전체 기록 ${log.entries.length}개 보기`, () => { log.expanded = !log.expanded; render(); }));
+    };
+    render(); showToast(message);
+  }
+
+  // Each action keeps a stable identity even when its visible label changes.
+  const actions = new Map();
+  $$('.demo-action:not(.pin)').forEach((item) => actions.set(`${item.closest('.scene').id}|${item.textContent.trim()}`, item));
+  const on = (scene, label, action) => {
+    const item = actions.get(`${scene}|${label}`);
+    if (!item) throw new Error(`Missing action: ${scene}/${label}`);
+    item.type = 'button'; item.addEventListener('click', () => action(item));
+    return item;
+  };
+
+  const dialog = el('dialog', 'mock-dialog');
+  byId('shell').append(dialog);
+  let isDialogDirty = () => false;
+  const closeDialog = () => {
+    if (!isDialogDirty() || window.confirm('작성 중인 내용을 버리고 닫을까요?')) { dialog.close(); isDialogDirty = () => false; }
+  };
+  let backdropPress = false;
+  dialog.addEventListener('pointerdown', (event) => { backdropPress = event.target === dialog; });
+  dialog.addEventListener('click', (event) => { if (backdropPress && event.target === dialog) closeDialog(); backdropPress = false; });
+  dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });
+  function beginDialog(title) {
+    dialog.replaceChildren(el('h3', '', title));
+    dialog.setAttribute('aria-label', title);
+    isDialogDirty = () => false;
+    if (!dialog.open) dialog.showModal();
+  }
+  function info(title, messages) {
+    beginDialog(title);
+    messages.forEach((message) => dialog.append(el('div', 'dialog-item preserve-lines', message)));
+    const controls = el('div', 'dialog-actions'); controls.append(button('닫기', closeDialog)); dialog.append(controls);
+  }
+  function formDialog({ title, description, fields, submitLabel = '저장', configure, submit }) {
+    beginDialog(title);
+    if (description) dialog.append(el('p', 'preserve-lines', description));
+    const form = el('form');
+    for (const field of fields) {
+      const label = el('label', field.type === 'checkbox' ? 'check-label' : '');
+      let input;
+      if (field.type === 'select') {
+        input = el('select', 'input');
+        field.options.forEach(([value, text]) => { const option = el('option', '', text); option.value = value; input.append(option); });
+      } else if (field.type === 'textarea') input = el('textarea', 'input textarea');
+      else { input = el('input', field.type === 'checkbox' ? '' : 'input'); input.type = field.type || 'text'; }
+      input.name = field.name; input.required = Boolean(field.required);
+      for (const attribute of ['min', 'max', 'step', 'accept']) if (field[attribute] != null) input.setAttribute(attribute, field[attribute]);
+      if (field.value != null && field.type !== 'file') input.value = field.value;
+      if (field.type === 'checkbox') label.append(input, el('span', '', field.label));
+      else label.append(el('span', '', field.label), input);
+      form.append(label);
+    }
+    const error = el('p', 'form-error'); error.setAttribute('role', 'alert');
+    const controls = el('div', 'dialog-actions');
+    const save = el('button', 'btn primary', submitLabel); save.type = 'submit';
+    controls.append(button('닫기', closeDialog), save); form.append(error, controls); dialog.append(form);
+    configure?.(form);
+    const snapshot = () => JSON.stringify([...form.elements].map((field) => field.type === 'file' ? [...field.files].map((file) => [file.name, file.size, file.lastModified]) : field.type === 'checkbox' ? field.checked : field.value));
+    const initial = snapshot(); isDialogDirty = () => snapshot() !== initial;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      for (const field of fields) {
+        const input = form.elements.namedItem(field.name);
+        if (input.disabled) continue;
+        if (typeof data.get(field.name) === 'string') data.set(field.name, data.get(field.name).trim());
+        if (input.required && !data.get(field.name)) { error.textContent = `${field.label} 항목을 입력해 주세요.`; return; }
+      }
+      const result = submit(data, form);
+      if (typeof result === 'string') { error.textContent = result; return; }
+      if (result === false) return;
+      isDialogDirty = () => false; dialog.close();
+    });
+    $('input,textarea,select', form)?.focus();
+  }
+
+  const scenes = $$('.scene');
+  function selectScene(id) {
+    if (!scenes.some((scene) => scene.id === id)) id = 'dashboard';
+    scenes.forEach((scene) => { scene.hidden = scene.id !== id; });
+    $$('[data-scene]').forEach((item) => { const active = item.dataset.scene === id; item.classList.toggle('active', active); item.setAttribute('aria-current', active ? 'page' : 'false'); });
+    byId('allButton').dataset.all = 'false'; byId('allButton').textContent = '전체 화면 펼쳐 보기';
+    history.replaceState(null, '', `#${id}`); window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  $$('[data-scene]').forEach((item) => item.addEventListener('click', () => selectScene(item.dataset.scene)));
+  byId('allButton').addEventListener('click', (event) => {
+    const all = event.currentTarget.dataset.all !== 'true';
+    event.currentTarget.dataset.all = String(all); event.currentTarget.textContent = all ? '한 화면씩 보기' : '전체 화면 펼쳐 보기';
+    scenes.forEach((scene) => { scene.hidden = !all && scene.id !== location.hash.slice(1); });
+    $$('[data-scene]').forEach((item) => { const active = !all && item.dataset.scene === location.hash.slice(1); item.classList.toggle('active', active); item.setAttribute('aria-current', active ? 'page' : 'false'); });
+  });
+  byId('themeButton').addEventListener('click', (event) => {
+    const dark = byId('shell').classList.toggle('dark');
+    event.currentTarget.textContent = dark ? '☀️ 라이트 모드 비교' : '🌙 다크 모드 비교';
+    event.currentTarget.setAttribute('aria-pressed', String(dark));
+  });
+  $$('[data-preview]').forEach((item) => item.addEventListener('click', () => {
+    $$('[data-preview]').forEach((tab) => tab.setAttribute('aria-selected', String(tab === item)));
+    $$('[id^="preview-"]').forEach((panel) => { panel.hidden = panel.id !== item.getAttribute('aria-controls'); });
+  }));
+  $$('input[name="androidDelivery"],input[name="iosDelivery"]').forEach((input) => input.addEventListener('change', () => {
+    const platform = input.name === 'androidDelivery' ? 'android' : 'ios';
+    $$(`[data-delivery-panel^="${platform}-"]`).forEach((panel) => { panel.hidden = panel.dataset.deliveryPanel !== `${platform}-${input.value}`; });
+  }));
+
+  // 06: preserve the complete task, support reopening, and guard every dismiss route.
+  const taskTitle = byId('taskTitle'), taskBody = byId('taskBody');
+  const savedTasks = []; let editingTask = null; let taskInitial = ['', ''];
+  const taskDirty = () => JSON.stringify([taskTitle.value, taskBody.value]) !== JSON.stringify(taskInitial);
+  const taskPanel = el('div', 'card saved-tasks'); body('quality').append(taskPanel);
+  const reopenTask = button('새 작업 창 다시 열기', () => {
+    taskTitle.value = ''; taskBody.value = ''; taskInitial = ['', '']; editingTask = null;
+    byId('demoModal').hidden = false; reopenTask.hidden = true; taskTitle.focus();
+  });
+  reopenTask.hidden = true; byId('demoOverlay').append(reopenTask);
+  function closeTask() { byId('demoModal').hidden = true; byId('confirmDemo').hidden = true; reopenTask.hidden = false; }
+  function renderTasks() {
+    taskPanel.replaceChildren(el('h4', '', `저장한 작업 · ${savedTasks.length}개`));
+    if (!savedTasks.length) taskPanel.append(el('p', '', '저장하면 제목과 메모가 함께 남습니다.'));
+    savedTasks.forEach((task) => {
+      const item = row(taskPanel, task.title, task.memo || '메모 없음');
+      item.append(button('열기·수정', () => {
+        if (taskDirty() && !window.confirm('작성 중인 내용을 버리고 저장된 작업을 열까요?')) return;
+        editingTask = task; taskTitle.value = task.title; taskBody.value = task.memo; taskInitial = [task.title, task.memo];
+        byId('demoModal').hidden = false; byId('confirmDemo').hidden = true; reopenTask.hidden = true; taskTitle.focus();
+      }));
+    });
+  }
+  byId('closeDemo').addEventListener('click', () => {
+    if (taskDirty()) { byId('demoModal').hidden = true; byId('confirmDemo').hidden = false; } else closeTask();
+  });
+  byId('keepDemo').addEventListener('click', () => { byId('confirmDemo').hidden = true; byId('demoModal').hidden = false; taskTitle.focus(); });
+  byId('discardDemo').addEventListener('click', () => { taskTitle.value = ''; taskBody.value = ''; taskInitial = ['', '']; editingTask = null; closeTask(); });
+  byId('saveDemo').addEventListener('click', () => {
+    if (!taskTitle.value.trim()) { showToast('작업 이름을 입력해 주세요.'); taskTitle.focus(); return; }
+    const task = editingTask || {};
+    task.title = taskTitle.value.trim(); task.memo = taskBody.value;
+    if (!editingTask) savedTasks.unshift(task);
+    say('saveState', `${task.title} · 제목과 메모 저장됨`);
+    taskTitle.value = ''; taskBody.value = ''; taskInitial = ['', '']; editingTask = null;
+    renderTasks(); closeTask(); showToast('작업과 메모를 저장했습니다. 목록에서 다시 열 수 있습니다.');
+  });
+  let taskBackdrop = false;
+  byId('demoOverlay').addEventListener('pointerdown', (event) => { taskBackdrop = event.target === event.currentTarget; });
+  byId('demoOverlay').addEventListener('click', (event) => {
+    if (taskBackdrop && event.target === event.currentTarget && !byId('demoModal').hidden) byId('closeDemo').click();
+    taskBackdrop = false;
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !dialog.open && !byId('quality').hidden && !byId('demoModal').hidden) { event.preventDefault(); byId('closeDemo').click(); }
+  });
+  renderTasks();
+
+  // 01 + 02 + 13: project association and visibility are independent.
+  const projects = new Map([
+    ['mono', { name: '브랜드 디자인', client: '모노 스튜디오' }],
+    ['ride', { name: '웹사이트 리뉴얼', client: '라이드' }],
+    ['photo', { name: '한강 야외 스냅', client: '스냅 의뢰 고객' }],
+  ]);
+  const projectLabel = (id) => projects.has(id) ? `${projects.get(id).client} · ${projects.get(id).name}` : '개인 일정';
+  const calendar = {
+    month: '2026-12', selected: '2026-12-11', filter: 'all', project: 'mono', nextId: 5,
+    events: [
+      { id: 1, title: '시안 v2 검토', date: '2026-12-11', time: '09:00', projectId: 'mono', visibility: 'shared', status: 'accepted' },
+      { id: 2, title: '병원 예약', date: '2026-12-15', time: '15:00', projectId: null, visibility: 'private', status: 'accepted' },
+      { id: 3, title: '최종 파일 전달', date: '2026-12-20', time: '15:00', projectId: 'mono', visibility: 'shared', status: 'accepted' },
+      { id: 4, title: '검색 화면 구현 점검', date: '2026-12-11', time: '14:00', projectId: 'ride', visibility: 'private', status: 'accepted' },
+    ],
+  };
+  const dateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const calendarGrid = $('#dashboard .calendar');
+  const calendarHeader = calendarGrid.previousElementSibling;
+  calendarHeader.classList.add('calendar-heading');
+  const addCalendarButton = actions.get('dashboard|+ 일정');
+  addCalendarButton.id = 'addCalendarEvent'; addCalendarButton.textContent = '+ 일정 추가';
+  calendarHeader.replaceChildren(el('h4'), addCalendarButton);
+  const calendarNav = el('div', 'calendar-navigation');
+  for (const [label, delta] of [['이전 달', -1], ['다음 달', 1]]) calendarNav.append(button(label, () => {
+    const date = new Date(`${calendar.month}-01T12:00:00`); date.setMonth(date.getMonth() + delta);
+    calendar.month = dateKey(date).slice(0, 7); renderCalendar();
+  }));
+  const filterLabel = el('label', 'calendar-filter', '표시할 일정');
+  const projectFilter = el('select', 'input'); projectFilter.id = 'calendarProjectFilter';
+  for (const [value, label] of [['all', '모든 일정'], ...[...projects.keys()].map((id) => [id, projectLabel(id)]), ['personal', '개인 일정']]) {
+    const option = el('option', '', label); option.value = value; projectFilter.append(option);
+  }
+  filterLabel.append(projectFilter); calendarHeader.after(filterLabel, calendarNav);
+  projectFilter.addEventListener('change', () => { calendar.filter = projectFilter.value; renderCalendar(); });
+  $('.swatches', calendarGrid.parentElement).replaceChildren();
+  for (const [color, label] of [['var(--primary)', '프로젝트 · 나만 보기'], ['#e0a24e', '고객 공유'], ['#8d7abe', '개인']]) {
+    const item = el('span'); const dot = el('b'); dot.style.background = color; item.append(dot, document.createTextNode(label)); $('.swatches', calendarGrid.parentElement).append(item);
+  }
+
+  // The project picker belongs to the shared form and also scopes this project view.
+  const projectPicker = el('select', 'input'); projectPicker.id = 'scheduleProject'; projectPicker.name = 'project';
+  projectPicker.required = true; projectPicker.setAttribute('form', 'sharedEventForm');
+  for (const id of projects.keys()) { const option = el('option', '', projectLabel(id)); option.value = id; projectPicker.append(option); }
+  const projectPickerLabel = el('label', '', '프로젝트'); projectPickerLabel.append(projectPicker);
+  byId('sharedEvents').before(projectPickerLabel);
+  $('h4', byId('sharedEvents').closest('.card')).textContent = '프로젝트 일정';
+  const projectContext = el('p', 'hint'); projectContext.id = 'scheduleProjectContext'; projectPickerLabel.after(projectContext);
+  const projectScheduleDrafts = new Map();
+  function changeScheduleProject(id) {
+    if (calendar.project === id) return;
+    const form = byId('sharedEventForm');
+    projectScheduleDrafts.set(calendar.project, Object.fromEntries(['title', 'date', 'time'].map((name) => [name, form.elements[name].value])));
+    calendar.project = id;
+    const draft = projectScheduleDrafts.get(id) || { title: '', date: calendar.selected, time: '09:00' };
+    for (const [name, value] of Object.entries(draft)) form.elements[name].value = value;
+  }
+  projectPicker.addEventListener('change', () => { changeScheduleProject(projectPicker.value); renderCalendar(); });
+  byId('acceptEvent').replaceWith(Object.assign(el('div'), { id: 'eventProposals' }));
+  const clientProjectId = 'mono';
+  const chronological = (items) => items.sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
+  const inDashboardFilter = (item) => calendar.filter === 'all' || (calendar.filter === 'personal' ? !item.projectId : item.projectId === calendar.filter);
+  const eventVisibility = (item) => item.status === 'pending' ? '고객 수락 대기' : item.visibility === 'shared' ? '고객과 공유' : '나만 보기';
+  function renderCalendar() {
+    say('eventStatus', '');
+    const date = new Date(`${calendar.month}-01T12:00:00`);
+    $('h4', calendarHeader).textContent = `${date.getFullYear()}년 ${date.getMonth() + 1}월`;
+    projectFilter.value = calendar.filter; projectPicker.value = calendar.project;
+    calendarGrid.replaceChildren();
+    ['일', '월', '화', '수', '목', '금', '토'].forEach((label) => calendarGrid.append(el('div', 'day header', label)));
+    const events = calendar.events.filter((item) => item.status !== 'declined' && inDashboardFilter(item));
+    const start = new Date(date); start.setDate(1 - date.getDay());
+    for (let index = 0; index < 42; index++) {
+      const day = new Date(start); day.setDate(start.getDate() + index); const key = dateKey(day);
+      const cell = button(String(day.getDate()), () => { calendar.selected = key; renderCalendar(); }, 'day');
+      cell.dataset.date = key; cell.classList.toggle('active', key === calendar.selected);
+      cell.classList.toggle('outside-month', key.slice(0, 7) !== calendar.month);
+      cell.setAttribute('aria-label', `${key} 일정`); cell.setAttribute('aria-pressed', String(key === calendar.selected));
+      events.filter((item) => item.date === key).forEach((item) => cell.append(el('i', `${!item.projectId ? 'private' : item.visibility === 'shared' ? 'client' : ''}${item.status === 'pending' ? ' pending-event' : ''}`)));
+      calendarGrid.append(cell);
+    }
+    const schedule = card('dashboard', '선택한 날짜');
+    schedule.id = 'selectedDaySchedule';
+    schedule.replaceChildren(el('h4', '', `선택한 날짜 · ${calendar.selected}`));
+    schedule.append(el('p', 'hint', '날짜를 고른 뒤 달력 옆의 일정 추가를 누르면 해당 날짜가 입력됩니다.'));
+    const chosen = chronological(events.filter((item) => item.date === calendar.selected));
+    chosen.forEach((item) => {
+      const entry = row(schedule, `${item.time} ${item.title}`, `${projectLabel(item.projectId)} · ${eventVisibility(item)}`);
+      if (item.projectId) entry.append(button('프로젝트 일정 보기', () => {
+        changeScheduleProject(item.projectId); renderCalendar(); selectScene('calendars');
+        byId('sharedEvents').closest('.card').scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 'btn calendar-project-link'));
+    });
+    if (!chosen.length) schedule.append(el('p', 'calendar-empty', '이 날짜에는 표시할 일정이 없습니다.'));
+    const privateList = byId('privateEvents'); privateList.replaceChildren();
+    chronological(calendar.events.filter((item) => !item.projectId && item.visibility === 'private')).forEach((item) => row(privateList, item.title, `${item.date} ${item.time} · 개인 · 나만 보기`));
+    const projectEvents = calendar.events.filter((item) => item.projectId === calendar.project);
+    const sharedList = byId('sharedEvents'); sharedList.replaceChildren();
+    say('scheduleProjectContext', `${projectLabel(calendar.project)}에 연결된 일정입니다. 고객과 공유한 일정만 이 프로젝트의 고객 화면에 표시됩니다.`);
+    chronological(projectEvents.filter((item) => item.status === 'accepted')).forEach((item) => row(sharedList, item.title, `${item.date} ${item.time} · ${eventVisibility(item)}`));
+    if (!sharedList.childElementCount) sharedList.append(el('p', 'calendar-empty', '확정된 프로젝트 일정이 없습니다.'));
+    const clientSchedule = card('client', '함께 보는 일정');
+    clientSchedule.replaceChildren(el('h4', '', '함께 보는 일정'), el('p', 'hint', `${projectLabel(clientProjectId)} · 고객 공유 일정`));
+    chronological(calendar.events.filter((item) => item.projectId === clientProjectId && item.visibility === 'shared' && item.status === 'accepted')).forEach((item) => row(clientSchedule, item.title, `${item.date} ${item.time} · 공유`));
+    const pending = byId('eventProposals'); pending.replaceChildren();
+    chronological(projectEvents.filter((item) => item.visibility === 'shared' && item.status !== 'accepted')).forEach((item) => {
+      const entry = row(pending, item.title, `${projectLabel(item.projectId)}\n${item.date} ${item.time} · ${item.status === 'pending' ? '고객 확인 대기' : '거절됨'}`);
+      if (item.status === 'pending') {
+        const controls = el('div', 'row wrap');
+        for (const [label, status] of [['상대방이 수락', 'accepted'], ['상대방이 거절', 'declined']]) controls.append(button(label, () => {
+          item.status = status; renderCalendar(); say('eventStatus', `${projectLabel(item.projectId)} · ${item.title} · ${status === 'accepted' ? '해당 프로젝트와 고객 일정에 반영했습니다.' : '거절 기록을 남겼습니다.'}`);
+          record('calendars', `${projectLabel(item.projectId)} · ${item.title} 일정 제안 ${status === 'accepted' ? '수락' : '거절'}`);
+        }));
+        entry.append(controls);
+      }
+    });
+  }
+  function addEvent(data) {
+    const title = String(data.get('title') || '').trim(), date = data.get('date'), time = data.get('time');
+    if (!title || !date || !time) return '일정 이름·날짜·시간을 입력해 주세요.';
+    const scope = data.get('scope');
+    if (!['project', 'personal'].includes(scope)) return '일정 종류를 선택해 주세요.';
+    const projectId = scope === 'project' ? data.get('project') : null;
+    if (scope === 'project' && !projects.has(projectId)) return '업무 일정을 연결할 프로젝트를 선택해 주세요.';
+    const visibility = scope === 'personal' ? 'private' : data.get('visibility');
+    if (!['private', 'shared'].includes(visibility)) return '공개 범위를 선택해 주세요.';
+    calendar.events.push({ id: calendar.nextId++, title, date, time, projectId, visibility, status: visibility === 'private' ? 'accepted' : 'pending' });
+    calendar.selected = date; calendar.month = date.slice(0, 7);
+    if (projectId) changeScheduleProject(projectId);
+    // Keep a newly created event visible even if it belongs to a different filter.
+    if (!inDashboardFilter(calendar.events.at(-1))) calendar.filter = projectId || 'personal';
+    renderCalendar();
+  }
+  for (const id of ['privateEventForm', 'sharedEventForm']) {
+    const form = byId(id);
+    for (const [name, type, label, value] of [['date', 'date', '날짜', '2026-12-11'], ['time', 'time', '시작 시간', '09:00']]) {
+      const field = el('label', '', label); const input = el('input', 'input'); input.name = name; input.type = type; input.value = value; input.required = true;
+      field.append(input); form.insertBefore(field, $('button', form));
+    }
+    form.addEventListener('submit', (event) => {
+      event.preventDefault(); const personal = id === 'privateEventForm';
+      const data = new FormData(form); data.set('scope', personal ? 'personal' : 'project'); data.set('visibility', personal ? 'private' : 'shared');
+      const error = addEvent(data); if (error) return showToast(error);
+      form.elements.title.value = '';
+      const message = personal ? '개인 일정을 저장했습니다. 나만 볼 수 있습니다.' : `${projectLabel(data.get('project'))} · 일정 제안을 보냈습니다. 아래에서 고객의 수락·거절을 체험할 수 있습니다.`;
+      say('eventStatus', message); record('calendars', message);
+    });
+  }
+  on('dashboard', '+ 일정', () => formDialog({
+    title: '일정 추가', description: '업무 일정은 프로젝트에 연결합니다. 개인 일정은 나만 볼 수 있습니다.',
+    fields: [
+      { name: 'scope', label: '일정 종류', type: 'select', value: calendar.filter === 'personal' ? 'personal' : 'project', options: [['project', '프로젝트 업무 일정'], ['personal', '개인 일정']] },
+      { name: 'project', label: '연결할 프로젝트', type: 'select', value: projects.has(calendar.filter) ? calendar.filter : '', required: true, options: [['', '프로젝트를 선택해 주세요'], ...[...projects.keys()].map((id) => [id, projectLabel(id)])] },
+      { name: 'title', label: '일정 이름', required: true },
+      { name: 'date', label: '날짜', type: 'date', value: calendar.selected, required: true },
+      { name: 'time', label: '시작 시간', type: 'time', value: '09:00', required: true },
+      { name: 'visibility', label: '공개 범위', type: 'select', options: [['private', '나만 보기'], ['shared', '이 프로젝트의 고객에게 공유 제안']] },
+    ],
+    configure: (form) => {
+      const hint = el('p', 'calendar-sharing-hint'); hint.setAttribute('role', 'status'); form.insertBefore(hint, $('.form-error', form));
+      const update = () => {
+        const personal = form.elements.scope.value === 'personal';
+        form.elements.project.disabled = personal; form.elements.project.required = !personal; form.elements.project.closest('label').hidden = personal;
+        form.elements.visibility.disabled = personal; form.elements.visibility.closest('label').hidden = personal;
+        if (personal) hint.textContent = '프로젝트에 연결하지 않고 나만 보는 개인 일정으로 저장합니다.';
+        else if (!projects.has(form.elements.project.value)) hint.textContent = '프로젝트를 선택하면 일정의 소속과 공유할 고객이 정해집니다.';
+        else hint.textContent = form.elements.visibility.value === 'shared' ? `${projects.get(form.elements.project.value).client} 고객에게 제안합니다. 수락하면 이 프로젝트의 공유 일정에 반영됩니다.` : `${projectLabel(form.elements.project.value)}에 연결하고 나만 보는 일정으로 저장합니다.`;
+      };
+      for (const name of ['scope', 'project', 'visibility']) form.elements[name].addEventListener('change', update);
+      update();
+    },
+    submitLabel: '일정 등록',
+    submit: (data) => {
+      const error = addEvent(data); if (error) return error;
+      const event = calendar.events.at(-1); record('dashboard', `${event.title} · ${projectLabel(event.projectId)} · ${eventVisibility(event)}`);
+    },
+  }));
+  byId('openInbox').addEventListener('click', () => info('브랜드 가이드 자료 요청', ['모노 스튜디오 · 브랜드 디자인 · 요청자 김지윤', '기한: 2026-12-10', '요청 자료: 브랜드 가이드, 로고 원본, 색상 규정', '02 클라이언트 화면의 자료 보내기에서 전달할 수 있습니다.']));
+  renderCalendar();
+
+  // 02: approval is a version record; comments cannot overwrite it.
+  let clientApproval = null;
+  on('client', '시안 검수하기', () => {
+    if (clientApproval) return info('로고 시안 v2 승인 기록', [`승인자: ${clientApproval.by}`, `승인 일시: ${clientApproval.at}`, '승인된 버전: v2']);
+    formDialog({ title: '로고 시안 v2 검수', fields: [{ name: 'kind', label: '검수 방식', type: 'select', options: [['comment', '의견만 남기기'], ['changes', '수정 요청 · 1회']] }, { name: 'message', label: '검수 의견', type: 'textarea', required: true }], submitLabel: '의견 기록', submit: (data) => record('client', `${data.get('kind') === 'changes' ? '수정 요청 1회' : '의견'} · v2 · ${data.get('message')}`) });
+  });
+  on('client', '이 버전 승인', (trigger) => {
+    if (clientApproval) return;
+    formDialog({ title: '로고 시안 v2 승인', fields: [{ name: 'confirm', label: 'v2 결과물을 확인했고 승인합니다.', type: 'checkbox', required: true }], submitLabel: '승인 확정', submit: () => {
+      clientApproval = { by: '이모노', at: stamp(), version: 'v2' };
+      trigger.disabled = true; trigger.textContent = 'v2 승인 완료';
+      const hero = card('client', '지금 필요한 행동');
+      hero.classList.remove('warning-border'); $('h4', hero).textContent = '승인 완료';
+      $('strong', hero).textContent = '로고 시안 v2를 승인했습니다';
+      $('p', hero).textContent = `${clientApproval.by} · ${clientApproval.at}`;
+      $('.pill', hero).textContent = '승인됨'; $('.hint', hero).textContent = '승인 기록에서 버전과 승인자를 확인할 수 있습니다.';
+      actions.get('client|시안 검수하기').textContent = '승인 기록 보기';
+      $('.page-title .pill', body('client')).textContent = '검수 완료';
+      const badge = $('.pill', card('client', '최신 납품본')); badge.textContent = '승인됨'; badge.className = 'pill green';
+      row($('.timeline', card('client', '최신 납품본')), 'v2 승인', `${clientApproval.by} · ${clientApproval.at}`);
+      record('client', `이모노님이 로고 시안 v2 승인 · ${clientApproval.at}`);
+    } });
+  });
+  on('client', '자료 보내기', () => formDialog({ title: '요청 자료 보내기', fields: [{ name: 'file', label: '파일', type: 'file', required: true }, { name: 'note', label: '설명', type: 'textarea' }], submitLabel: '자료 전달', submit: (data) => {
+    const file = data.get('file');
+    $('.list-item .muted', card('client', '자료와 결정')).textContent = `${file.name} · 수신 확인 대기`;
+    record('client', `${file.name} 전달 · ${data.get('note') || '설명 없음'} · 수신 확인 대기`);
+  } }));
+
+  // 03: pins are drafts until a whole request is confirmed. Submitted history is immutable.
+  const design = {
+    selected: 'B', used: 2, limit: 3, nextPin: 3,
+    selections: ['12.06 14:22 · 이모노님이 시안 B 선택'],
+    pins: [
+      { id: 1, draft: 'B', x: 38, y: 24, message: '글자 간격을 조금 넓혀 주세요', submitted: true, batch: 2 },
+      { id: 2, draft: 'B', x: 79, y: 53, message: '이 곡선은 더 부드럽게', submitted: true, batch: 2 },
+    ],
+  };
+  const designCards = $$('.grid2 > .card', body('design'));
+  const pinDraftPanel = el('div', 'card'); pinDraftPanel.id = 'pinDraftPanel';
+  body('design').insertBefore(pinDraftPanel, card('design', '선택 및 의견 기록'));
+  const pinControls = new Map(); let pinning = null;
+  function pinForm(draft, x, y, existing) {
+    formDialog({ title: `시안 ${draft} · 핀 의견 ${existing ? '수정' : '추가'}`, description: '아직 전송되지 않습니다. 여러 핀을 모은 다음 수정 요청 1회로 제출하세요.', fields: [{ name: 'message', label: '수정할 부분', type: 'textarea', value: existing?.message || '', required: true }], submitLabel: '핀 초안 저장', submit: (data) => {
+      if (existing) existing.message = data.get('message');
+      else design.pins.push({ id: design.nextPin++, draft, x, y, message: data.get('message'), submitted: false });
+      pinning = null; renderDesign(); showToast('핀 초안을 저장했습니다. 아직 수정 횟수는 차감되지 않았습니다.');
+    } });
+  }
+  designCards.forEach((item, index) => {
+    const draft = index ? 'B' : 'A', stage = $('.photo-stage', item);
+    const control = button('핀으로 의견 남기기', () => {
+      pinning = pinning === draft ? null : draft; renderDesign();
+      if (pinning) { stage.focus(); showToast('이미지를 클릭하거나 Enter를 눌러 핀을 추가하세요.'); }
+    });
+    pinControls.set(draft, control); item.append(control);
+    stage.tabIndex = 0; stage.setAttribute('aria-label', `시안 ${draft} 이미지 · 핀 추가 위치 선택`);
+    stage.addEventListener('click', (event) => {
+      if (pinning !== draft || event.target.closest('.pin')) return;
+      const rect = stage.getBoundingClientRect();
+      pinForm(draft, Math.max(4, Math.min(96, (event.clientX - rect.left) / rect.width * 100)), Math.max(7, Math.min(93, (event.clientY - rect.top) / rect.height * 100)));
+    });
+    stage.addEventListener('keydown', (event) => { if (event.target === stage && event.key === 'Enter' && pinning === draft) { event.preventDefault(); pinForm(draft, 50, 50); } });
+  });
+  function renderDesign() {
+    designCards.forEach((item, index) => {
+      const draft = index ? 'B' : 'A'; const stage = $('.photo-stage', item);
+      $$('.pin', stage).forEach((pin) => pin.remove());
+      const badge = $('.pill', item); badge.textContent = design.selected === draft ? '선택됨' : '미선택'; badge.classList.toggle('green', design.selected === draft);
+      const pins = design.pins.filter((pin) => pin.draft === draft);
+      $('.hint', item).textContent = `첨부 2개 · 제출한 핀 ${pins.filter((pin) => pin.submitted).length}개 · 초안 ${pins.filter((pin) => !pin.submitted).length}개`;
+      pins.forEach((pin) => {
+        const node = button(String(pin.id), () => pin.submitted ? info(`시안 ${pin.draft} · 핀 ${pin.id}`, [pin.message, `수정 요청 ${pin.batch}회차에 제출됨 · 제출한 기록은 보존됩니다.`]) : pinForm(pin.draft, pin.x, pin.y, pin), `pin${pin.submitted ? '' : ' pin-draft'}`);
+        node.style.left = `${pin.x}%`; node.style.top = `${pin.y}%`; node.setAttribute('aria-label', `시안 ${draft} 핀 ${pin.id} ${pin.submitted ? '의견 보기' : '초안 수정'}`); stage.append(node);
+      });
+      pinControls.get(draft).textContent = pinning === draft ? '핀 추가 취소' : '핀으로 의견 남기기';
+      stage.style.cursor = pinning === draft ? 'crosshair' : '';
+    });
+    $('.page-title .pill', body('design')).textContent = `시안 ${design.selected} 선택됨`;
+    const history = card('design', '선택 및 의견 기록'); history.replaceChildren(el('h4', '', '선택 및 의견 기록'));
+    row(history, `클라이언트가 시안 ${design.selected} 선택`, design.selections[0]);
+    design.pins.filter((pin) => pin.submitted).forEach((pin) => row(history, `시안 ${pin.draft} · 핀 ${pin.id} · ${pin.message}`, `수정 요청 ${pin.batch}회차`));
+    $('.callout', body('design')).textContent = `현재 수정 ${design.used} / ${design.limit}회 · 여러 핀을 모아 한 번 제출하면 1회만 기록됩니다.${design.used >= design.limit ? ' 포함 횟수를 모두 사용했습니다. 추가 수정은 별도 협의가 필요합니다.' : ''}`;
+    const pending = design.pins.filter((pin) => !pin.submitted);
+    pinDraftPanel.replaceChildren(el('h4', '', `보내기 전 핀 초안 · ${pending.length}개`));
+    if (!pending.length) pinDraftPanel.append(el('p', '', '시안 A 또는 B에 핀을 추가해 수정할 부분을 모아 주세요.'));
+    pending.forEach((pin) => {
+      const item = row(pinDraftPanel, `시안 ${pin.draft} · 핀 ${pin.id}`, pin.message);
+      item.append(button('수정', () => pinForm(pin.draft, pin.x, pin.y, pin)), button('초안 삭제', () => { design.pins = design.pins.filter((other) => other !== pin); renderDesign(); }));
+    });
+    const submit = button('모은 핀 확인·제출', () => {
+      const batch = pending.map((pin) => ({ ...pin }));
+      formDialog({ title: `핀 ${batch.length}개를 수정 요청 1회로 제출`, description: batch.map((pin) => `시안 ${pin.draft} · 핀 ${pin.id}: ${pin.message}`).join('\n'), fields: [{ name: 'confirm', label: `수정 횟수를 ${design.used}회에서 ${design.used + 1}회로 기록합니다.`, type: 'checkbox', required: true }], submitLabel: '수정 요청 제출', submit: () => {
+        if (design.used >= design.limit) return '포함된 수정 횟수를 모두 사용했습니다.';
+        design.used++;
+        batch.forEach((submitted) => { const pin = design.pins.find((item) => item.id === submitted.id); pin.submitted = true; pin.batch = design.used; });
+        renderDesign(); record('design', `수정 요청 ${design.used}회차 · 핀 ${batch.length}개 묶음 제출`);
+      } });
+    }, 'btn primary');
+    submit.disabled = !pending.length || design.used >= design.limit; pinDraftPanel.append(submit);
+    actions.get('client|위치별 의견 2개 보기').textContent = `위치별 의견 ${design.pins.filter((pin) => pin.submitted).length}개 보기`;
+  }
+  for (const draft of ['A', 'B']) on('design', `시안 ${draft} 선택`, () => {
+    if (design.selected === draft) return showToast(`시안 ${draft}가 이미 선택되어 있습니다.`);
+    formDialog({ title: `시안 ${draft} 선택`, fields: [{ name: 'name', label: '선택자', value: '이모노', required: true }, { name: 'confirm', label: `시안 ${draft}로 진행합니다.`, type: 'checkbox', required: true }], submitLabel: '선택 확정', submit: (data) => {
+      design.selected = draft; design.selections.unshift(`${stamp()} · ${data.get('name')}님이 시안 ${draft} 선택`); renderDesign(); record('design', design.selections[0]);
+    } });
+  });
+  on('design', '자세히 보기', () => info('시안 A 상세', ['첨부 파일 2개', `현재 상태: ${design.selected === 'A' ? '선택됨' : '미선택'}`, ...design.selections.filter((entry) => entry.includes('시안 A'))]));
+  on('design', '선택 기록 보기', () => info('시안 선택 기록', design.selections));
+  on('client', '위치별 의견 2개 보기', () => info('로고 시안 · 제출한 위치별 의견', design.pins.filter((pin) => pin.submitted).map((pin) => `시안 ${pin.draft} · 핀 ${pin.id} · 수정 요청 ${pin.batch}회차\n${pin.message}`)));
+  renderDesign();
+
+  // 04: strict filenames, an explicit example inventory, and confirmation before replacing a selection.
+  let shootDate = '2026-12-14';
+  const photoInventory = new Map(Array.from({ length: 60 }, (_, index) => [101 + index, `DSC_${String(101 + index).padStart(4, '0')}.jpg`]));
+  const photoSelections = [{ numbers: [108, 125, 136, 142], at: '2026-12-21', by: '이모노' }];
+  function parsePhotos(raw) {
+    const found = new Set(), invalid = [];
+    for (const token of raw.trim().replace(/\s*[-~]\s*/g, '-').split(/[,\s;]+/).filter(Boolean)) {
+      const range = /^(\d+)-(\d+)$/.exec(token);
+      if (range) {
+        const start = Number(range[1]), end = Number(range[2]);
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || end - start > 499) { invalid.push(token); continue; }
+        for (let value = start; value <= end; value++) found.add(value);
+      } else {
+        const match = /^(?:[A-Za-z]+[_-]?)?(\d+)(?:\.(?:jpe?g|png|heic|cr2|cr3|nef|arw))?$/i.exec(token);
+        if (!match || !Number.isSafeInteger(Number(match[1])) || Number(match[1]) <= 0) { invalid.push(token); continue; }
+        found.add(Number(match[1]));
+      }
+    }
+    const numbers = [...found].sort((a, b) => a - b);
+    return { numbers, invalid, missing: numbers.filter((number) => !photoInventory.has(number)) };
+  }
+  const photoCard = card('photo', '파일 번호 셀렉');
+  $('.callout', photoCard).textContent = '목업 원본 목록: DSC_0101.jpg ~ DSC_0160.jpg. 이 예시 목록과 대조합니다. 번호·파일명 또는 108-112 범위를 입력하세요.';
+  const photoProblems = el('p', 'form-error preserve-lines'); photoProblems.id = 'photoProblems'; photoProblems.setAttribute('role', 'status'); photoCard.append(photoProblems);
+  photoCard.append(button('마지막 제출 내용 불러오기', () => { byId('photoNumbers').value = photoSelections[0].numbers.join(', '); renderPhotoPreview(); }));
+  function renderPhotoPreview() {
+    const result = parsePhotos(byId('photoNumbers').value);
+    say('photoPreview', `${result.numbers.length}컷 선택 예정 · 포함 20컷${result.numbers.length > 20 ? ` · 초과 ${result.numbers.length - 20}컷 (추가 견적 확인 필요)` : ''}`);
+    say('photoProblems', [result.invalid.length ? `해석할 수 없음: ${result.invalid.join(', ')}` : '', result.missing.length ? `원본 목록에 없음: ${result.missing.join(', ')}` : ''].filter(Boolean).join('\n'));
+    $('.hint', photoCard).textContent = `마지막 제출 ${photoSelections[0].numbers.length}컷 · 계약 20컷`;
+    actions.get('photo|셀렉 제출').disabled = !result.numbers.length || !!result.invalid.length || !!result.missing.length;
+  }
+  byId('photoNumbers').addEventListener('input', renderPhotoPreview);
+  on('photo', '셀렉 제출', () => {
+    const result = parsePhotos(byId('photoNumbers').value);
+    if (!result.numbers.length || result.invalid.length || result.missing.length) return showToast('파일 번호 오류를 먼저 확인해 주세요.');
+    formDialog({ title: `셀렉 ${result.numbers.length}컷 확인`, description: `현재 선택을 이 목록으로 교체합니다. 이전 제출 이력은 보관합니다.\n${result.numbers.map((number) => photoInventory.get(number)).join(', ')}`, fields: [{ name: 'confirm', label: '파일 목록과 선택 수를 확인했습니다.', type: 'checkbox', required: true }, ...(result.numbers.length > 20 ? [{ name: 'extra', label: '20컷 초과분은 추가 견적 협의가 필요함을 확인했습니다.', type: 'checkbox', required: true }] : [])], submitLabel: '셀렉 확정 제출', submit: () => {
+      const selection = { numbers: [...result.numbers], at: stamp(), by: '이모노' }; photoSelections.unshift(selection);
+      const timeline = $('.timeline', card('photo', '셀렉 이력'));
+      const item = el('div'); item.append(el('strong', '', `${selection.at} · 수정 제출`), el('p', '', selection.numbers.join(', '))); timeline.prepend(item);
+      renderPhotoPreview(); record('photo', `${selection.numbers.length}컷 셀렉 제출 · 이전 선택 이력 보관`);
+    } });
+  });
+  on('photo', '촬영일 수정', () => formDialog({ title: '촬영일 수정', description: '기본 마감일을 촬영일 -7일, 당일, +10일, +14일로 계산합니다.', fields: [{ name: 'date', label: '촬영일', type: 'date', value: shootDate, required: true }], submit: (data) => {
+    shootDate = data.get('date');
+    $$('.list-item', card('photo', '촬영 일정과 마감')).forEach((item, index) => {
+      const date = new Date(`${shootDate}T12:00:00`); date.setDate(date.getDate() + [-7, 0, 10, 14][index]);
+      $('.pill', item).textContent = dateKey(date); $('.mark', item).textContent = String(date.getDate());
+    });
+    $('.mini-label', body('photo')).textContent = `사진 프로젝트 · 촬영일 ${shootDate}`;
+    record('photo', `촬영일 ${shootDate} · 기본 일정 재계산`);
+  } }));
+  renderPhotoPreview();
+
+  // 05: configuration remains visible; feature records survive disabling/re-enabling.
+  const featureDefinitions = [
+    ['education', '교육 의뢰서·회차별 일정', '교육', '1회차 12.12 · 90분 / 2회차 12.19 · 90분'],
+    ['materials', '교안 검수·녹화·배포·재사용 조건', '교육', '내부 교육용 배포 · 재사용은 별도 협의'],
+    ['teachingTime', '강의 실시 시간·추가 비용', '교육', '실제 강의 2시간 10분 · 약정 대비 +40분 · 고객 확인 대기'],
+    ['results', '강의 결과·이행 기록', '교육', '1회차 결과 보고서 · 제출 대기'],
+    ['scope', '과업 범위 합의서', '자문', '브랜드 진단 · 월 2회 미팅 · 결과물: 진단 보고서'],
+    ['consulting', '자문 제공량·잔여 회차/시간', '자문', '약정 6회 · 수행 2회 · 잔여 4회 / 8시간'],
+    ['requests', '자료 요청·수신 확인', '공통', '고객 자료 3 / 4개 수신 · 담당자 확인 대기'],
+    ['requirements', '요구사항 ↔ 작업·결과물', '공통', '요구사항 R-07 → 작업 T-12 → 교안 v3'],
+    ['changes', '결정·변경 요청 영향', '공통', '3회차 교안 수정 요청 · 일정 +2일 · 비용 영향 없음'],
+  ];
+  const featureState = new Map(featureDefinitions.map(([id, name, group, example]) => [id, { name, group, enabled: group !== '자문', draftEnabled: group !== '자문', records: [example] }]));
+  const workflowBody = body('workflow');
+  $$('.card,.callout', workflowBody).forEach((item) => item.remove());
+  const config = el('div', 'card'); config.append(el('h4', '', '사용할 기능 설정'));
+  const roleLabel = el('label', 'row wrap', '화면 체험');
+  const roleSelect = el('select', 'input'); roleSelect.id = 'workflowRole';
+  for (const [value, label] of [['freelancer', '담당 프리랜서'], ['client', '클라이언트']]) { const option = el('option', '', label); option.value = value; roleSelect.append(option); }
+  roleLabel.append(roleSelect); config.append(roleLabel, el('p', '', '설정은 담당 프리랜서가 변경합니다. 기능을 꺼도 기존 기록은 보관됩니다.'));
+  const featureToggles = new Map();
+  for (const group of ['교육', '자문', '공통']) {
+    const section = el('div', 'feature-box'); section.append(el('strong', '', `${group} 도구`));
+    featureDefinitions.filter((definition) => definition[2] === group).forEach(([id, name]) => {
+      const label = el('label', 'row', name), input = el('input', 'toggle'); input.type = 'checkbox'; input.checked = featureState.get(id).enabled; input.dataset.feature = id; input.setAttribute('aria-label', `${name} 켜기`);
+      input.addEventListener('change', () => { featureState.get(id).draftEnabled = input.checked; say('featureSaveState', '저장 전 변경 사항이 있습니다.'); }); featureToggles.set(id, input); label.append(input); section.append(label);
+    });
+    config.append(section);
+  }
+  const configButtons = el('div', 'row wrap');
+  const defaultFeatures = button('직군 기본 구성 선택', () => { featureDefinitions.forEach(([id, , group]) => { featureToggles.get(id).checked = group !== '자문'; featureState.get(id).draftEnabled = group !== '자문'; }); say('featureSaveState', '교육 기본 구성을 선택했습니다. 설정 저장을 눌러 적용하세요.'); });
+  const saveFeatures = button('설정 저장', () => {
+    if (roleSelect.value !== 'freelancer') return;
+    featureState.forEach((feature) => { feature.enabled = feature.draftEnabled; }); renderFeatures();
+    say('featureSaveState', '설정 저장 완료 · 양쪽 화면에 동일하게 반영했습니다.'); record('workflow', `업무 도구 ${[...featureState.values()].filter((item) => item.enabled).length}개 사용 · 기존 기록 보관`);
+  }, 'btn primary');
+  configButtons.append(defaultFeatures, saveFeatures); config.append(configButtons);
+  const featureSaveState = el('p', 'mini-status', '설정을 저장한 뒤 화면 체험에서 클라이언트를 선택해 확인하세요.'); featureSaveState.id = 'featureSaveState'; config.append(featureSaveState); workflowBody.append(config);
+  const featurePanels = el('div', 'grid2'); featurePanels.id = 'featurePanels'; workflowBody.append(featurePanels);
+  const workflowEntry = el('div', 'card');
+  workflowEntry.innerHTML = '<h4>업무 기록 추가</h4><form id="workflowRecordForm"><label>업무 유형<select class="input" name="type"></select></label><label>내용<textarea class="input textarea" name="detail" required placeholder="합의·수행 내용을 입력하세요"></textarea></label><button class="btn primary" type="submit">기록 추가</button></form><p id="workflowEmpty" hidden>켜진 기능이 없습니다. 위 설정에서 기능을 켜 주세요.</p>';
+  workflowBody.append(workflowEntry);
+  function renderFeatures() {
+    const client = roleSelect.value === 'client';
+    featureToggles.forEach((input, id) => { input.disabled = client; input.checked = client ? featureState.get(id).enabled : featureState.get(id).draftEnabled; }); defaultFeatures.disabled = client; saveFeatures.disabled = client;
+    const select = byId('workflowRecordForm').elements.type, previous = select.value; select.replaceChildren(); featurePanels.replaceChildren();
+    featureState.forEach((feature, id) => {
+      if (!feature.enabled) return;
+      const option = el('option', '', feature.name); option.value = id; select.append(option);
+      const panel = el('div', 'card'); panel.dataset.featurePanel = id; panel.append(el('h4', '', feature.name), el('p', 'hint', `${feature.group} · ${client ? '클라이언트 보기' : '프리랜서 보기'}`));
+      feature.records.forEach((entry) => row(panel, entry)); featurePanels.append(panel);
+    });
+    if (featureState.get(previous)?.enabled) select.value = previous;
+    byId('workflowRecordForm').hidden = client || !select.options.length;
+    byId('workflowEmpty').hidden = !!select.options.length;
+  }
+  roleSelect.addEventListener('change', renderFeatures);
+  byId('workflowRecordForm').addEventListener('submit', (event) => {
+    event.preventDefault(); const form = event.currentTarget, feature = featureState.get(form.elements.type.value), message = form.elements.detail.value.trim();
+    if (!feature?.enabled || roleSelect.value !== 'freelancer' || !message) return;
+    feature.records.push(`${message} · ${stamp()}`); form.elements.detail.value = ''; renderFeatures(); record('workflow', `${feature.name} · ${message}`);
+  });
+  renderFeatures();
+
+  // 07: a local searchable sample with details and screen-specific feedback.
+  const products = [
+    { id: 'bag-1', name: '데일리 가방', category: 'fashion', price: '39,000원', description: '노트북과 소지품을 담는 일상용 가방입니다.' },
+    { id: 'bag-2', name: '트래블 가방', category: 'fashion', price: '58,000원', description: '수납공간이 나뉜 여행용 가방입니다.' },
+    { id: 'mug-1', name: '세라믹 머그', category: 'lifestyle', price: '18,000원', description: '따뜻한 음료를 위한 350ml 머그입니다.' },
+  ];
+  function openWeb() {
+    beginDialog('웹 미리보기 · 납품 v2'); dialog.classList.add('web-dialog');
+    dialog.append(el('p', '', 'RIDE 샘플 웹 · 검색 → 상품 상세 → 화면별 의견을 체험하세요.'));
+    const search = el('form', 'sample-search');
+    search.innerHTML = '<label>검색어<input class="input" name="query" value="가방" placeholder="가방 또는 머그"></label><label>카테고리<select class="input" name="category"><option value="all">전체</option><option value="fashion">패션</option><option value="lifestyle">라이프스타일</option></select></label><button class="btn primary" type="submit">검색</button>';
+    const results = el('div', 'sample-results'), detail = el('div', 'sample-detail'); detail.hidden = true;
+    const target = el('p', 'mini-status');
+    const feedback = el('form'); feedback.innerHTML = '<label>이 화면에 남길 의견<textarea class="input textarea" name="message" required></textarea></label><button class="btn primary" type="submit">화면 의견 저장</button>';
+    let screen = '검색 결과';
+    const setScreen = (value) => { screen = value; target.textContent = `의견 대상: v2 · ${screen}`; };
+    const allowScreenChange = () => !feedback.elements.message.value.trim() || window.confirm('작성 중인 의견을 버리고 다른 화면으로 이동할까요?');
+    function renderResults() {
+      detail.hidden = true; results.hidden = false; results.replaceChildren();
+      const query = search.elements.query.value.trim(), category = search.elements.category.value;
+      const matching = products.filter((product) => product.name.includes(query) && (category === 'all' || product.category === category));
+      results.append(el('h4', '', `검색 결과 ${matching.length}개`));
+      if (!matching.length) results.append(el('p', '', '검색 결과가 없습니다. 검색어나 카테고리를 바꿔 보세요.'));
+      matching.forEach((product) => {
+        const item = row(results, product.name, `${product.category === 'fashion' ? '패션' : '라이프스타일'} · ${product.price}`);
+        item.append(button('상품 상세', () => {
+          if (!allowScreenChange()) return; feedback.elements.message.value = '';
+          results.hidden = true; detail.hidden = false; detail.replaceChildren(el('h4', '', product.name), el('p', '', product.description), el('strong', '', product.price));
+          detail.append(button('검색 결과로 돌아가기', () => { if (!allowScreenChange()) return; feedback.elements.message.value = ''; renderResults(); })); setScreen(`상품 상세 · ${product.name} (${product.id})`);
+        }));
+      });
+      setScreen(`검색 결과 · 검색어: ${query || '전체'} · 분류: ${category}`);
+    }
+    search.addEventListener('submit', (event) => { event.preventDefault(); if (!allowScreenChange()) return; feedback.elements.message.value = ''; renderResults(); });
+    feedback.addEventListener('submit', (event) => {
+      event.preventDefault(); const message = feedback.elements.message.value.trim(); if (!message) return;
+      record('development', `v2 · ${screen} · ${message}`); feedback.elements.message.value = ''; target.textContent = `의견 저장 완료 · ${screen}`;
+    });
+    dialog.append(search, results, detail, target, feedback, button('미리보기 닫기', closeDialog));
+    isDialogDirty = () => Boolean(feedback.elements.message.value.trim()); renderResults();
+  }
+  dialog.addEventListener('close', () => dialog.classList.remove('web-dialog'));
+  on('development', '웹 미리보기 열기', openWeb);
+  on('development', '목업 자세히 보기', () => formDialog({ title: '화면 목업 의견', fields: [{ name: 'screen', label: '화면', type: 'select', options: [['로그인', '로그인'], ['상품 검색', '상품 검색']] }, { name: 'message', label: '화면 의견', type: 'textarea', required: true }], submitLabel: '의견 저장', submit: (data) => record('development', `v2 · ${data.get('screen')} 화면 목업 · ${data.get('message')}`) }));
+  on('development', 'APK 설치 안내', () => info('Android APK 설치', ['ride-android-v2.apk · 예시 파일', '실제 서비스에서는 등록된 APK를 내려받아 기기에서 설치합니다.', '이 목업에는 실제 설치 파일이 연결되어 있지 않습니다.']));
+  on('development', '테스트 참여 링크 열기', () => info('Google Play 내부 테스트', ['등록된 Google 계정으로 테스트 참여 링크를 열고 Play 스토어에서 설치합니다.', '현재 주소는 목업 예시입니다.']));
+  // There are two buttons with this label, one per platform.
+  $$('#development .demo-action').filter((item) => item.textContent.trim() === 'Expo 설치 링크 열기').forEach((item) => item.addEventListener('click', () => {
+    const ios = item.closest('[data-delivery-panel]').dataset.deliveryPanel.startsWith('ios');
+    info(`Expo ${ios ? 'iPhone' : 'Android'} 빌드 설치`, [ios ? '테스트 기기가 등록된 배포용 빌드의 설치 링크를 사용합니다.' : '등록된 Android 빌드 링크에서 설치 파일을 받습니다.', '현재 링크는 목업 예시입니다.', '앱의 테스트 서버가 사설망에 있으면 별도 접속 설정이 필요합니다.']);
+  }));
+  on('development', '초대 링크 열기', () => info('TestFlight 설치', ['초대받은 계정으로 TestFlight에서 앱 v2를 설치합니다.', '현재 초대 링크는 목업 예시입니다.']));
+  on('development', '의견 남기기', () => {
+    const input = $('.grid2 textarea', body('development')); if (!input.value.trim()) return showToast('의견을 입력해 주세요.');
+    record('development', `v2 의견 · ${input.value.trim()} · 수정 횟수 차감 없음`); input.value = '';
+  });
+  let developerApproval = null;
+  on('development', 'v2 승인', (trigger) => {
+    if (developerApproval) return;
+    formDialog({ title: '개발 납품본 v2 승인', fields: [{ name: 'confirm', label: '테스트 버전 v2를 확인했고 승인합니다.', type: 'checkbox', required: true }], submitLabel: '승인 확정', submit: () => {
+      developerApproval = { by: '이모노', at: stamp() }; trigger.disabled = true; trigger.textContent = 'v2 승인 완료';
+      $('.page-title .pill', body('development')).textContent = '승인됨'; $('.version-list .current', body('development')).textContent = `v2 · 승인됨 · ${developerApproval.at}`;
+      record('development', `v2 승인 · ${developerApproval.by} · ${developerApproval.at}`);
+    } });
+  });
+
+  // 08: request messages and actual-time confirmations retain the submitted values.
+  const interpretingRequests = [];
+  on('interpreting', '자료 요청 보내기', () => formDialog({ title: '통역 준비 자료 요청', fields: [{ name: 'due', label: '제공 기한', type: 'date', value: '2026-12-10', required: true }, { name: 'note', label: '요청 메시지', type: 'textarea', value: '발표 자료와 참석자 명단을 보내 주세요.', required: true }], submitLabel: '클라이언트에게 요청', submit: (data) => {
+    const request = { due: data.get('due'), note: data.get('note'), at: stamp() }; interpretingRequests.push(request);
+    const target = card('interpreting', '사전 자료'); $('.pill', target).textContent = '2 / 4 수신 · 요청 보냄';
+    const item = row(target, `보낸 요청 · ${request.due}까지`, request.note);
+    item.append(button('요청 상세', () => info('보낸 자료 요청', [request.note, `기한: ${request.due}`, `전송 일시: ${request.at}`, '수신 확인 대기'])));
+    record('interpreting', `자료 요청 · ${request.due}까지 · ${request.note}`);
+  } }));
+  let interpretation = null;
+  const confirmInterpretation = actions.get('interpreting|클라이언트가 확인'); confirmInterpretation.disabled = true;
+  on('interpreting', '클라이언트 확인 요청', (trigger) => formDialog({ title: '실시 시간·추가 비용 확인 요청', description: '아래 실제 시간과 합의할 추가 비용을 확인한 뒤 요청하세요. 예시 약정 시간은 3시간입니다.', fields: [{ name: 'start', label: '실제 시작', type: 'datetime-local', value: '2026-12-14T14:10', required: true }, { name: 'end', label: '실제 종료', type: 'datetime-local', value: '2026-12-14T17:40', required: true }, { name: 'fee', label: '확인 요청할 추가 비용 (원)', type: 'number', min: 0, step: 1, value: 50000, required: true }], submitLabel: '확인 요청 보내기', submit: (data) => {
+    const minutes = (new Date(data.get('end')) - new Date(data.get('start'))) / 60000;
+    const fee = Number(data.get('fee'));
+    if (!Number.isFinite(minutes) || minutes <= 0) return '종료 시간은 시작 시간보다 늦어야 합니다.';
+    if (!Number.isSafeInteger(fee) || fee < 0) return '추가 비용은 0 이상의 원 단위 정수로 입력해 주세요.';
+    interpretation = { start: data.get('start'), end: data.get('end'), minutes, fee, requested: stamp(), confirmed: null };
+    const target = card('interpreting', '실시 시간');
+    $$('.field-pair strong', target)[1].textContent = `${interpretation.start.replace('T', ' ')} ~ ${interpretation.end.replace('T', ' ')} · ${minutes}분`;
+    $('.row.text-xs > span', target).textContent = `약정 대비 ${Math.max(0, minutes - 180)}분 초과 · 추가 ${fee.toLocaleString('ko-KR')}원`;
+    $('.pill', target).textContent = '확인 요청됨'; confirmInterpretation.disabled = false; trigger.disabled = true;
+    record('interpreting', `실시 ${minutes}분 · 추가 ${fee.toLocaleString('ko-KR')}원 확인 요청`);
+  } }));
+  on('interpreting', '클라이언트가 확인', (trigger) => {
+    if (!interpretation || interpretation.confirmed) return;
+    formDialog({ title: '클라이언트 · 실시 내역 확인', description: `${interpretation.start.replace('T', ' ')} ~ ${interpretation.end.replace('T', ' ')}\n실시 ${interpretation.minutes}분 · 추가 비용 ${interpretation.fee.toLocaleString('ko-KR')}원`, fields: [{ name: 'confirm', label: '실제 시간과 추가 비용을 확인했습니다.', type: 'checkbox', required: true }], submitLabel: '확인 완료', submit: () => {
+      interpretation.confirmed = stamp(); trigger.disabled = true; $('.pill', card('interpreting', '실시 시간')).textContent = '고객 확인 완료';
+      record('interpreting', `이모노 확인 완료 · ${interpretation.minutes}분 · 추가 ${interpretation.fee.toLocaleString('ko-KR')}원 · ${interpretation.confirmed}`);
+    } });
+  });
+
+  // 09: retain the board interactions and report only actual status transitions.
+  const labels = { todo: '할 일', doing: '진행 중', done: '완료' };
+  const tasks = [
+    { id: 1, title: '로고 2차 시안', status: 'todo', due: '2026-12-11', checked: false },
+    { id: 2, title: '브랜드 가이드 검토', status: 'doing', due: '2026-12-11', checked: false },
+    { id: 3, title: '초기 자료 확인', status: 'done', due: '', checked: true },
+  ];
+  let selected = 2;
+  let dragged = null;
+  function renderBoard() {
+    const lanes = byId('boardLanes');
+    lanes.replaceChildren();
+    for (const status of ['todo', 'doing', 'done']) {
+      const lane = document.createElement('div');
+      lane.className = 'lane';
+      lane.dataset.status = status;
+      const heading = document.createElement('strong');
+      heading.textContent = `${labels[status]} · ${tasks.filter((task) => task.status === status).length}`;
+      lane.append(heading);
+      const grouped = new Map();
+      for (const task of tasks.filter((item) => item.status === status).sort((a, b) => (a.due || 'z').localeCompare(b.due || 'z'))) {
+        const key = task.due || '마감일 없음';
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(task);
+      }
+      for (const [date, items] of grouped) {
+        const group = document.createElement('div');
+        group.className = 'deadline-label';
+        group.textContent = date === '마감일 없음' ? date : `${date.slice(5)} 마감 · ${items.length}개`;
+        lane.append(group);
+        for (const task of items) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = `lane-card${selected === task.id ? ' selected' : ''}`;
+          button.draggable = true;
+          const name = document.createElement('strong');
+          name.textContent = task.title;
+          const meta = document.createElement('small');
+          meta.textContent = task.checked ? '체크리스트 완료' : task.due ? `${task.due.slice(5)} 마감` : '마감일 없음';
+          button.append(name, meta);
+          button.addEventListener('click', () => { selected = task.id; syncTaskDetail(); renderBoard(); });
+          button.addEventListener('dragend', () => { dragged = null; });
+          button.addEventListener('dragstart', (event) => { dragged = task.id; event.dataTransfer.setData('text/plain', String(task.id)); });
+          lane.append(button);
+        }
+      }
+      lane.addEventListener('dragover', (event) => event.preventDefault());
+      lane.addEventListener('drop', (event) => {
+        event.preventDefault();
+        const task = tasks.find((item) => item.id === dragged);
+        if (!task) return;
+        task.status = status;
+        selected = task.id;
+        dragged = null;
+        syncTaskDetail();
+        renderBoard();
+        say('boardStatus', `${task.title} 작업을 ${labels[status]} 열로 옮겼습니다.`);
+      });
+      lanes.append(lane);
+    }
+  }
+  function syncTaskDetail() {
+    const task = tasks.find((item) => item.id === selected);
+    if (!task) return;
+    byId('boardSelected').textContent = `${task.title}${task.due ? ` · ${task.due} 마감` : ''}`;
+    byId('boardMove').value = task.status;
+    byId('boardChecklist').checked = task.checked;
+  }
+  byId('boardAdd').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const title = String(data.get('title') || '').trim();
+    if (!title) return;
+    const task = { id: Date.now(), title, status: String(data.get('status')), due: String(data.get('due') || ''), checked: false };
+    tasks.push(task);
+    selected = task.id;
+    event.currentTarget.reset();
+    syncTaskDetail(); renderBoard();
+    say('boardStatus', `${title} 작업을 열 안에서 추가했습니다.`);
+  });
+  byId('boardMove').addEventListener('change', (event) => {
+    const task = tasks.find((item) => item.id === selected);
+    task.status = event.target.value;
+    renderBoard(); say('boardStatus', `${task.title} 작업을 ${labels[task.status]}로 옮겼습니다.`);
+  });
+  byId('boardChecklist').addEventListener('change', (event) => {
+    const task = tasks.find((item) => item.id === selected);
+    task.checked = event.target.checked;
+    const moved = task.checked && task.status === 'doing';
+    if (moved) task.status = 'done';
+    syncTaskDetail(); renderBoard();
+    say('boardStatus', moved ? `${task.title} 체크리스트를 마쳐 완료로 이동했습니다.` : task.checked ? `${task.title} 체크리스트를 완료했습니다. 현재 상태: ${labels[task.status]}` : `${task.title} 체크를 해제했습니다.`);
+  });
+  syncTaskDetail(); renderBoard();
+
+  // 10: a client's account does not inherit a freelancer occupation.
+  const signup = byId('signupDemo'); const jobLabel = signup.elements.job.closest('label');
+  const signupHint = el('p', 'hint'); signup.append(signupHint);
+  function renderSignupRole() {
+    const client = signup.elements.mode.value === 'client';
+    jobLabel.hidden = client; signup.elements.job.disabled = client;
+    signupHint.textContent = client ? '클라이언트는 직업 선택 없이 시작합니다. 의뢰 분야는 프로젝트를 만들 때 정합니다.' : '본인의 주된 직업을 선택하세요. 프로젝트별 기능은 나중에 조정할 수 있습니다.';
+    say('signupStatus', '');
+  }
+  $$('[name="mode"]', signup).forEach((input) => input.addEventListener('change', renderSignupRole));
+  signup.addEventListener('submit', (event) => {
+    event.preventDefault(); const data = new FormData(signup);
+    say('signupStatus', data.get('mode') === 'client' ? '클라이언트 화면으로 시작합니다. 의뢰 분야는 프로젝트에서 설정합니다. 실제 계정은 생성되지 않습니다.' : `프리랜서 화면으로 시작합니다. 본인 직업: ${data.get('job')}. 실제 계정은 생성되지 않습니다.`);
+  });
+  renderSignupRole();
+  const termsForm = byId('clientTermsDemo');
+  byId('clientSelect').addEventListener('change', (event) => { byId('newClientField').hidden = event.target.value !== 'new'; termsForm.elements.newClient.required = event.target.value === 'new'; });
+  termsForm.elements.terms.addEventListener('change', (event) => { if (event.target.value !== 'custom') termsForm.elements.actualTerms.value = event.target.value; });
+  termsForm.elements.actualTerms.addEventListener('input', () => { termsForm.elements.terms.value = 'custom'; });
+  termsForm.elements.actualTerms.required = true;
+  termsForm.addEventListener('submit', (event) => {
+    event.preventDefault(); const data = new FormData(termsForm);
+    const client = data.get('client') === 'new' ? String(data.get('newClient') || '').trim() : '모노 스튜디오';
+    const terms = String(data.get('actualTerms') || '').trim();
+    if (!client || !terms) return say('clientTermsStatus', '거래처 이름과 지급 조건을 입력해 주세요.');
+    say('clientTermsStatus', `${client} · 지급 조건: ${terms} · 프로젝트 초안에 반영했습니다.`);
+  });
+
+  // 11: each collaboration owns its conversation, reviews, approval and billing basis.
+  const threads = new Map(); let activeThread = null;
+  const inquiryChooser = el('select', 'input'); inquiryChooser.id = 'inquiryChooser';
+  const inquiryLabel = el('label', '', '협업 요청 선택'); inquiryLabel.append(inquiryChooser); byId('inquiryText').before(inquiryLabel);
+  const reviewHistory = el('div'); reviewHistory.id = 'reviewHistory'; byId('reviewStatus').after(reviewHistory);
+  const approvalSummary = el('p', 'mini-status'); approvalSummary.id = 'approvalSummary'; byId('approveDelivery').before(approvalSummary);
+  const chatHeading = $('h4', byId('chatForm').closest('.card'));
+  const reviewHeading = $('h4', byId('reviewText').closest('.card'));
+  function saveThreadDrafts() {
+    const thread = threads.get(activeThread); if (!thread) return;
+    thread.messageDraft = byId('chatForm').elements.message.value;
+    thread.reviewDraft = byId('reviewText').value; thread.checked = byId('approvalCheck').checked;
+  }
+  function renderThread() {
+    const thread = threads.get(activeThread);
+    inquiryChooser.replaceChildren();
+    if (!threads.size) { const option = el('option', '', '먼저 전문가에게 문의해 주세요'); option.value = ''; inquiryChooser.append(option); }
+    threads.forEach((value, key) => { const option = el('option', '', `${value.expert} · ${value.accepted ? '대화 가능' : '수락 대기'}`); option.value = key; inquiryChooser.append(option); });
+    inquiryChooser.value = activeThread || '';
+    say('inquiryText', thread ? `${thread.expert} 님과의 협업 요청` : '새 문의를 보내면 여기에 표시됩니다.');
+    say('inquiryStatus', thread ? (thread.accepted ? '상대방 수락 완료 · 대화와 검수가 열렸습니다.' : '상대방 수락 대기') : '');
+    byId('acceptInquiry').disabled = !thread || thread.accepted;
+    byId('acceptInquiry').textContent = thread?.accepted ? '수락 완료' : '프리랜서가 수락';
+    chatHeading.textContent = thread ? `${thread.expert} · 대화` : '상호 수락 후 대화';
+    reviewHeading.textContent = thread ? `${thread.expert} · 납품본 v2 검수` : '납품본 v2 검수·승인';
+    byId('chatMessages').replaceChildren();
+    if (!thread?.messages.length) byId('chatMessages').append(el('p', 'hint', thread?.accepted ? '아직 대화가 없습니다.' : '상대방이 수락하면 대화를 시작할 수 있습니다.'));
+    thread?.messages.forEach((entry) => row(byId('chatMessages'), `클라이언트: ${entry.message}`, entry.at));
+    byId('chatForm').elements.message.value = thread?.messageDraft || ''; byId('reviewText').value = thread?.reviewDraft || '';
+    byId('approvalCheck').checked = thread?.checked || false;
+    for (const item of [...byId('chatForm').elements, byId('reviewText'), byId('reviewComment'), byId('reviewChange'), byId('billingBasis')]) item.disabled = !thread?.accepted;
+    byId('approveDelivery').disabled = !thread?.accepted || !!thread.approval;
+    byId('approvalCheck').disabled = !thread?.accepted || !!thread.approval;
+    byId('approveDelivery').textContent = thread?.approval ? 'v2 승인 완료' : 'v2 승인';
+    byId('reviewChange').textContent = thread?.approval ? '승인 후 추가 요청' : '수정 요청';
+    say('approvalSummary', thread?.approval ? `v2 승인됨 · ${thread.approval.by} · ${thread.approval.at}` : '아직 승인되지 않았습니다.');
+    reviewHistory.replaceChildren();
+    thread?.reviews.forEach((entry) => row(reviewHistory, entry.kind, `${entry.message}\n${entry.at}`));
+    say('reviewStatus', thread ? `검수 기록 ${thread.reviews.length}건 · 수정 요청 ${thread.changes}회` : '협업 요청을 보내고 상대방 수락을 체험해 주세요.');
+    say('chatStatus', '');
+    say('billingStatus', thread?.invoice ? `${thread.expert} · 청구 초안 ${thread.invoice.id} · 근거 v2 · 승인 ${thread.approval.at}` : '');
+  }
+  inquiryChooser.addEventListener('change', () => { saveThreadDrafts(); activeThread = inquiryChooser.value; renderThread(); });
+  byId('expertSearch').addEventListener('input', (event) => {
+    const query = event.target.value.trim().toLowerCase();
+    $$('.expert', byId('expertsList')).forEach((item) => { item.hidden = !!query && !`${item.textContent} ${item.dataset.field}`.toLowerCase().includes(query); });
+  });
+  for (const [id, expert] of [['expertInquiry', '김디자인'], ['expertInquiryDev', '이개발']]) byId(id).addEventListener('click', () => {
+    saveThreadDrafts();
+    if (!threads.has(expert)) threads.set(expert, { expert, accepted: false, messages: [], reviews: [], approval: null, invoice: null, changes: 0, messageDraft: '', reviewDraft: '', checked: false });
+    activeThread = expert; renderThread(); say('expertStatus', `${expert} 님과의 협업 요청을 열었습니다.`);
+  });
+  byId('acceptInquiry').addEventListener('click', () => {
+    const thread = threads.get(activeThread); if (!thread || thread.accepted) return;
+    thread.accepted = true; renderThread();
+  });
+  byId('chatForm').addEventListener('submit', (event) => {
+    event.preventDefault(); const thread = threads.get(activeThread); const input = event.currentTarget.elements.message;
+    if (!thread?.accepted || !input.value.trim()) return;
+    saveThreadDrafts(); thread.messages.push({ message: input.value.trim(), at: stamp() }); thread.messageDraft = ''; renderThread(); say('chatStatus', '현재 상대방과의 대화에 저장했습니다.');
+  });
+  for (const [id, kind] of [['reviewComment', '의견'], ['reviewChange', '수정 요청']]) byId(id).addEventListener('click', () => {
+    const thread = threads.get(activeThread); if (!thread?.accepted) return;
+    const message = byId('reviewText').value.trim(); if (!message) return say('reviewStatus', '검수 내용을 입력해 주세요.');
+    saveThreadDrafts();
+    const label = kind === '수정 요청' && thread.approval ? '승인 후 추가 요청 · 일정·비용 별도 협의' : kind;
+    thread.reviews.push({ kind: label, message, at: stamp() }); if (kind === '수정 요청' && !thread.approval) thread.changes++;
+    thread.reviewDraft = ''; renderThread();
+  });
+  byId('approveDelivery').addEventListener('click', () => {
+    const thread = threads.get(activeThread); if (!thread?.accepted || thread.approval) return;
+    if (!byId('approvalCheck').checked) return say('reviewStatus', 'v2 결과물 확인 항목에 체크해 주세요.');
+    saveThreadDrafts(); thread.approval = { version: 'v2', by: '이모노', at: stamp() };
+    thread.reviews.push({ kind: 'v2 승인', message: '이모노님이 결과물을 승인했습니다.', at: thread.approval.at }); renderThread();
+  });
+  byId('billingBasis').addEventListener('click', () => {
+    const thread = threads.get(activeThread);
+    if (!thread?.approval || thread.approval.version !== 'v2') return say('billingStatus', '먼저 이 협업의 납품본 v2를 승인해 주세요.');
+    if (!thread.invoice) thread.invoice = { id: `DRAFT-${[...threads.values()].filter((item) => item.invoice).length + 1}`, version: 'v2' };
+    say('billingStatus', `${thread.expert} · 청구 초안 ${thread.invoice.id} · 승인된 v2 연결 완료. 금액과 지급 기한은 계약 조건을 확인해 입력합니다. 자동 발송·결제는 하지 않습니다.`);
+  });
+  renderThread();
+
+
+  // 12: update every current-version indicator after deleting a revision.
+  let version = 3;
+  function renderVersions() {
+    byId('versionList').replaceChildren();
+    for (let number = 1; number <= version; number++) {
+      const item = document.createElement('div'); item.className = 'list-item';
+      const marker = document.createElement('span');
+      marker.className = 'mark';
+      marker.textContent = String(number);
+      const label = document.createElement('span');
+      label.textContent = `v${number} · ${number === 1 ? '원본 계약서' : number === version ? '최신 수정본' : '이전 수정본'}`;
+      item.append(marker, label);
+      byId('versionList').append(item);
+    }
+    byId('deleteLatest').disabled = version === 1;
+    $('#versions .page-title .pill').textContent = version === 1 ? 'v1 원본만 남음' : `v${version} 최신`;
+    $('#versions .page-title p').textContent = version === 1 ? '수정본을 모두 삭제했습니다. 원본은 보존됩니다.' : `현재 최신 수정본은 v${version}입니다. 삭제하면 v${version - 1}로 돌아갑니다.`;
+  }
+  byId('deleteLatest').addEventListener('click', () => {
+    if (version <= 1) return;
+    if (byId('versionProcessing').checked) return say('versionStatus', '분석 진행 중인 버전은 삭제할 수 없습니다.');
+    if (byId('versionInUse').checked) return say('versionStatus', '프로젝트에 반영된 버전은 삭제할 수 없습니다.');
+    if (!window.confirm(`최신 수정본 v${version}만 삭제하고 이전 버전으로 돌아갈까요?`)) return;
+    version--; renderVersions(); say('versionStatus', `v${version + 1}만 삭제했습니다. v${version}로 돌아갔습니다.`);
+  });
+  byId('restoreVersions').addEventListener('click', () => {
+    version = 3; byId('versionProcessing').checked = false; byId('versionInUse').checked = false;
+    renderVersions(); say('versionStatus', '예시 버전을 초기화했습니다.');
+  });
+  renderVersions();
+
+
+  window.addEventListener('beforeunload', (event) => {
+    const unsavedFeatures = [...featureState.values()].some((feature) => feature.draftEnabled !== feature.enabled);
+    if (taskDirty() || (dialog.open && isDialogDirty()) || design.pins.some((pin) => !pin.submitted) || unsavedFeatures) { event.preventDefault(); event.returnValue = ''; }
+  });
+  selectScene(location.hash.slice(1) || 'dashboard');
+})();
+  </script>
+</body>
+</html>

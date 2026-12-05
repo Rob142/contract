@@ -295,7 +295,7 @@ export function ProfileEditor() {
             <Select
               label="분야"
               name="job_type"
-              value={p.job_type ?? me.data?.job_type}
+              value={p.job_type ?? me.data?.job_type ?? undefined}
               options={JOBS}
             />
             <Input

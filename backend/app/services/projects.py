@@ -48,6 +48,7 @@ def to_summary(row: Any) -> ProjectSummary:
         id=p.id,
         name=p.name,
         job_type=p.job_type,  # type: ignore[arg-type]
+        specialty=p.specialty,  # type: ignore[arg-type]
         status=p.status,  # type: ignore[arg-type]
         client=ClientRef(id=p.client_id, name=row.client_name),
         start_date=p.start_date,

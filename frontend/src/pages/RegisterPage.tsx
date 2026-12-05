@@ -10,7 +10,7 @@ import { JOB_TYPE_LABELS } from '../lib/format'
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PASSWORD_MIN = 8
 
-const JOB_OPTIONS = Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label }))
+const JOB_OPTIONS = [{ value: '', label: '직업군을 선택하세요' }, ...Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label }))]
 
 // 서버 검증 메시지(영문) 대신 쓰는 필드별 안내
 const FIELD_MESSAGES: Record<string, string> = {
@@ -28,7 +28,7 @@ export function RegisterPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [mode, setMode] = useState<'freelancer' | 'client'>('freelancer')
-  const [jobType, setJobType] = useState<JobType>('design')
+  const [jobType, setJobType] = useState<JobType | ''>('')
   const [agreeTerms, setAgreeTerms] = useState(false)
   const [agreePrivacy, setAgreePrivacy] = useState(false)
   const agree = agreeTerms && agreePrivacy
@@ -38,6 +38,7 @@ export function RegisterPage() {
   if (!name.trim()) clientErrors.name = FIELD_MESSAGES.name!
   if (!EMAIL_RE.test(email.trim())) clientErrors.email = FIELD_MESSAGES.email!
   if (password.length < PASSWORD_MIN) clientErrors.password = FIELD_MESSAGES.password!
+  if (mode === 'freelancer' && !jobType) clientErrors.job_type = FIELD_MESSAGES.job_type!
 
   const serverErrors = Object.fromEntries(
     Object.keys(fieldErrorsOf(register.error)).map((field) => [field, FIELD_MESSAGES[field] ?? '값을 확인해 주세요.']),
@@ -54,7 +55,7 @@ export function RegisterPage() {
       name: name.trim(),
       email: email.trim(),
       password,
-      job_type: jobType,
+      job_type: mode === 'freelancer' ? jobType || null : null,
       agree_terms: agree,
       preferred_mode: mode,
     })
@@ -111,14 +112,14 @@ export function RegisterPage() {
         maxLength={128}
         error={errors.password}
       />
-      <SelectField
+      {mode === 'freelancer' && <SelectField
         label="기본 직업군"
         options={JOB_OPTIONS}
         value={jobType}
         onChange={(e) => setJobType(e.target.value as JobType)}
         error={errors.job_type}
         hint="계약서를 검토할 때 기본으로 적용할 직업군이에요. 나중에 바꿀 수 있어요."
-      />
+      />}
 
       <fieldset className="consent-group">
         <legend>필수 동의</legend>

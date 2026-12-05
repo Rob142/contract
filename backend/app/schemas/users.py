@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator
 
 from app.schemas.common import JobType
 
@@ -12,9 +12,16 @@ class RegisterIn(BaseModel):
     name: str = Field(min_length=1, max_length=50)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    job_type: JobType
-    agree_terms: bool
     preferred_mode: Literal["freelancer", "client"] = "freelancer"
+    job_type: JobType | None = Field(default=None, validate_default=True)
+    agree_terms: bool
+
+    @field_validator("job_type")
+    @classmethod
+    def freelancer_needs_job(cls, value: JobType | None, info: ValidationInfo) -> JobType | None:
+        if info.data.get("preferred_mode") == "freelancer" and value is None:
+            raise ValueError("프리랜서는 기본 직업군을 선택해야 합니다")
+        return value
 
 
 class LoginIn(BaseModel):
@@ -47,7 +54,7 @@ class UserOut(BaseModel):
     id: UUID
     email: str
     name: str
-    job_type: JobType
+    job_type: JobType | None
     preferred_mode: Literal["freelancer", "client"] = "freelancer"
     default_llm_mode: LlmMode
     commercial_llm_model: str | None = None

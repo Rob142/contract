@@ -13,3 +13,9 @@ export function monthCells(month: string) {
     return { date, day: Number(date.slice(8)), inMonth: date.startsWith(month) }
   })
 }
+
+/** Project schedules use the service's Asia/Seoul calendar date; ends_at is exclusive. */
+export function projectCalendarDays(startsAt: string, endsAt: string): { dueDate: string; endsOn: string } {
+  const format = (value: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date(value))
+  return { dueDate: format(Date.parse(startsAt)), endsOn: format(Date.parse(endsAt) - 1) }
+}

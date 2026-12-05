@@ -1,6 +1,7 @@
 """사진가 기능: 파일 번호 셀렉, 촬영일 기준 일정."""
 
 import re
+import uuid
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -8,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.db.models import PhotoSelection, Project, Task
-from app.schemas.sharing import SelectionOut, SelectionState
+from app.db.models import PhotoSelection, PhotoSourceCatalog, Project, Task
+from app.schemas.sharing import SelectionOut, SelectionPreview, SelectionState
 
 PHOTO_JOB = "photography"
 
@@ -28,6 +29,7 @@ MAX_NUMBER = 9_999_999
 _RANGE = re.compile(r"^\D*?(\d+)\s*[-~]\s*\D*?(\d+)\D*$")
 _DIGITS = re.compile(r"\d+")
 _SPLIT = re.compile(r"[,\s;/]+")
+_SOURCE_NUMBER = re.compile(r"(\d+)(?=\.[^.]+$)")
 
 
 def _invalid(message: str, detail: str) -> AppError:
@@ -69,13 +71,148 @@ def parse_shot_numbers(raw: str) -> list[int]:
     return sorted(numbers)
 
 
+def catalog_files(db: Session, project_id: UUID) -> list[dict]:
+    row = db.get(PhotoSourceCatalog, project_id)
+    return list(row.files) if row else []
+
+
+def save_catalog(db: Session, project: Project, raw: str) -> list[dict]:
+    if project.job_type != PHOTO_JOB:
+        raise AppError(409, "selection_not_available", "사진 프로젝트에서만 원본 목록을 등록할 수 있습니다")
+    lines = [line.strip().replace("\\", "/") for line in raw.splitlines() if line.strip()]
+    if not lines or len(lines) > MAX_SHOTS:
+        raise _invalid("원본 파일은 1~2000개를 등록할 수 있습니다", "catalog_size")
+    row = db.scalar(
+        select(PhotoSourceCatalog).where(PhotoSourceCatalog.project_id == project.id).with_for_update()
+    )
+    previous = (
+        {(item["source"].casefold(), item["filename"].casefold()): item["id"] for item in row.files}
+        if row
+        else {}
+    )
+    seen: set[tuple[str, str]] = set()
+    files: list[dict] = []
+    for line in lines:
+        source, filename = line.rsplit("/", 1) if "/" in line else ("원본", line)
+        source, filename = source.strip(), filename.strip()
+        if not source or not filename or len(line) > 500 or filename in (".", ".."):
+            raise _invalid("원본 파일명과 카메라·폴더명을 확인하세요", "invalid_catalog_file")
+        key = (source.casefold(), filename.casefold())
+        if key in seen:
+            raise _invalid("같은 카메라·폴더에 중복된 파일명이 있습니다", "duplicate_catalog_file")
+        seen.add(key)
+        number_match = _SOURCE_NUMBER.search(filename)
+        if number_match and int(number_match.group(1)) > MAX_NUMBER:
+            raise _invalid("파일 번호가 너무 큽니다", "number_too_large")
+        files.append(
+            dict(
+                id=previous.get(key) or str(uuid.uuid4()),
+                source=source,
+                filename=filename,
+                number=int(number_match.group(1)) if number_match else None,
+            )
+        )
+    if row is None:
+        row = PhotoSourceCatalog(project_id=project.id, files=files)
+        db.add(row)
+    else:
+        row.files = files
+    return files
+
+
+def _tokens(raw: str) -> list[str]:
+    tokens: list[str] = []
+    for line in raw.splitlines():
+        for part in re.split(r"[,;]+", line):
+            part = part.strip()
+            if not part:
+                continue
+            # Preserve filenames containing spaces; plain number lists may use whitespace.
+            tokens.extend(part.split() if "." not in part and "/" not in part else [part])
+    return tokens
+
+
+def resolve_selection(db: Session, project: Project, raw: str) -> SelectionPreview:
+    if project.job_type != PHOTO_JOB:
+        raise AppError(409, "selection_not_available", "photo selection is only for photography projects")
+    catalog = catalog_files(db, project.id)
+    if not catalog:
+        return SelectionPreview.model_validate(
+            dict(files=[], issues=[dict(token="", reason="catalog_missing")], count=0, over=0, valid=False)
+        )
+    selected: list[dict] = []
+    seen: set[str] = set()
+    issues: list[dict] = []
+    tokens = _tokens(raw)
+    if not tokens or len(tokens) > MAX_SHOTS:
+        return SelectionPreview.model_validate(
+            dict(files=[], issues=[dict(token="", reason="invalid")], count=0, over=0, valid=False)
+        )
+    for token in tokens:
+        joined = re.sub(r"\s*([-~])\s*", r"\1", token)
+        m = _RANGE.match(joined)
+        if m:
+            start, end = sorted((int(m.group(1)), int(m.group(2))))
+            if end - start + 1 > MAX_RANGE or end > MAX_NUMBER:
+                issues.append(dict(token=token, reason="invalid"))
+                continue
+            values = [str(number) for number in range(start, end + 1)]
+        else:
+            values = [token]
+        for value in values:
+            normalized = value.replace("\\", "/").casefold()
+            exact = [
+                f
+                for f in catalog
+                if normalized in (f["filename"].casefold(), f"{f['source']}/{f['filename']}".casefold())
+            ]
+            if not exact:
+                exact = [
+                    f for f in catalog
+                    if normalized in (
+                        f["filename"].rsplit(".", 1)[0].casefold(),
+                        f"{f['source']}/{f['filename'].rsplit('.', 1)[0]}".casefold(),
+                    )
+                ]
+            if exact:
+                candidates = exact
+            else:
+                digits = _DIGITS.findall(value)
+                if not digits or not re.fullmatch(r"\d+", value):
+                    issues.append(dict(token=value, reason="unregistered"))
+                    continue
+                candidates = [f for f in catalog if f["number"] == int(value)]
+            if not candidates:
+                issues.append(dict(token=value, reason="unregistered"))
+            elif len(candidates) > 1:
+                issues.append(
+                    dict(
+                        token=value,
+                        reason="ambiguous",
+                        candidates=[f"{f['source']}/{f['filename']}" for f in candidates],
+                    )
+                )
+            elif candidates[0]["id"] in seen:
+                issues.append(dict(token=value, reason="duplicate"))
+            else:
+                selected.append(candidates[0])
+                seen.add(candidates[0]["id"])
+    over = max(len(selected) - project.included_shots, 0) if project.included_shots is not None else 0
+    return SelectionPreview.model_validate(
+        dict(
+            files=selected, issues=issues, count=len(selected), over=over, valid=bool(selected) and not issues
+        )
+    )
+
+
 # ---------------------------------------------------------------- 셀렉
 def _selection_out(row: PhotoSelection) -> SelectionOut:
     return SelectionOut(
         id=row.id,
         requester_name=row.requester_name,
         numbers=list(row.numbers),
-        count=len(row.numbers),
+        files=list(row.files),
+        count=len(row.files) if row.files else len(row.numbers),
         note=row.note,
         created_at=row.created_at,
     )
@@ -104,17 +241,43 @@ def selection_state(db: Session, project: Project, *, with_history: bool) -> Sel
 
 
 def add_selection(
-    db: Session, project_id: UUID, raw: str, requester_name: str, note: str | None
+    db: Session,
+    project_id: UUID,
+    raw: str,
+    requester_name: str,
+    note: str | None,
+    expected_file_ids: list[UUID] | None = None,
+    confirm_overage: bool = False,
 ) -> PhotoSelection:
     project = db.execute(select(Project).where(Project.id == project_id)).scalar_one()
     if project.job_type != PHOTO_JOB:
         raise AppError(409, "selection_not_available", "photo selection is only for photography projects")
+    db.scalar(
+        select(PhotoSourceCatalog).where(PhotoSourceCatalog.project_id == project_id).with_for_update()
+    )
     row = PhotoSelection(
         project_id=project_id,
         requester_name=requester_name,
-        numbers=parse_shot_numbers(raw),
+        numbers=[],
+        files=[],
         note=(note or "").strip() or None,
     )
+    preview = resolve_selection(db, project, raw)
+    if not preview.valid:
+        raise AppError(
+            422,
+            "invalid_selection",
+            "등록된 원본 파일과 셀렉 내용을 대조해 주세요",
+            {"issues": [issue.model_dump() for issue in preview.issues]},
+        )
+    if expected_file_ids is not None and [str(file_id) for file_id in expected_file_ids] != [
+        str(item.id) for item in preview.files
+    ]:
+        raise AppError(409, "selection_catalog_changed", "원본 목록이 바뀌었습니다. 다시 대조해 주세요")
+    if preview.over and not confirm_overage:
+        raise AppError(409, "selection_overage_unconfirmed", "포함 컷을 초과한 셀렉을 확인해 주세요")
+    row.files = [item.model_dump(mode="json") for item in preview.files]
+    row.numbers = [item.number for item in preview.files if item.number is not None]
     db.add(row)
     db.flush()
     return row
@@ -141,6 +304,8 @@ def sync_shoot_schedule(db: Session, project: Project) -> int:
     )
     changed = 0
     for task in tasks:
+        if task.status == "done":
+            continue
         due = shoot_due(project.shoot_date, task.shoot_offset_days)
         if task.due_date != due:
             task.due_date = due

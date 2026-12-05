@@ -95,11 +95,13 @@ function TaskCard({
 function AddTaskDialog({ projectId, status, onDone }: { projectId: string; status: TaskStatus; onDone: () => void }) {
   const create = useCreateTask(projectId)
   const [title, setTitle] = useState('')
+  const [memo, setMemo] = useState('')
   const [selectedStatus, setSelectedStatus] = useState<TaskStatus>(status)
   const [label, setLabel] = useState('')
   const [dueDate, setDueDate] = useState('')
   const close = () => {
-    if (confirmDiscard(title.trim() !== '' || label.trim() !== '' || dueDate !== '')) onDone()
+    if (create.isPending) return
+    if (confirmDiscard(title.trim() !== '' || memo.trim() !== '' || label.trim() !== '' || dueDate !== '')) onDone()
   }
 
   const onSubmit = (e: FormEvent) => {
@@ -107,7 +109,7 @@ function AddTaskDialog({ projectId, status, onDone }: { projectId: string; statu
     const value = title.trim()
     if (!value) return
     create.mutate(
-      { title: value, status: selectedStatus, label: label.trim() || null, due_date: dueDate || null },
+      { title: value, memo: memo.trim() || null, status: selectedStatus, label: label.trim() || null, due_date: dueDate || null },
       { onSuccess: onDone },
     )
   }
@@ -152,6 +154,7 @@ function AddTaskDialog({ projectId, status, onDone }: { projectId: string; statu
           maxLength={20}
           onChange={(e) => setLabel(e.target.value)}
         />
+        <label className="field span-2"><span className="field-label">작업 메모 (선택)</span><textarea className="input" value={memo} maxLength={5000} rows={3} onChange={(e) => setMemo(e.target.value)} /></label>
         <TextField
           label="마감일 (선택)"
           type="date"

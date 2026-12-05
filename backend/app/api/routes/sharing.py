@@ -19,6 +19,8 @@ from app.schemas.sharing import (
     FeedbackIn,
     FeedbackOut,
     JobTemplateOut,
+    PhotoCatalogIn,
+    PhotoCatalogOut,
     PinOut,
     PinUpdate,
     RevisionExcludeIn,
@@ -30,7 +32,7 @@ from app.schemas.sharing import (
     ViewEventOut,
 )
 from app.services.drafts import draft_board
-from app.services.photo import selection_state
+from app.services.photo import catalog_files, save_catalog, selection_state
 from app.services.projects import get_owned_project, get_owned_task
 from app.services.sharing import (
     active_link,
@@ -242,6 +244,27 @@ def update_pin(
 
 
 # ---------------------------------------------------------------- 사진 셀렉
+@router.get("/projects/{project_id}/photo-sources", response_model=PhotoCatalogOut)
+def read_photo_sources(
+    project_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict:
+    get_owned_project(db, user.id, project_id)
+    return {"files": catalog_files(db, project_id)}
+
+
+@router.put("/projects/{project_id}/photo-sources", response_model=PhotoCatalogOut)
+def update_photo_sources(
+    project_id: UUID,
+    body: PhotoCatalogIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    project = get_owned_project(db, user.id, project_id, lock=True)
+    files = save_catalog(db, project, body.raw)
+    db.commit()
+    return {"files": files}
+
+
 @router.get("/projects/{project_id}/selection", response_model=SelectionState)
 def read_selection(
     project_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)

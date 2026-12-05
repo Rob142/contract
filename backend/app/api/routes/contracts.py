@@ -98,6 +98,8 @@ def _store_version(
 
     contract가 있으면 그 계약의 새 버전(수정 계약서), 없으면 새 계약(v1)이다.
     """
+    if contract is None and job_type is None and user.job_type is None:
+        raise AppError(422, "job_type_required", "계약서 검토 직업군을 선택해 주세요")
     settings = get_settings()
     if not looks_like_pdf(file.file.read(HEADER_SCAN_BYTES)):
         raise AppError(422, "not_pdf", "the file is not a PDF")

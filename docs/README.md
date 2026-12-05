@@ -2,6 +2,10 @@
 
 AI 기반 프리랜서 업무 통합 관리 플랫폼 MVP. 기획은 `docs/프리랜서_플랫폼_MVP_기획_구현_설계서.pdf`, 할 일은 `docs/전체_구현_TODO.md`를 본다.
 
+## 통합 목업 구현 계획
+
+[통합 목업 구현 TODO](통합_목업_구현_TODO.md)에 01~13 화면의 남은 작업, 구현 순서, 개발자·통역사 담당 범위와 완료 기준을 정리했다. [인터랙티브 목업](../mockups/main-before-after.html)을 기준으로 실제 API·DB·권한을 연결한다.
+
 ## 로컬 실행
 
 처음 세팅은 루트 [`README.md`](../README.md)의 프롬프트로 Codex에게 맡기거나, [`AGENTS.md`](../AGENTS.md) 1장을 따른다.

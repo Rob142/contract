@@ -6,6 +6,7 @@ export type CalendarEntry = {
   id: string
   title: string
   dueDate: string
+  endsOn?: string
   subtitle?: string
   status?: 'todo' | 'doing' | 'done'
   href?: string
@@ -19,6 +20,8 @@ export function TaskCalendar({
   today,
   entries,
   onOpen,
+  onAdd,
+  onDateSelect,
   loading = false,
   entryLabel = '작업',
 }: {
@@ -27,6 +30,8 @@ export function TaskCalendar({
   today: string
   entries: CalendarEntry[]
   onOpen?: (id: string) => void
+  onAdd?: () => void
+  onDateSelect?: (date: string) => void
   entryLabel?: string
   loading?: boolean
 }) {
@@ -34,14 +39,22 @@ export function TaskCalendar({
   const cells = monthCells(month)
   const label = `${Number(month.slice(0, 4))}년 ${Number(month.slice(5))}월`
   const byDate = new Map<string, CalendarEntry[]>()
-  for (const entry of entries) byDate.set(entry.dueDate, [...(byDate.get(entry.dueDate) ?? []), entry])
-  const count = entries.filter((entry) => entry.dueDate.startsWith(month)).length
+  for (const entry of entries) {
+    for (const cell of cells) {
+      if (cell.inMonth && cell.date >= entry.dueDate && cell.date <= (entry.endsOn ?? entry.dueDate))
+        byDate.set(cell.date, [...(byDate.get(cell.date) ?? []), entry])
+    }
+  }
+  const monthStart = `${month}-01`
+  const nextMonthStart = `${shiftMonth(month, 1)}-01`
+  const count = entries.filter((entry) => entry.dueDate < nextMonthStart && (entry.endsOn ?? entry.dueDate) >= monthStart).length
   return (
     <div className="task-calendar" aria-busy={loading}>
       <div className="calendar-toolbar">
-        <h3 id={id} aria-live="polite">
-          {label}
-        </h3>
+        <div className="calendar-title-actions">
+          <h3 id={id} aria-live="polite">{label}</h3>
+          {onAdd && <button type="button" className="btn btn-primary" onClick={onAdd}>+ 일정</button>}
+        </div>
         <div className="calendar-navigation">
           <button
             type="button"
@@ -91,14 +104,15 @@ export function TaskCalendar({
                       .filter(Boolean)
                       .join(' ')}
                   >
-                    <time
-                      dateTime={cell.date}
-                      aria-current={cell.date === today ? 'date' : undefined}
-                      className="calendar-date"
-                    >
-                      {cell.day}
-                      {cell.date === today && <span> 오늘</span>}
-                    </time>
+                    {cell.inMonth && onDateSelect ? (
+                      <button type="button" className="calendar-date calendar-date-button" aria-label={`${cell.date} 일정 추가`} onClick={() => onDateSelect(cell.date)}>
+                        {cell.day}{cell.date === today && <span> 오늘</span>}
+                      </button>
+                    ) : (
+                      <time dateTime={cell.date} aria-current={cell.date === today ? 'date' : undefined} className="calendar-date">
+                        {cell.day}{cell.date === today && <span> 오늘</span>}
+                      </time>
+                    )}
                     {cell.inMonth && (
                       <ul className="calendar-events">
                         {(byDate.get(cell.date) ?? []).map((entry) => {
@@ -114,7 +128,7 @@ export function TaskCalendar({
                             </>
                           )
                           const className = `calendar-event${entry.status === 'done' ? ' is-complete' : overdue ? ' is-overdue' : ''}`
-                          const accessibleName = `${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''} · ${entry.dueDate}까지${entry.status ? ` · ${STATUS[entry.status]}` : ''}`
+                          const accessibleName = `${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''} · ${entry.dueDate}${entry.endsOn && entry.endsOn !== entry.dueDate ? `부터 ${entry.endsOn}까지` : '까지'}${entry.status ? ` · ${STATUS[entry.status]}` : ''}`
                           return (
                             <li key={entry.id}>
                               {entry.href ? (

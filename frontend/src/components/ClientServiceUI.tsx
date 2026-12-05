@@ -60,7 +60,7 @@ export function ActionForm({
     }
   }
   return (
-    <form className={`cs-form ${className}`} aria-label={title} onSubmit={(e) => void submit(e)}>
+    <form className={`cs-form ${className}`} aria-label={title} aria-busy={pending} onSubmit={(e) => void submit(e)}>
       <h3>{title}</h3>
       {children}
       <ErrorNotice error={error} />

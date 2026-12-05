@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monthCells, shiftMonth } from './calendar'
+import { monthCells, projectCalendarDays, shiftMonth } from './calendar'
 
 describe('monthly calendar dates', () => {
   it('navigates across year boundaries', () => {
@@ -18,5 +18,15 @@ describe('monthly calendar dates', () => {
     expect(dates[0]!.date).toBe('2026-08-01')
     expect(dates.at(-1)!.date).toBe('2026-08-31')
     expect(new Set(dates.map((cell) => cell.date)).size).toBe(31)
+  })
+  it('keeps a multi-day project event visible across the month boundary', () => {
+    expect(projectCalendarDays('2026-12-31T23:00:00+09:00', '2027-01-02T10:00:00+09:00')).toEqual({
+      dueDate: '2026-12-31',
+      endsOn: '2027-01-02',
+    })
+    expect(projectCalendarDays('2026-12-31T23:00:00+09:00', '2027-01-01T00:00:00+09:00')).toEqual({
+      dueDate: '2026-12-31',
+      endsOn: '2026-12-31',
+    })
   })
 })

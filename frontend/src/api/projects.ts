@@ -55,10 +55,11 @@ export function useProject(id: string, enabled = true) {
   })
 }
 
-export function useTasks(projectId: string) {
+export function useTasks(projectId: string, enabled = true) {
   return useQuery({
     queryKey: keys.tasks(projectId),
     refetchInterval: 10_000,
+    enabled: enabled && !!projectId,
     queryFn: () => api<Task[]>('GET', `/projects/${projectId}/tasks`),
   })
 }

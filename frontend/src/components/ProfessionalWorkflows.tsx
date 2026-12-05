@@ -52,6 +52,7 @@ const actions: Record<string, string> = {
   received: '자료 수신 확인',
 }
 const day = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
+const DELIVERY_MODES: Record<string, string[]> = { web: ['web_url', 'design_link'], android: ['apk', 'play_internal', 'expo_build', 'expo_local'], ios: ['testflight', 'expo_build', 'expo_local'] }
 const display = (value: string, type?: string) =>
   type === 'datetime-local' && value
     ? new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })
@@ -159,6 +160,12 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
                 </div>
               ))}
           </dl>
+          {record.kind === 'developer_preview' && record.payload.preview_url?.startsWith('https://') && (
+            <a className="btn btn-secondary" href={record.payload.preview_url} target="_blank" rel="noopener noreferrer">테스트 링크 열기</a>
+          )}
+          {record.kind === 'interpreter_session' && record.payload.actual_minutes && (
+            <p role="status">실시 {record.payload.actual_minutes}분 · 연장 {record.payload.extra_minutes}분 · 확인 요청 금액 {Number(record.payload.extra_amount ?? 0).toLocaleString('ko-KR')}원</p>
+          )}
           {record.payload.task_id && <Link to={`/client/projects/${id}?tab=schedule`}>연결 작업 확인</Link>}
           {record.payload.delivery_id && (
             <Link to={`/client/projects/${id}?tab=deliveries`}>연결 결과물 검수</Link>
@@ -273,6 +280,9 @@ function RecordEditor({
   files: { id: string; title: string }[]
   onSaved: () => void
 }) {
+  const [platform, setPlatform] = useState(record?.payload.platform ?? 'web')
+  const [deliveryMode, setDeliveryMode] = useState(record?.payload.delivery_mode ?? 'web_url')
+  const onPlatformChange = (value: string) => { setPlatform(value); setDeliveryMode(DELIVERY_MODES[value]?.[0] ?? '') }
   async function save(form: FormData) {
     const payload: Record<string, string> = {}
     for (const field of definition.fields) {
@@ -309,6 +319,10 @@ function RecordEditor({
           all={all}
           project={project}
           files={files}
+          platform={platform}
+          deliveryMode={deliveryMode}
+          onPlatformChange={onPlatformChange}
+          onDeliveryModeChange={setDeliveryMode}
         />
       ))}
     </ActionForm>
@@ -320,15 +334,28 @@ function WorkflowField({
   all,
   project,
   files,
+  platform,
+  deliveryMode,
+  onPlatformChange,
+  onDeliveryModeChange,
 }: {
   field: Field
   value: string
   all: RecordItem[]
   project: ClientProject
   files: { id: string; title: string }[]
+  platform: string
+  deliveryMode: string
+  onPlatformChange: (value: string) => void
+  onDeliveryModeChange: (value: string) => void
 }) {
   const { key, label, type, optional } = field
+  const needsFile = deliveryMode === 'apk'
+  if (key === 'preview_url' && needsFile) return null
+  if (key === 'attachment_id' && !needsFile && platform !== 'ios') return null
+  if (['available_until', 'network_requirements', 'api_access'].includes(key) && deliveryMode !== 'expo_local') return null
   let choices = field.options
+  if (key === 'delivery_mode') choices = choices?.filter(([mode]) => (DELIVERY_MODES[platform] ?? []).includes(mode))
   if (key === 'attachment_id') choices = files.map((f) => [f.id, f.title])
   if (key === 'lesson_id') choices = all.filter((r) => r.kind === 'lesson').map((r) => [r.id, r.title])
   if (key === 'related_id')
@@ -339,9 +366,9 @@ function WorkflowField({
   return (
     <label>
       {label}
-      {optional ? ' (선택)' : ' (필수)'}
+      {optional && !(key === 'preview_url' || (key === 'attachment_id' && needsFile) || (deliveryMode === 'expo_local' && ['available_until', 'network_requirements', 'api_access'].includes(key))) ? ' (선택)' : ' (필수)'}
       {choices ? (
-        <select name={key} required={!optional} defaultValue={value}>
+        <select name={key} required={!optional || key === 'preview_url' || (key === 'attachment_id' && needsFile)} value={key === 'platform' ? platform : key === 'delivery_mode' ? deliveryMode : undefined} defaultValue={key === 'platform' || key === 'delivery_mode' ? undefined : value} onChange={key === 'platform' ? (e) => onPlatformChange(e.target.value) : key === 'delivery_mode' ? (e) => onDeliveryModeChange(e.target.value) : undefined}>
           <option value="">선택하세요</option>
           {choices.map(([v, text]) => (
             <option key={v} value={v}>
@@ -353,13 +380,13 @@ function WorkflowField({
         <input
           name={key}
           type={type}
-          required={!optional}
+          required={!optional || key === 'preview_url' || (deliveryMode === 'expo_local' && ['available_until', 'network_requirements', 'api_access'].includes(key))}
           min={type === 'number' ? 0 : undefined}
           step={type === 'number' ? 1 : undefined}
           defaultValue={type === 'datetime-local' && value ? value.slice(0, 16) : value}
         />
       ) : (
-        <textarea name={key} required={!optional} maxLength={10000} defaultValue={value} />
+        <textarea name={key} required={!optional || (deliveryMode === 'expo_local' && ['available_until', 'network_requirements', 'api_access'].includes(key))} maxLength={10000} defaultValue={value} />
       )}
     </label>
   )
@@ -375,6 +402,9 @@ const descriptions: Record<string, string> = {
   advisory: '자문 제공량·수행량·잔여 회차와 시간을 관리합니다.',
   requirement: '요청 목적·우선순위·수용 조건을 작업·결과물과 연결합니다.',
   change: '변경 전후 내용과 일정·비용 영향을 고객에게 확인받습니다.',
+  developer_preview: '웹 미리보기·APK·Play 내부 테스트·Expo·TestFlight·IPA의 전달 경로와 빌드를 기록합니다.',
+  interpreter_brief: '언어·방식·장소·시간·준비 자료를 고객과 합의합니다.',
+  interpreter_session: '실제 통역 시간과 연장 단위·금액을 계산해 고객에게 확인받습니다.',
 }
 function FeatureSettings({ id, data }: { id: string; data: Records }) {
   const [selected, setSelected] = useState(data.enabled_features)

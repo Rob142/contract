@@ -21,7 +21,7 @@ import { syncDefaultLlmMode } from '../lib/settingsSync'
 
 type FormState = {
   name: string
-  job_type: JobType
+  job_type: JobType | null
   default_llm_mode: LlmMode
   issuer_name: string
   issuer_display_name: string
@@ -82,7 +82,7 @@ function toForm(user: User): FormState {
 function diff(form: FormState, saved: FormState): UserUpdate {
   const changes: UserUpdate = {}
   if (form.name.trim() !== saved.name) changes.name = form.name.trim()
-  if (form.job_type !== saved.job_type) changes.job_type = form.job_type
+  if (form.job_type && form.job_type !== saved.job_type) changes.job_type = form.job_type
   if (form.default_llm_mode !== saved.default_llm_mode) changes.default_llm_mode = form.default_llm_mode
   for (const key of OPTIONAL_TEXT_FIELDS) {
     const value = form[key].trim()
@@ -183,7 +183,7 @@ export function SettingsPage() {
               <span className="avatar avatar-lg">{avatarInitial(saved.name)}</span>
               <div>
                 <strong>{saved.name}</strong>
-                <span>프리랜서 {JOB_TYPE_LABELS[saved.job_type]}</span>
+                <span>{saved.job_type ? `프리랜서 ${JOB_TYPE_LABELS[saved.job_type]}` : '클라이언트 · 직업군 없음'}</span>
               </div>
             </div>
             <div className="form-grid">
@@ -197,8 +197,8 @@ export function SettingsPage() {
               />
               <SelectField
                 label="기본 직업군"
-                options={JOB_OPTIONS}
-                value={form.job_type}
+                options={form.job_type ? JOB_OPTIONS : [{ value: '', label: '프리랜서 직업군 선택' }, ...JOB_OPTIONS]}
+                value={form.job_type ?? ''}
                 onChange={(e) => set('job_type', e.target.value as JobType)}
               />
               <TextField
@@ -279,7 +279,7 @@ export function SettingsPage() {
           <div className="form-grid">
             <TextField
               label="기본 검토 직업군"
-              value={JOB_TYPE_LABELS[form.job_type]}
+              value={form.job_type ? JOB_TYPE_LABELS[form.job_type] : '직업군 미선택'}
               readOnly
               hint="프로필의 기본 직업군을 따라요."
             />

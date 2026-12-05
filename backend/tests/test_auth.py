@@ -27,6 +27,28 @@ def test_register_logs_in_and_returns_profile(client: TestClient) -> None:
     assert me.json()["id"] == user["id"]
 
 
+def test_client_registration_does_not_store_freelancer_occupation(client: TestClient) -> None:
+    response = client.post(
+        f"{API}/auth/register",
+        json={
+            "name": "Client",
+            "email": "client-no-job@example.com",
+            "password": "password123",
+            "preferred_mode": "client",
+            "job_type": "design",  # An older signup page may still submit this field.
+            "agree_terms": True,
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["job_type"] is None
+    assert client.get(f"{API}/users/me").json()["job_type"] is None
+    new_project = client.post(
+        f"{API}/projects",
+        json={"name": "Project", "new_client_name": "Customer", "contract_amount": "0"},
+    )
+    assert new_project.status_code == 422
+
+
 def test_session_cookie_flags(client: TestClient) -> None:
     res = client.post(
         f"{API}/auth/register",

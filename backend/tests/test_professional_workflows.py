@@ -14,6 +14,32 @@ def connected(client):
     return values
 
 
+def test_translation_specialty_controls_interpreter_defaults(client):
+    owner, _ = actor(client, "translation-specialty@example.com", "freelancer")
+    project = owner.post(
+        "/api/v1/projects",
+        json=dict(
+            name="번역 프로젝트", new_client_name="고객", job_type="translation", specialty="translation"
+        ),
+    )
+    assert project.status_code == 201, project.text
+    pid = project.json()["id"]
+    path = P + f"/projects/{pid}/professional-records"
+    assert "interpreter_brief" not in owner.get(path).json()["enabled_features"]
+    updated = owner.patch(
+        f"/api/v1/projects/{pid}",
+        json=dict(specialty="interpretation", version=project.json()["version"]),
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["specialty"] == "interpretation"
+    assert "interpreter_brief" in owner.get(path).json()["enabled_features"]
+    invalid = owner.patch(
+        f"/api/v1/projects/{pid}",
+        json=dict(job_type="design", specialty="interpretation", version=updated.json()["version"]),
+    )
+    assert invalid.status_code == 422
+
+
 def brief():
     return dict(
         kind="education_brief",

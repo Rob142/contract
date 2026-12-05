@@ -204,12 +204,44 @@ class SelectionIn(BaseModel):
     raw: str = Field(min_length=1, max_length=20000)
     requester_name: str | None = Field(default=None, min_length=1, max_length=50)
     note: str | None = Field(default=None, max_length=500)
+    expected_file_ids: list[UUID] | None = Field(default=None, max_length=2000)
+    confirm_overage: bool = False
+
+
+class PhotoCatalogIn(BaseModel):
+    raw: str = Field(min_length=1, max_length=100000)
+
+
+class PhotoSourceOut(BaseModel):
+    id: UUID
+    source: str
+    filename: str
+    number: int | None
+
+
+class PhotoCatalogOut(BaseModel):
+    files: list[PhotoSourceOut]
+
+
+class SelectionIssue(BaseModel):
+    token: str
+    reason: Literal["catalog_missing", "invalid", "unregistered", "ambiguous", "duplicate"]
+    candidates: list[str] = Field(default_factory=list)
+
+
+class SelectionPreview(BaseModel):
+    files: list[PhotoSourceOut]
+    issues: list[SelectionIssue]
+    count: int
+    over: int
+    valid: bool
 
 
 class SelectionOut(BaseModel):
     id: UUID
     requester_name: str
     numbers: list[int]
+    files: list[dict[str, str | int | None]] = Field(default_factory=list)
     count: int
     note: str | None
     created_at: datetime

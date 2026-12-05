@@ -33,6 +33,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
   const deleteItem = useDeleteChecklistItem(projectId, task.id)
 
   const [title, setTitle] = useState(task.title)
+  const [memo, setMemo] = useState(task.memo ?? '')
   const [label, setLabel] = useState(task.label ?? '')
   const [dueDate, setDueDate] = useState(task.due_date ?? '')
   // 사진 프로젝트: 마감일을 촬영일 + N일로 정한다 (빈 값이면 직접 정한 마감일)
@@ -48,11 +49,13 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
 
   const dirty =
     title.trim() !== task.title ||
+    memo.trim() !== (task.memo ?? '') ||
     label.trim() !== (task.label ?? '') ||
     dueDate !== (task.due_date ?? '') ||
     offset !== initialOffset
   // 저장 안 한 제목·분류·마감일 또는 아직 추가하지 않은 체크리스트 입력이 있으면 닫기 전에 묻는다
   const close = () => {
+    if (update.isPending || move.isPending || remove.isPending || addItem.isPending || toggleItem.isPending || deleteItem.isPending) return
     if (confirmDiscard(dirty || newItem.trim() !== '')) onClose()
   }
   const error = update.error ?? move.error ?? remove.error ?? addItem.error ?? toggleItem.error ?? deleteItem.error
@@ -64,6 +67,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
       {
         id: task.id,
         title: title.trim(),
+        memo: memo.trim() || null,
         label: label.trim() || null,
         ...(useShoot ? { shoot_offset_days: Number(offset) } : { due_date: dueDate || null }),
         version: task.version,
@@ -113,6 +117,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
           fieldClassName="span-2"
         />
         <TextField label="분류" placeholder="디자인, 납품 등" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={20} />
+        <label className="field span-2"><span className="field-label">작업 메모</span><textarea className="input" value={memo} maxLength={5000} rows={4} onChange={(e) => setMemo(e.target.value)} placeholder="작업 범위와 확인할 내용을 적어 주세요." /></label>
         <TextField
           label="마감일"
           type="date"

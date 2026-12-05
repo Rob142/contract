@@ -31,6 +31,8 @@ export type Pin = S['PinOut']
 export type PinInput = S['PinIn']
 export type Selection = S['SelectionOut']
 export type SelectionState = S['SelectionState']
+export type PhotoCatalog = S['PhotoCatalogOut']
+export type SelectionPreview = S['SelectionPreview']
 
 export const sharingKeys = {
   link: (projectId: string) => ['sharing', 'link', projectId] as const,
@@ -46,6 +48,7 @@ export const sharingKeys = {
   portfolio: ['portfolio'] as const,
   // 'projects' 아래에 두어 프로젝트(포함 컷 수)를 고치면 같이 새로 불러온다
   selection: (projectId: string) => ['projects', 'selection', projectId] as const,
+  photoSources: (projectId: string) => ['projects', 'photo-sources', projectId] as const,
   drafts: (projectId: string) => ['sharing', 'drafts', projectId] as const,
 }
 
@@ -169,6 +172,28 @@ export function useSelection(projectId: string, enabled = true) {
   })
 }
 
+export function usePhotoSources(projectId: string) {
+  return useQuery({
+    queryKey: sharingKeys.photoSources(projectId),
+    queryFn: () => api<PhotoCatalog>('GET', `/projects/${projectId}/photo-sources`),
+  })
+}
+
+export function useSavePhotoSources(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (raw: string) => api<PhotoCatalog>('PUT', `/projects/${projectId}/photo-sources`, { raw }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: sharingKeys.photoSources(projectId) }),
+  })
+}
+
+export function usePublicPhotoSources(token: string) {
+  return useQuery({
+    queryKey: ['public-photo-sources', token],
+    queryFn: () => api<PhotoCatalog>('GET', `/public/p/${token}/photo-sources`),
+  })
+}
+
 // ---------------------------------------------------------------- 시안 보드·핀 피드백
 export function useDraftBoard(projectId: string) {
   return useQuery({
@@ -275,13 +300,18 @@ export function usePublicActions(token: string) {
       onSuccess: refresh,
     }),
     selection: useMutation({
-      mutationFn: ({ raw, name, note }: { raw: string; name?: string; note?: string }) =>
+      mutationFn: ({ raw, name, note, expectedFileIds, confirmOverage }: { raw: string; name?: string; note?: string; expectedFileIds?: string[]; confirmOverage?: boolean }) =>
         api<SelectionState>('POST', `/public/p/${token}/selections`, {
           raw,
           requester_name: name || null,
           note: note || null,
+          expected_file_ids: expectedFileIds ?? null,
+          confirm_overage: confirmOverage ?? false,
         }),
       onSuccess: refresh,
+    }),
+    selectionPreview: useMutation({
+      mutationFn: (raw: string) => api<SelectionPreview>('POST', `/public/p/${token}/selections/preview`, { raw }),
     }),
   }
 }

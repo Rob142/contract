@@ -5196,6 +5196,10 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .dashboard-calendar-layout { display: grid; gap: 24px; }
 .calendar-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .calendar-toolbar h3 { margin: 0; font-size: 20px; }
+.calendar-title-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.calendar-date-button { padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; text-align: left; width: 100%; }
+.calendar-date-button:hover { color: var(--color-primary-text); text-decoration: underline; }
+.calendar-date-button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .calendar-navigation { display: flex; gap: 6px; }
 .calendar-navigation .btn { min-height: 40px; min-width: 40px; }
 .calendar-scroll { overflow-x: auto; border: 1px solid var(--color-border); border-radius: 10px; }

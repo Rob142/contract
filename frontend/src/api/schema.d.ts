@@ -198,6 +198,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/project-calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Month */
+        get: operations["list_month_api_v1_project_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/calendar-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Event */
+        post: operations["create_event_api_v1_projects__project_id__calendar_events_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/calendar-events/{event_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Event */
+        post: operations["decide_event_api_v1_projects__project_id__calendar_events__event_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/calendar-events/{event_id}/revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose Revision */
+        post: operations["propose_revision_api_v1_projects__project_id__calendar_events__event_id__revision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/calendar-events/{event_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Pending */
+        post: operations["cancel_pending_api_v1_projects__project_id__calendar_events__event_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clients": {
         parameters: {
             query?: never;
@@ -1208,6 +1293,24 @@ export interface paths {
         patch: operations["update_pin_api_v1_pins__pin_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/photo-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Photo Sources */
+        get: operations["read_photo_sources_api_v1_projects__project_id__photo_sources_get"];
+        /** Update Photo Sources */
+        put: operations["update_photo_sources_api_v1_projects__project_id__photo_sources_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/selection": {
         parameters: {
             query?: never;
@@ -1367,6 +1470,40 @@ export interface paths {
          * @description 사진 셀렉 번호를 받는다. 다시 보내면 새 셀렉이 현재 셀렉이 된다 (이전 것은 기록으로 남는다).
          */
         post: operations["send_selection_api_v1_public_p__token__selections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/p/{token}/photo-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Photo Sources */
+        get: operations["public_photo_sources_api_v1_public_p__token__photo_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/p/{token}/selections/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Selection */
+        post: operations["preview_selection_api_v1_public_p__token__selections_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2879,6 +3016,14 @@ export interface components {
             /** Todos */
             todos: components["schemas"]["Todo"][];
         };
+        /** DecisionIn */
+        DecisionIn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accepted" | "declined";
+        };
         /** DeliveryIn */
         DeliveryIn: {
             /** Title */
@@ -2961,56 +3106,6 @@ export interface components {
             created_at: string;
             /** Pins */
             pins: components["schemas"]["PinOut"][];
-        };
-        /** EventIn */
-        EventIn: {
-            /** Title */
-            title: string;
-            /**
-             * Notes
-             * @default
-             */
-            notes: string;
-            /**
-             * Scheduled On
-             * Format: date
-             */
-            scheduled_on: string;
-            /**
-             * Is Done
-             * @default false
-             */
-            is_done: boolean;
-        };
-        /** EventOut */
-        EventOut: {
-            /** Title */
-            title: string;
-            /**
-             * Notes
-             * @default
-             */
-            notes: string;
-            /**
-             * Scheduled On
-             * Format: date
-             */
-            scheduled_on: string;
-            /**
-             * Is Done
-             * @default false
-             */
-            is_done: boolean;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
         };
         /** EventUpdate */
         EventUpdate: {
@@ -4083,6 +4178,30 @@ export interface components {
              */
             invoice_id?: string | null;
         };
+        /** PhotoCatalogIn */
+        PhotoCatalogIn: {
+            /** Raw */
+            raw: string;
+        };
+        /** PhotoCatalogOut */
+        PhotoCatalogOut: {
+            /** Files */
+            files: components["schemas"]["PhotoSourceOut"][];
+        };
+        /** PhotoSourceOut */
+        PhotoSourceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Source */
+            source: string;
+            /** Filename */
+            filename: string;
+            /** Number */
+            number: number | null;
+        };
         /** PinIn */
         PinIn: {
             /** X */
@@ -4421,6 +4540,8 @@ export interface components {
             new_client_name?: string | null;
             /** Job Type */
             job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            /** Specialty */
+            specialty?: ("translation" | "interpretation") | null;
             /** Start Date */
             start_date?: string | null;
             /** Due Date */
@@ -4456,6 +4577,8 @@ export interface components {
              * @enum {string}
              */
             job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Specialty */
+            specialty?: ("translation" | "interpretation") | null;
             /**
              * Status
              * @enum {string}
@@ -4617,6 +4740,8 @@ export interface components {
              * @enum {string}
              */
             job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Specialty */
+            specialty?: ("translation" | "interpretation") | null;
             /**
              * Status
              * @enum {string}
@@ -4660,6 +4785,8 @@ export interface components {
             client_id?: string | null;
             /** Job Type */
             job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            /** Specialty */
+            specialty?: ("translation" | "interpretation") | null;
             /** Start Date */
             start_date?: string | null;
             /** Due Date */
@@ -4890,18 +5017,15 @@ export interface components {
             /** Password */
             password: string;
             /**
-             * Job Type
-             * @enum {string}
-             */
-            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
-            /** Agree Terms */
-            agree_terms: boolean;
-            /**
              * Preferred Mode
              * @default freelancer
              * @enum {string}
              */
             preferred_mode: "freelancer" | "client";
+            /** Job Type */
+            job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            /** Agree Terms */
+            agree_terms: boolean;
         };
         /** RequestTaskIn */
         RequestTaskIn: {
@@ -5109,6 +5233,25 @@ export interface components {
             requester_name?: string | null;
             /** Note */
             note?: string | null;
+            /** Expected File Ids */
+            expected_file_ids?: string[] | null;
+            /**
+             * Confirm Overage
+             * @default false
+             */
+            confirm_overage: boolean;
+        };
+        /** SelectionIssue */
+        SelectionIssue: {
+            /** Token */
+            token: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "catalog_missing" | "invalid" | "unregistered" | "ambiguous" | "duplicate";
+            /** Candidates */
+            candidates?: string[];
         };
         /** SelectionOut */
         SelectionOut: {
@@ -5121,6 +5264,10 @@ export interface components {
             requester_name: string;
             /** Numbers */
             numbers: number[];
+            /** Files */
+            files?: {
+                [key: string]: string | number | null;
+            }[];
             /** Count */
             count: number;
             /** Note */
@@ -5130,6 +5277,19 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** SelectionPreview */
+        SelectionPreview: {
+            /** Files */
+            files: components["schemas"]["PhotoSourceOut"][];
+            /** Issues */
+            issues: components["schemas"]["SelectionIssue"][];
+            /** Count */
+            count: number;
+            /** Over */
+            over: number;
+            /** Valid */
+            valid: boolean;
         };
         /** SelectionState */
         SelectionState: {
@@ -5211,6 +5371,8 @@ export interface components {
         TaskCreate: {
             /** Title */
             title: string;
+            /** Memo */
+            memo?: string | null;
             /** Label */
             label?: string | null;
             /**
@@ -5262,6 +5424,8 @@ export interface components {
             project_id: string;
             /** Title */
             title: string;
+            /** Memo */
+            memo?: string | null;
             /** Label */
             label: string | null;
             /**
@@ -5300,6 +5464,8 @@ export interface components {
         TaskUpdate: {
             /** Title */
             title?: string | null;
+            /** Memo */
+            memo?: string | null;
             /** Label */
             label?: string | null;
             /** Due Date */
@@ -5419,11 +5585,8 @@ export interface components {
             email: string;
             /** Name */
             name: string;
-            /**
-             * Job Type
-             * @enum {string}
-             */
-            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Job Type */
+            job_type: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
             /**
              * Preferred Mode
              * @default freelancer
@@ -5575,6 +5738,134 @@ export interface components {
         WorkspaceIn: {
             /** Name */
             name: string;
+        };
+        /** EventIn */
+        app__api__routes__personal_calendar__EventIn: {
+            /** Title */
+            title: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /**
+             * Scheduled On
+             * Format: date
+             */
+            scheduled_on: string;
+            /**
+             * Is Done
+             * @default false
+             */
+            is_done: boolean;
+        };
+        /** EventOut */
+        app__api__routes__personal_calendar__EventOut: {
+            /** Title */
+            title: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /**
+             * Scheduled On
+             * Format: date
+             */
+            scheduled_on: string;
+            /**
+             * Is Done
+             * @default false
+             */
+            is_done: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** EventIn */
+        app__api__routes__project_calendar__EventIn: {
+            /** Title */
+            title: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Visibility
+             * @default private
+             * @enum {string}
+             */
+            visibility: "private" | "shared";
+        };
+        /** EventOut */
+        app__api__routes__project_calendar__EventOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Client Name */
+            client_name: string;
+            /** Title */
+            title: string;
+            /** Notes */
+            notes: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Visibility
+             * @enum {string}
+             */
+            visibility: "private" | "shared";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "accepted" | "pending" | "declined" | "cancelled";
+            /** Responded By */
+            responded_by: string | null;
+            /** Responded At */
+            responded_at: string | null;
+            /** Supersedes Event Id */
+            supersedes_event_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** QuoteIn */
         app__schemas__client_service__QuoteIn: {
@@ -5957,6 +6248,177 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpcomingTask"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_month_api_v1_project_calendar_get: {
+        parameters: {
+            query: {
+                month: string;
+                project_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__routes__project_calendar__EventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_event_api_v1_projects__project_id__calendar_events_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__routes__project_calendar__EventIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__routes__project_calendar__EventOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_event_api_v1_projects__project_id__calendar_events__event_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__routes__project_calendar__EventOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_revision_api_v1_projects__project_id__calendar_events__event_id__revision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__routes__project_calendar__EventIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__routes__project_calendar__EventOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_pending_api_v1_projects__project_id__calendar_events__event_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__routes__project_calendar__EventOut"];
                 };
             };
             /** @description Validation Error */
@@ -8261,6 +8723,72 @@ export interface operations {
             };
         };
     };
+    read_photo_sources_api_v1_projects__project_id__photo_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoCatalogOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_photo_sources_api_v1_projects__project_id__photo_sources_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoCatalogIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoCatalogOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_selection_api_v1_projects__project_id__selection_get: {
         parameters: {
             query?: never;
@@ -8553,6 +9081,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SelectionState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_photo_sources_api_v1_public_p__token__photo_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoCatalogOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_selection_api_v1_public_p__token__selections_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelectionPreview"];
                 };
             };
             /** @description Validation Error */
@@ -10455,7 +11049,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventOut"][];
+                    "application/json": components["schemas"]["app__api__routes__personal_calendar__EventOut"][];
                 };
             };
             /** @description Validation Error */
@@ -10478,7 +11072,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EventIn"];
+                "application/json": components["schemas"]["app__api__routes__personal_calendar__EventIn"];
             };
         };
         responses: {
@@ -10488,7 +11082,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventOut"];
+                    "application/json": components["schemas"]["app__api__routes__personal_calendar__EventOut"];
                 };
             };
             /** @description Validation Error */
@@ -10523,7 +11117,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EventOut"];
+                    "application/json": components["schemas"]["app__api__routes__personal_calendar__EventOut"];
                 };
             };
             /** @description Validation Error */

@@ -1,7 +1,9 @@
 import { ProfessionalWorkflows } from '../components/ProfessionalWorkflows'
 import { ProjectConversation } from '../components/ProjectConversation'
 import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
+import { api } from '../api/client'
 import { cs, useCS, type ClientProject, type Grant, type Invitation, type Member } from '../api/clientService'
 import {
   ActionForm,
@@ -15,9 +17,12 @@ import {
   str,
 } from '../components/ClientServiceUI'
 import { TaskCalendar } from '../components/TaskCalendar'
+import { Dialog } from '../components/Dialog'
 import { QuoteDetails } from './InquiriesView'
+import { projectCalendarDays } from '../lib/calendar'
 
 const todayKey = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
+type ProjectEvent = { id: string; project_id: string; title: string; notes: string; starts_at: string; ends_at: string; visibility: 'private' | 'shared'; state: 'accepted' | 'pending' | 'declined' | 'cancelled'; client_name: string; supersedes_event_id: string | null }
 export function ClientProjectView({
   id,
   section,
@@ -57,6 +62,19 @@ export function ClientProjectView({
       { replace: true },
     )
   const [month, setMonth] = useState(todayKey().slice(0, 7))
+  const [addingDate, setAddingDate] = useState<string | null>(null)
+  const [revisionOf, setRevisionOf] = useState<ProjectEvent | null>(null)
+  const [selectedEvent, setSelectedEvent] = useState<ProjectEvent | null>(null)
+  const [decisionError, setDecisionError] = useState<unknown>(null)
+  const qc = useQueryClient()
+  const eventMonth = params.get('task')
+    ? (result.data?.tasks.find((t) => t.id === params.get('task'))?.due_date?.slice(0, 7) ?? month)
+    : month
+  const events = useQuery({
+    queryKey: ['project-calendar', id, eventMonth],
+    queryFn: () => api<ProjectEvent[]>('GET', `/project-calendar?month=${eventMonth}&project_id=${id}`),
+    enabled: tab === 'schedule',
+  })
   const p = result.data
   if (result.isPending) return <p role="status">프로젝트를 불러오는 중…</p>
   if (result.error || !p) return <ErrorNotice error={result.error ?? new Error()} />
@@ -153,18 +171,22 @@ export function ClientProjectView({
         <section className="cs-card">
           <h3>프로젝트 공유 일정</h3>
           <p className="cs-note">
-            이 프로젝트의 마감 일정은 담당 프리랜서와 초대된 클라이언트가 함께 봅니다. 대시보드에 등록한 개인
-            일정은 이곳에 표시되지 않습니다.
+            작업 마감과 프로젝트 일정입니다. 비공개 일정은 담당 프리랜서만 보고, 공유 일정은 고객 확인 후 확정됩니다.
           </p>
+          <ErrorNotice error={events.error} />
           <TaskCalendar
-            month={
-              params.get('task')
-                ? (p.tasks.find((t) => t.id === params.get('task'))?.due_date?.slice(0, 7) ?? month)
-                : month
-            }
+            month={eventMonth}
             onMonthChange={setMonth}
             today={todayKey()}
+            onAdd={p.owner && p.status !== 'archived' ? () => { setRevisionOf(null); setAddingDate(todayKey().startsWith(eventMonth) ? todayKey() : `${eventMonth}-01`) } : undefined}
+            onDateSelect={p.owner && p.status !== 'archived' ? (date) => { setRevisionOf(null); setAddingDate(date) } : undefined}
             entries={[
+              ...(events.data ?? []).filter((e) => e.state === 'accepted' || (p.owner && e.state === 'pending')).map((e) => ({
+                id: e.id,
+                title: e.title,
+                ...projectCalendarDays(e.starts_at, e.ends_at),
+                subtitle: `${e.visibility === 'private' ? '나만 보기' : '고객 공유'} · ${e.state === 'pending' ? '확인 대기' : e.state === 'accepted' ? '확정' : '거절'}`,
+              })),
               ...(professional.data?.records ?? [])
                 .filter((r) => professional.data?.enabled_features.includes(r.kind))
                 .flatMap((r) => {
@@ -224,12 +246,64 @@ export function ClientProjectView({
                 })),
             ]}
             onOpen={(entryId) => {
-              if (professional.data?.records.some((r) => entryId === r.id || entryId === r.id + '-review'))
+              const calendarEvent = events.data?.find((e) => e.id === entryId)
+              if (calendarEvent) setSelectedEvent(calendarEvent)
+              else if (professional.data?.records.some((r) => entryId === r.id || entryId === r.id + '-review'))
                 setTab('professional')
               else if (p.deliveries.some((d) => d.id === entryId)) setTab('deliveries')
               else if (p.owner) onTaskOpen?.(entryId)
             }}
           />
+          {(events.data ?? []).filter((e) => e.state === 'pending' && !p.owner).map((e) => (
+            <div key={e.id} className="cs-note"><strong>고객 확인 대기: {e.title}</strong> · {new Date(e.starts_at).toLocaleString('ko-KR')}{e.supersedes_event_id && ' · 기존 일정 변경 제안'} <button type="button" className="btn btn-secondary" onClick={() => setSelectedEvent(e)}>제안 확인</button></div>
+          ))}
+          {p.owner && (events.data ?? []).some((e) => e.state === 'declined' || e.state === 'cancelled') && (
+            <details><summary>거절·취소된 일정 이력</summary>{events.data?.filter((e) => e.state === 'declined' || e.state === 'cancelled').map((e) => <p key={e.id}>{e.title} · {new Date(e.starts_at).toLocaleString('ko-KR')} · {e.state === 'declined' ? '거절' : '취소'}</p>)}</details>
+          )}
+          {addingDate && p.owner && (
+            <Dialog open guardUnsaved title={revisionOf ? '프로젝트 일정 변경 제안' : '프로젝트 일정 추가'} onClose={() => { setAddingDate(null); setRevisionOf(null) }}>
+              <ActionForm title={revisionOf ? '고객에게 새 일정 확인 요청' : '프로젝트에 연결할 일정'} label={revisionOf ? '변경 제안 보내기' : '일정 저장'} onSubmit={async (d) => {
+                const date = str(d, 'date')
+                const startsAt = new Date(`${date}T${str(d, 'start_time')}:00+09:00`)
+                const endsAt = new Date(`${date}T${str(d, 'end_time')}:00+09:00`)
+                await api('POST', revisionOf ? `/projects/${id}/calendar-events/${revisionOf.id}/revision` : `/projects/${id}/calendar-events`, {
+                  title: str(d, 'title'), notes: str(d, 'notes'), starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), visibility: str(d, 'visibility'),
+                })
+                await qc.invalidateQueries({ queryKey: ['project-calendar'] })
+                setMonth(date.slice(0, 7))
+                setAddingDate(null)
+                setRevisionOf(null)
+              }}>
+                <p className="field-hint">{revisionOf ? `기존 확정 일정 ${new Date(revisionOf.starts_at).toLocaleString('ko-KR')}은 고객이 새 제안을 수락할 때까지 유지됩니다.` : `${p.name} 프로젝트에 저장됩니다. 고객 공유는 고객의 확인을 거쳐 확정됩니다.`}</p>
+                <Input label="일정 제목" name="title" value={revisionOf?.title} required />
+                <Input label="날짜" name="date" type="date" value={addingDate} required />
+                <Input label="시작" name="start_time" type="time" value={revisionOf ? new Date(revisionOf.starts_at).toLocaleTimeString('sv-SE', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }) : '10:00'} required />
+                <Input label="종료" name="end_time" type="time" value={revisionOf ? new Date(revisionOf.ends_at).toLocaleTimeString('sv-SE', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }) : '11:00'} required />
+                {revisionOf ? <><input type="hidden" name="visibility" value="shared" /><p>고객 공유 · 다시 확인 필요</p></> : <Select label="공개 범위" name="visibility" options={[["private", "나만 보기"], ["shared", `고객 공유 · ${events.data?.[0]?.client_name ?? '연결된 고객'}`]]} />}
+                <Area label="메모" name="notes" value={revisionOf?.notes} />
+              </ActionForm>
+            </Dialog>
+          )}
+          {selectedEvent && (
+            <Dialog open title="프로젝트 일정" onClose={() => setSelectedEvent(null)}>
+              <h3>{selectedEvent.title}</h3>
+              <p>{new Date(selectedEvent.starts_at).toLocaleString('ko-KR')} ~ {new Date(selectedEvent.ends_at).toLocaleTimeString('ko-KR')}</p>
+              <p>{selectedEvent.notes || '메모 없음'}</p>
+              <p>{selectedEvent.visibility === 'private' ? '나만 보기' : `고객 공유 · ${selectedEvent.state === 'pending' ? '확인 대기' : selectedEvent.state === 'accepted' ? '확정' : '거절'}`}</p>
+              {selectedEvent.supersedes_event_id && <p>기존 확정 일정을 바꾸는 제안입니다. 수락 전까지 기존 일정이 유지됩니다.</p>}
+              {p.owner && p.status !== 'archived' && selectedEvent.state === 'accepted' && selectedEvent.visibility === 'shared' && <button type="button" className="btn btn-secondary" onClick={() => { setRevisionOf(selectedEvent); setAddingDate(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date(selectedEvent.starts_at))); setSelectedEvent(null) }}>변경 제안</button>}
+              {p.owner && selectedEvent.state === 'pending' && <button type="button" className="btn btn-secondary" onClick={async () => { try { await api('POST', `/projects/${id}/calendar-events/${selectedEvent.id}/cancel`); await qc.invalidateQueries({ queryKey: ['project-calendar'] }); setSelectedEvent(null) } catch (error) { setDecisionError(error) } }}>제안 취소</button>}
+              <ErrorNotice error={decisionError} />
+              {selectedEvent.state === 'pending' && p.status !== 'archived' && p.can_approve && <ActionForm title="일정 제안 확인" label="일정 수락" onSubmit={async () => {
+                await api('POST', `/projects/${id}/calendar-events/${selectedEvent.id}/decision`, { decision: 'accepted' })
+                await qc.invalidateQueries({ queryKey: ['project-calendar'] })
+                setSelectedEvent(null)
+              }}><p>확정하면 프리랜서와 고객 화면에 같은 일정으로 표시됩니다.</p></ActionForm>}
+              {selectedEvent.state === 'pending' && p.status !== 'archived' && p.can_approve && <button type="button" className="btn btn-secondary" onClick={async () => {
+                try { await api('POST', `/projects/${id}/calendar-events/${selectedEvent.id}/decision`, { decision: 'declined' }); await qc.invalidateQueries({ queryKey: ['project-calendar'] }); setSelectedEvent(null) } catch (error) { setDecisionError(error) }
+              }}>거절</button>}
+            </Dialog>
+          )}
           {p.tasks.map((t) => (
             <div className="cs-task" key={t.id}>
               <div>

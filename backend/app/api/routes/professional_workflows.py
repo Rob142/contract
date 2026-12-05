@@ -3,6 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, NoReturn
+from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -28,8 +29,11 @@ KINDS = {
     "advisory",
     "requirement",
     "change",
+    "developer_preview",
+    "interpreter_brief",
+    "interpreter_session",
 }
-FINANCIAL = {"delivery_log", "advisory", "change", "scope"}
+FINANCIAL = {"delivery_log", "advisory", "change", "scope", "interpreter_session"}
 REQUIRED = {
     "education_brief": ("audience", "level", "headcount", "objectives", "practice", "preparation"),
     "lesson": ("starts_at", "ends_at", "location", "topic", "preparation"),
@@ -40,6 +44,34 @@ REQUIRED = {
     "advisory": ("entry_type", "minutes", "sessions", "amount", "vat", "description"),
     "requirement": ("requester", "purpose", "priority", "acceptance"),
     "change": ("before", "after", "reason", "schedule_impact", "amount", "vat"),
+    "developer_preview": (
+        "platform",
+        "delivery_mode",
+        "version",
+        "target_screen",
+        "release_notes",
+        "access_instructions",
+    ),
+    "interpreter_brief": (
+        "source_language",
+        "target_language",
+        "method",
+        "topic",
+        "audience",
+        "venue",
+        "starts_at",
+        "ends_at",
+        "preparation",
+    ),
+    "interpreter_session": (
+        "starts_at",
+        "ends_at",
+        "break_minutes",
+        "included_minutes",
+        "overtime_unit",
+        "overtime_rate",
+        "description",
+    ),
 }
 
 
@@ -47,11 +79,18 @@ COMMON = {"data_request", "requirement", "change"}
 DEFAULTS = {
     "education": COMMON | {"education_brief", "lesson", "materials", "delivery_log"},
     "consulting": COMMON | {"scope", "advisory"},
+    "dev": COMMON | {"developer_preview"},
 }
 
 
+def default_features(project: Project) -> set[str]:
+    if project.job_type == "translation" and project.specialty == "interpretation":
+        return COMMON | {"interpreter_brief", "interpreter_session"}
+    return DEFAULTS.get(project.job_type, COMMON)
+
+
 class FeatureSettingsIn(BaseModel):
-    enabled_features: list[str] = Field(max_length=9)
+    enabled_features: list[str] = Field(max_length=12)
     expected_revision: int = Field(ge=0)
 
 
@@ -62,7 +101,7 @@ def enabled_features(db: Session, project: Project) -> set[str]:
     existing = set(
         db.scalars(select(ProfessionalRecord.kind).where(ProfessionalRecord.project_id == project.id))
     )
-    return DEFAULTS.get(project.job_type, COMMON) | existing
+    return default_features(project) | existing
 
 
 def require_feature(db: Session, pid: UUID, kind: str) -> None:
@@ -133,6 +172,10 @@ def validate(db: Session, pid: UUID, body: RecordIn) -> None:
         "sessions",
         "amount",
         "extra_amount",
+        "break_minutes",
+        "included_minutes",
+        "overtime_unit",
+        "overtime_rate",
     ):
         if key in data and data[key]:
             try:
@@ -142,13 +185,13 @@ def validate(db: Session, pid: UUID, body: RecordIn) -> None:
             except InvalidOperation:
                 invalid("숫자 입력을 확인하세요.")
     try:
-        for key in ("due_date", "submission_due", "review_due", "proposed_due"):
+        for key in ("due_date", "submission_due", "review_due", "proposed_due", "expires_on"):
             if data.get(key):
                 date.fromisoformat(data[key])
-        if body.kind == "lesson":
+        if body.kind in ("lesson", "interpreter_brief", "interpreter_session"):
             start, end = (datetime.fromisoformat(data[k]) for k in ("starts_at", "ends_at"))
             if start.tzinfo is None or end.tzinfo is None or end <= start:
-                invalid("강의 종료는 시작 이후여야 하며 시간대를 포함해야 합니다.")
+                invalid("종료는 시작 이후여야 하며 시간대를 포함해야 합니다.")
         if body.kind == "materials" and data["review_due"] < data["submission_due"]:
             invalid("검수 기한은 제출 기한 이후로 지정하세요.")
     except ValueError:
@@ -190,6 +233,51 @@ def validate(db: Session, pid: UUID, body: RecordIn) -> None:
         invalid("자문 기록 종류를 확인하세요.")
     if body.kind == "requirement" and data["priority"] not in ("high", "medium", "low"):
         invalid("우선순위를 확인하세요.")
+    if body.kind == "developer_preview":
+        platform, mode = data["platform"], data["delivery_mode"]
+        modes = {
+            "web": {"web_url", "design_link"},
+            "android": {"apk", "play_internal", "expo_build", "expo_local"},
+            "ios": {"testflight", "expo_build", "expo_local"},
+        }
+        if mode not in modes.get(platform, set()):
+            invalid("기기와 전달 방식을 확인하세요.")
+        if mode == "apk" and not data.get("attachment_id"):
+            invalid("설치 파일을 프로젝트 대화에서 공유한 뒤 첨부를 선택하세요.")
+        if mode != "apk" and not data.get("preview_url"):
+            invalid("미리보기 또는 테스트 링크를 입력하세요.")
+        if data.get("preview_url"):
+            parsed = urlsplit(data["preview_url"])
+            if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+                invalid("비밀번호가 없는 HTTPS 링크를 입력하세요.")
+            if any(
+                any(secret in key.lower() for secret in ("password", "token", "secret", "api_key"))
+                for key, _ in parse_qsl(parsed.query)
+            ):
+                invalid("비밀번호나 토큰을 테스트 링크에 넣지 마세요.")
+        if mode == "expo_local" and any(
+            not data.get(key, "").strip() for key in ("available_until", "network_requirements", "api_access")
+        ):
+            invalid("로컬 Expo 링크는 접속 가능 시간·네트워크·테스트 API 조건을 적어 주세요.")
+        if mode == "expo_local":
+            try:
+                availability = datetime.fromisoformat(data["available_until"])
+            except ValueError:
+                invalid("접속 가능 시간을 확인하세요.")
+            if availability.tzinfo is None:
+                invalid("접속 가능 시간에는 시간대가 필요합니다.")
+    if body.kind == "interpreter_session":
+        start, end = (datetime.fromisoformat(data[k]) for k in ("starts_at", "ends_at"))
+        elapsed = int((end - start).total_seconds() // 60)
+        break_minutes = int(data["break_minutes"])
+        if break_minutes >= elapsed or int(data["overtime_unit"]) == 0:
+            invalid("휴게 시간과 연장 계산 단위를 확인하세요.")
+        actual = elapsed - break_minutes
+        extra = max(0, actual - int(data["included_minutes"]))
+        units = (extra + int(data["overtime_unit"]) - 1) // int(data["overtime_unit"])
+        data["actual_minutes"] = str(actual)
+        data["extra_minutes"] = str(extra)
+        data["extra_amount"] = str(units * int(data["overtime_rate"]))
 
 
 def snapshot(record: ProfessionalRecord, user: User, action: str, note: str = "") -> None:
@@ -236,10 +324,11 @@ def listing(pid: UUID, db: Session = Depends(get_db), user: User = Depends(get_c
     )
     return dict(
         enabled_features=sorted(enabled_features(db, project)),
-        default_features=sorted(DEFAULTS.get(project.job_type, COMMON)),
+        default_features=sorted(default_features(project)),
         settings_revision=project.workflow_revision,
         can_configure=project.owner_id == user.id,
         job_type=project.job_type,
+        specialty=project.specialty,
         can_write=project.owner_id == user.id or bool(member and member.role != "viewer"),
         can_finance=finance,
         owner=project.owner_id == user.id,

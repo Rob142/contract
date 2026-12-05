@@ -1,28 +1,45 @@
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useMe } from '../api/auth'
 import type { components } from '../api/schema'
-import { useCalendarTasks } from '../api/projects'
-import { ActionForm, Area, Check, ErrorNotice, Input, str } from './ClientServiceUI'
+import { useCalendarTasks, useProjects } from '../api/projects'
+import { ActionForm, Area, Check, ErrorNotice, Input, Select, str } from './ClientServiceUI'
 import { Dialog } from './Dialog'
 import { TaskCalendar, type CalendarEntry } from './TaskCalendar'
+import { projectCalendarDays } from '../lib/calendar'
 
-type Event = components['schemas']['EventOut']
+type Event = components['schemas']['app__api__routes__personal_calendar__EventOut']
+type ProjectEvent = components['schemas']['app__api__routes__project_calendar__EventOut']
 
 /** Personal entries never acquire a project_id or a client-visible flag. */
-export function PersonalCalendar({ today, projectEntries }: { today: string; projectEntries?: CalendarEntry[] }) {
+export function PersonalCalendar({ today, projectEntries, clientProjects = [] }: { today: string; projectEntries?: CalendarEntry[]; clientProjects?: { id: string; name: string }[] }) {
   const [month, setMonth] = useState(today.slice(0, 7))
   const [overlay, setOverlay] = useState(false)
+  const [filter, setFilter] = useState('all')
+  const [addingDate, setAddingDate] = useState<string | null>(null)
+  const [addingProjectId, setAddingProjectId] = useState('')
   const [editing, setEditing] = useState<Event | 'new' | null>(null)
   const qc = useQueryClient()
   const me = useMe()
+  const projects = useProjects('all')
   const personal = useQuery({
     queryKey: ['personal-calendar', me.data?.id, month],
     enabled: !!me.data,
     queryFn: () => api<Event[]>('GET', `/personal-calendar?month=${month}`),
   })
   const deadlines = useCalendarTasks(month, projectEntries === undefined && overlay)
+  const projectEvents = useQuery({
+    queryKey: ['project-calendar', me.data?.id, month],
+    enabled: !!me.data,
+    queryFn: () => api<ProjectEvent[]>('GET', `/project-calendar?month=${month}`),
+  })
+  const clientCalendars = useQueries({
+    queries: clientProjects.map((project) => ({
+      queryKey: ['project-calendar', project.id, month],
+      queryFn: () => api<ProjectEvent[]>('GET', `/project-calendar?month=${month}&project_id=${project.id}`),
+    })),
+  })
   const shared =
     projectEntries ??
     (deadlines.data ?? []).map((t) => ({
@@ -34,53 +51,89 @@ export function PersonalCalendar({ today, projectEntries }: { today: string; pro
     }))
   const event = editing && editing !== 'new' ? editing : null
   const refresh = () => qc.invalidateQueries({ queryKey: ['personal-calendar'] })
+  const allOwnedProjects = projects.data?.items ?? []
+  const ownedProjectOptions = allOwnedProjects.filter((p) => p.status !== 'archived')
+  const projectOptions = [...allOwnedProjects, ...clientProjects.filter((p) => !allOwnedProjects.some((owned) => owned.id === p.id))]
+  const visibleProjectEvents = [
+    ...(projectEvents.data ?? []).map((e) => ({ ...e, href: `/projects/${e.project_id}?tab=schedule` })),
+    ...clientCalendars.flatMap((query) => query.data ?? []).filter((e) => e.visibility === 'shared' && e.state === 'accepted').map((e) => ({ ...e, href: `/client/projects/${e.project_id}?tab=schedule` })),
+  ]
+  const showPersonal = filter === 'all' || filter === 'personal'
+  const showProjects = filter !== 'personal'
+  const openAdd = (date: string) => { setAddingDate(date); setAddingProjectId(ownedProjectOptions.some((p) => p.id === filter) ? filter : ''); setEditing('new') }
   return (
     <>
       <p className="cs-note">
-        나만 보는 개인 일정입니다. 제목·메모·완료 여부는 클라이언트나 팀원에게 공유되지 않습니다. 클라이언트와 함께
-        관리할 일정은 프로젝트의 일정 탭에 등록하세요.
+        개인 일정은 나만 볼 수 있습니다. 업무 일정은 프로젝트에 연결되며, 고객 공유를 선택하면 고객 확인 후 확정됩니다.
       </p>
       <div className="cs-actions">
-        <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>
-          개인 일정 추가
-        </button>
+        <label className="cs-field">일정 보기
+          <select className="input" aria-label="일정 보기" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="all">전체 일정</option><option value="personal">개인 일정</option>
+            {projectOptions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
         <label className="checkbox">
           <input type="checkbox" checked={overlay} onChange={(e) => setOverlay(e.target.checked)} />
-          프로젝트 공유 일정도 함께 보기
+          프로젝트 작업 마감 함께 보기
         </label>
       </div>
       <ErrorNotice error={personal.error} />
+      <ErrorNotice error={projectEvents.error} />
+      {clientCalendars.map((query, index) => <ErrorNotice key={clientProjects[index]?.id} error={query.error} />)}
       {overlay && <ErrorNotice error={deadlines.error} />}
       <TaskCalendar
         month={month}
         onMonthChange={setMonth}
         today={today}
-        loading={personal.isPending || (overlay && projectEntries === undefined && deadlines.isPending)}
+        loading={personal.isPending || projectEvents.isPending || clientCalendars.some((query) => query.isPending) || (overlay && projectEntries === undefined && deadlines.isPending)}
         entryLabel="일정"
+        onAdd={() => openAdd(today.startsWith(month) ? today : `${month}-01`)}
+        onDateSelect={openAdd}
         entries={[
-          ...(personal.data ?? []).map((e) => ({
+          ...(showPersonal ? personal.data ?? [] : []).map((e) => ({
             id: e.id,
             title: e.title,
             dueDate: e.scheduled_on,
             status: e.is_done ? ('done' as const) : ('todo' as const),
             subtitle: '나만 보기 · 개인 일정',
           })),
-          ...(overlay ? shared.map((e) => ({ ...e, subtitle: `프로젝트 공유 · ${e.subtitle ?? ''}` })) : []),
+          ...(showProjects ? visibleProjectEvents.filter((e) => (e.state === 'accepted' || e.state === 'pending') && (filter === 'all' || e.project_id === filter)).map((e) => ({
+            id: e.id, title: e.title, ...projectCalendarDays(e.starts_at, e.ends_at),
+            subtitle: `${e.project_name} · ${e.visibility === 'private' ? '나만 보기' : e.state === 'pending' ? '고객 확인 대기' : '고객 공유'}`,
+            href: e.href,
+          })) : []),
+          ...(overlay && showProjects ? shared.filter((e) => filter === 'all' || e.href?.includes(filter)).map((e) => ({ ...e, subtitle: `작업 마감 · ${e.subtitle ?? ''}` })) : []),
         ]}
         onOpen={(id) => {
           const found = personal.data?.find((e) => e.id === id)
           if (found) setEditing(found)
         }}
       />
-      {!personal.isPending && !personal.error && !personal.data?.length && (
-        <p className="field-hint">이 달에 등록한 개인 일정이 없습니다. 개인 일정 추가로 시작하세요.</p>
+      {!personal.isPending && !personal.error && !personal.data?.length && !visibleProjectEvents.length && (
+        <p className="field-hint">이 달에 등록한 일정이 없습니다. 달력의 + 일정으로 시작하세요.</p>
       )}
       {editing && (
-        <Dialog open title={event ? '개인 일정 수정' : '개인 일정 추가'} onClose={() => setEditing(null)}>
+        <Dialog open guardUnsaved title={event ? '개인 일정 수정' : '일정 추가'} onClose={() => { setEditing(null); setAddingDate(null) }}>
           <ActionForm
-            title="나만 보는 일정"
-            label="개인 일정 저장"
+            title={event ? '개인 일정 수정' : '새 일정'}
+            label="일정 저장"
             onSubmit={async (d) => {
+              const projectId = str(d, 'project_id')
+              if (!event && projectId) {
+                const date = str(d, 'scheduled_on')
+                const startsAt = new Date(`${date}T${str(d, 'start_time')}:00+09:00`)
+                const endsAt = new Date(`${date}T${str(d, 'end_time')}:00+09:00`)
+                await api('POST', `/projects/${projectId}/calendar-events`, {
+                  title: str(d, 'title'), notes: str(d, 'notes'), starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), visibility: str(d, 'visibility'),
+                })
+                await qc.invalidateQueries({ queryKey: ['project-calendar'] })
+                setMonth(date.slice(0, 7))
+                setFilter(projectId)
+                setEditing(null)
+                setAddingDate(null)
+                return
+              }
               const body = {
                 title: str(d, 'title'),
                 notes: str(d, 'notes'),
@@ -94,20 +147,24 @@ export function PersonalCalendar({ today, projectEntries }: { today: string; pro
               )
               await refresh()
               setMonth(body.scheduled_on.slice(0, 7))
+              setFilter('personal')
               setEditing(null)
+              setAddingDate(null)
             }}
           >
+            {!event && <label className="cs-field"><span>일정 종류</span><select className="input" name="project_id" value={addingProjectId} onChange={(e) => setAddingProjectId(e.target.value)}><option value="">개인 · 나만 보기</option>{ownedProjectOptions.map((p) => <option key={p.id} value={p.id}>업무 · {p.name}</option>)}</select></label>}
             <Input label="일정 제목" name="title" value={event?.title} required />
             <Input
               label="날짜"
               name="scheduled_on"
               type="date"
-              value={event?.scheduled_on ?? (today.startsWith(month) ? today : `${month}-01`)}
+              value={event?.scheduled_on ?? addingDate ?? (today.startsWith(month) ? today : `${month}-01`)}
               required
             />
-            <Area label="나만 보는 메모" name="notes" value={event?.notes} />
-            <Check label="완료한 일정" name="is_done" checked={event?.is_done} />
-            <p className="field-hint">개인 일정을 저장해도 프로젝트 일정에는 추가되지 않습니다.</p>
+            {!event && addingProjectId && <><Input label="시작" name="start_time" type="time" value="10:00" required /><Input label="종료" name="end_time" type="time" value="11:00" required /><Select label="공개 범위" name="visibility" options={[["private", "나만 보기"], ["shared", "고객 공유 · 확인 요청"]]} /></>}
+            <Area label="메모" name="notes" value={event?.notes} />
+            {event && <Check label="완료한 일정" name="is_done" checked={event?.is_done} />}
+            <p className="field-hint">업무 일정은 프로젝트가 필수입니다. 고객 공유를 선택하면 지정된 승인자의 확인을 기다립니다.</p>
           </ActionForm>
           {event && (
             <ActionForm

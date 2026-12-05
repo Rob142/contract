@@ -171,14 +171,19 @@ def test_kanban_move_and_progress(client: TestClient) -> None:
 def test_task_update_and_checklist(client: TestClient) -> None:
     register(client)
     project = make_project(client)
-    task = add_task(client, project["id"], "최종 파일 정리", label="납품", due_date="2026-11-19")
+    task = add_task(
+        client, project["id"], "최종 파일 정리", label="납품", due_date="2026-11-19", memo="초기 확인 사항"
+    )
+    assert task["memo"] == "초기 확인 사항"
 
     res = client.patch(
-        f"{API}/tasks/{task['id']}", json={"label": "  ", "hours": "2.5", "hourly_rate": 50000}
+        f"{API}/tasks/{task['id']}",
+        json={"label": "  ", "memo": "  고객 확인 완료  ", "hours": "2.5", "hourly_rate": 50000},
     )
     assert res.status_code == 200
     body = res.json()
     assert body["label"] is None and body["hours"] == "2.50" and body["hourly_rate"] == "50000"
+    assert body["memo"] == "고객 확인 완료"
     assert client.patch(f"{API}/tasks/{task['id']}", json={"title": " "}).status_code == 422
 
     item = client.post(f"{API}/tasks/{task['id']}/checklist", json={"content": "AI 원본 정리"}).json()
@@ -188,6 +193,7 @@ def test_task_update_and_checklist(client: TestClient) -> None:
     )
 
     tasks = client.get(f"{API}/projects/{project['id']}/tasks").json()
+    assert tasks[0]["memo"] == "고객 확인 완료"
     assert [(c["content"], c["is_done"]) for c in tasks[0]["checklist"]] == [
         ("AI 원본 정리", True),
         ("PDF 내보내기", False),
@@ -455,9 +461,9 @@ def test_new_be_01_sub_hundredth_percent_ratio_project_draft_and_create(client: 
     ]
 
     register(client)
-    contract_id = upload(client, text_pdf([CONTRACT_LINES]), title="초소수점 비율 계약서").json()[
-        "contract"
-    ]["id"]
+    contract_id = upload(client, text_pdf([CONTRACT_LINES]), title="초소수점 비율 계약서").json()["contract"][
+        "id"
+    ]
     run_worker_once()
     due = (today() + timedelta(days=14)).isoformat()
     confirm_res = client.patch(

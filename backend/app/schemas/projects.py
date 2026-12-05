@@ -64,6 +64,7 @@ class ProjectCreate(BaseModel):
     client_id: UUID | None = None
     new_client_name: str | None = Field(default=None, min_length=1, max_length=100)
     job_type: JobType | None = None
+    specialty: Literal["translation", "interpretation"] | None = None
     start_date: date | None = None
     due_date: date | None = None
     contract_amount: Won = Field(default=Decimal(0))
@@ -88,6 +89,7 @@ class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     client_id: UUID | None = None
     job_type: JobType | None = None
+    specialty: Literal["translation", "interpretation"] | None = None
     start_date: date | None = None
     due_date: date | None = None
     contract_amount: Won | None = None
@@ -122,6 +124,7 @@ class ProjectSummary(BaseModel):
     id: UUID
     name: str
     job_type: JobType
+    specialty: Literal["translation", "interpretation"] | None = None
     status: ProjectStatus
     client: ClientRef
     start_date: date | None
@@ -187,6 +190,7 @@ class TaskOut(BaseModel):
     id: UUID
     project_id: UUID
     title: str
+    memo: str | None = None
     label: str | None
     status: TaskStatus
     position: int
@@ -206,6 +210,7 @@ class TaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(min_length=1, max_length=200)
+    memo: str | None = Field(default=None, max_length=5000)
     label: str | None = Field(default=None, max_length=20)
     status: TaskStatus = "todo"
     due_date: date | None = None
@@ -217,6 +222,7 @@ class TaskUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, min_length=1, max_length=200)
+    memo: str | None = Field(default=None, max_length=5000)
     label: str | None = Field(default=None, max_length=20)
     due_date: date | None = None
     hours: Hours | None = None

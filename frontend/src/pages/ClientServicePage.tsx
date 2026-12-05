@@ -215,6 +215,7 @@ function ClientDashboard({ wid, listOnly = false }: { wid: string; listOnly?: bo
           <h2>나만의 일정</h2>
           <PersonalCalendar
             today={today}
+            clientProjects={data.map((p) => ({ id: p.id, name: p.name }))}
             projectEntries={[
               ...tasks.map(({ p, t }) => ({
                 id: t.id,

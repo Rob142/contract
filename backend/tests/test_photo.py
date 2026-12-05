@@ -42,6 +42,13 @@ def test_parse_shot_numbers_rejects(raw: str, reason: str) -> None:
 def _photo_project(client: TestClient, **extra: object) -> tuple[dict, str]:
     register(client)
     p = make_project(client, job_type="photography", **extra)
+    catalog = client.put(
+        f"{API}/projects/{p['id']}/photo-sources",
+        json={
+            "raw": "CameraA/IMG_0001.jpg\nCameraA/IMG_0003.jpg\nCameraA/IMG_0005.jpg\nCameraA/IMG_0006.jpg"
+        },
+    )
+    assert catalog.status_code == 200, catalog.text
     token = client.post(f"{API}/projects/{p['id']}/share-link").json()["token"]
     get_write_limiter().reset()
     return p, token
@@ -54,14 +61,24 @@ def test_client_sends_selection_and_over_count(client: TestClient) -> None:
     shown = visitor.get(pub(token)).json()
     assert shown["selection"] == {"included": 3, "current": None, "over": 0, "history": []}
 
+    unconfirmed = visitor.post(pub(token, "/selections"), json={"raw": "1, 3, 5, 6"})
+    assert unconfirmed.status_code == 409
+    assert unconfirmed.json()["error"]["code"] == "selection_overage_unconfirmed"
+
     res = visitor.post(
         pub(token, "/selections"),
-        json={"raw": "IMG_0001.jpg, IMG_0003.jpg\n5-6", "requester_name": "박 대리", "note": "5번 밝게"},
+        json={
+            "raw": "IMG_0001.jpg, IMG_0003.jpg\n5-6",
+            "requester_name": "박 대리",
+            "note": "5번 밝게",
+            "confirm_overage": True,
+        },
     )
     assert res.status_code == 201, res.text
     state = res.json()
     assert state["current"]["numbers"] == [1, 3, 5, 6]
     assert state["current"]["count"] == 4
+    assert len(state["current"]["files"]) == 4
     assert state["current"]["requester_name"] == "박 대리"
     assert state["over"] == 1
 
@@ -89,6 +106,49 @@ def test_selection_errors(client: TestClient) -> None:
     # 피드백을 막은 링크에서는 셀렉도 받지 않는다
     client.patch(f"{API}/projects/{p['id']}/share-link", json={"allow_feedback": False})
     assert visitor.post(pub(token, "/selections"), json={"raw": "1"}).status_code == 403
+
+
+def test_photo_selection_uses_real_file_identity_and_preserves_history(client: TestClient) -> None:
+    p, token = _photo_project(client)
+    catalog = client.put(
+        f"{API}/projects/{p['id']}/photo-sources",
+        json={"raw": "CameraA/IMG_0001.CR2\nCameraB/IMG_0001.CR2\nCameraA/IMG_0002.CR2"},
+    )
+    assert catalog.status_code == 200
+    visitor = anon(client)
+    preview = visitor.post(pub(token, "/selections/preview"), json={"raw": "1, 2, 2, 999"})
+    assert preview.status_code == 200, preview.text
+    assert {issue["reason"] for issue in preview.json()["issues"]} == {
+        "ambiguous",
+        "duplicate",
+        "unregistered",
+    }
+    assert visitor.post(pub(token, "/selections"), json={"raw": "1, 2"}).status_code == 422
+    chosen = visitor.post(
+        pub(token, "/selections"),
+        json={"raw": "CameraA/IMG_0001.CR2, CameraB/IMG_0001.CR2"},
+    )
+    assert chosen.status_code == 201, chosen.text
+    assert chosen.json()["current"]["count"] == 2
+    assert chosen.json()["current"]["numbers"] == [1, 1]
+    assert {f["source"] for f in chosen.json()["current"]["files"]} == {"CameraA", "CameraB"}
+    previous_id = catalog.json()["files"][0]["id"]
+    unchanged = client.put(
+        f"{API}/projects/{p['id']}/photo-sources",
+        json={"raw": "CameraA/IMG_0001.CR2\nCameraB/IMG_0001.CR2\nCameraA/IMG_0002.CR2"},
+    )
+    assert unchanged.json()["files"][0]["id"] == previous_id
+    checked = visitor.post(pub(token, "/selections/preview"), json={"raw": "CameraA/IMG_0001.CR2"})
+    assert checked.json()["valid"] is True
+    client.put(f"{API}/projects/{p['id']}/photo-sources", json={"raw": "CameraC/NEW_0001.CR2"})
+    stale = visitor.post(
+        pub(token, "/selections"),
+        json={"raw": "1", "expected_file_ids": [checked.json()["files"][0]["id"]]},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "selection_catalog_changed"
+    saved = client.get(f"{API}/projects/{p['id']}/selection").json()["current"]
+    assert {f["source"] for f in saved["files"]} == {"CameraA", "CameraB"}
 
 
 def test_selection_only_for_photography(client: TestClient) -> None:
@@ -158,6 +218,16 @@ def test_task_set_to_shoot_offset(client: TestClient) -> None:
     dues = _dues(client, p["id"])
     assert dues["보정·검수"] == "2026-11-20"
     assert dues["촬영"] == "2026-11-15"
+
+
+def test_completed_photo_task_due_is_not_rewritten(client: TestClient) -> None:
+    register(client)
+    p = make_project(client, job_type="photography", use_template=True, shoot_date="2026-12-10")
+    task = next(t for t in client.get(f"{API}/projects/{p['id']}/tasks").json() if t["title"] == "촬영")
+    done = client.post(f"{API}/tasks/{task['id']}/move", json={"status": "done", "index": 0})
+    assert done.status_code == 200, done.text
+    client.patch(f"{API}/projects/{p['id']}", json={"shoot_date": "2026-12-17"})
+    assert _dues(client, p["id"])["촬영"] == "2026-12-10"
 
 
 def test_other_job_template_has_no_shoot_offset(client: TestClient) -> None:

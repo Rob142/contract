@@ -22,16 +22,18 @@ from app.schemas.sharing import (
     DraftChooseIn,
     FeedbackIn,
     FeedbackOut,
+    PhotoCatalogOut,
     PinsIn,
     PublicProject,
     RevisionRequestIn,
     RevisionRequestOut,
     SelectionIn,
+    SelectionPreview,
     SelectionState,
 )
 from app.services.documents import invoice_pdf
 from app.services.drafts import IMAGE_TYPES, choose_draft, pin_summary, pin_target, save_pins
-from app.services.photo import add_selection, selection_state
+from app.services.photo import add_selection, catalog_files, resolve_selection, selection_state
 from app.services.sharing import (
     add_revision_request,
     build_public_project,
@@ -156,17 +158,45 @@ def send_selection(
     limit_writes(request, token)
     link = _link(token, db)
     require_feedback_allowed(link)
-    add_selection(db, link.project_id, body.raw, clean_name(body.requester_name), body.note)
+    add_selection(
+        db,
+        link.project_id,
+        body.raw,
+        clean_name(body.requester_name),
+        body.note,
+        body.expected_file_ids,
+        body.confirm_overage,
+    )
     db.commit()
     project = db.execute(select(Project).where(Project.id == link.project_id)).scalar_one()
     return selection_state(db, project, with_history=False)
+
+
+@router.get("/photo-sources", response_model=PhotoCatalogOut)
+def public_photo_sources(token: str, db: Session = Depends(get_db)) -> dict:
+    link = _link(token, db)
+    require_feedback_allowed(link)
+    return {"files": catalog_files(db, link.project_id)}
+
+
+@router.post("/selections/preview", response_model=SelectionPreview)
+def preview_selection(
+    token: str, body: SelectionIn, request: Request, db: Session = Depends(get_db)
+) -> SelectionPreview:
+    limit_writes(request, token)
+    link = _link(token, db)
+    require_feedback_allowed(link)
+    project = db.get(Project, link.project_id)
+    if project is None:
+        raise not_found("project")
+    return resolve_selection(db, project, body.raw)
 
 
 @router.post("/drafts/{attachment_id}/choose", status_code=201, response_model=DraftChoiceOut)
 def choose(
     token: str, attachment_id: UUID, body: DraftChooseIn, request: Request, db: Session = Depends(get_db)
 ) -> DraftChoiceOut:
-    """"이 시안으로 진행". 다시 고르면 새 선택이 현재 선택이 된다 (이전 선택은 기록으로 남는다)."""
+    """ "이 시안으로 진행". 다시 고르면 새 선택이 현재 선택이 된다 (이전 선택은 기록으로 남는다)."""
     limit_writes(request, token)
     link = _link(token, db)
     require_feedback_allowed(link)

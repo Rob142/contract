@@ -9,7 +9,7 @@ export type LoginInput = components['schemas']['LoginIn']
 export type UserUpdate = components['schemas']['UserUpdate']
 export type LlmModelCreateInput = components['schemas']['LlmModelCreate']
 export type LlmModelItem = components['schemas']['LlmModelOut']
-export type JobType = User['job_type']
+export type JobType = NonNullable<User['job_type']>
 export type LlmMode = User['default_llm_mode']
 
 export const meKey = ['me'] as const

@@ -663,16 +663,25 @@ export function ProjectDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   type SectionTab = 'work' | 'billing' | 'files' | 'share' | 'collaboration'
   const rawSection = searchParams.get('section')
+  const rawTab = searchParams.get('tab')
+  const collaborationTabs = ['schedule', 'deliveries', 'conversation', 'professional', 'members'] as const
+  type CollaborationTab = typeof collaborationTabs[number]
+  const collaborationTab: CollaborationTab = collaborationTabs.find((item) => item === rawTab) ?? 'schedule'
   const section: SectionTab =
-    rawSection === 'billing' || rawSection === 'files' || rawSection === 'share' || rawSection === 'collaboration' ? rawSection : 'work'
+    rawSection === 'billing' || rawSection === 'files' || rawSection === 'share' || rawSection === 'collaboration' ? rawSection : rawTab === 'deliveries' || rawTab === 'conversation' || rawTab === 'professional' || rawTab === 'members' ? 'collaboration' : 'work'
   const setSection = (next: SectionTab) => {
     const nextParams = new URLSearchParams(searchParams)
     if (next === 'work') nextParams.delete('section')
     else nextParams.set('section', next)
     setSearchParams(nextParams, { replace: true })
   }
-  const rawTab = searchParams.get('tab')
   const tab: Tab = rawTab === 'schedule' || rawTab === 'timeline' ? rawTab : 'kanban'
+  const setCollaborationTab = (next: CollaborationTab) => {
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.set('section', 'collaboration')
+    nextParams.set('tab', next)
+    setSearchParams(nextParams, { replace: true })
+  }
   const setTab = (next: Tab) => {
     const nextParams = new URLSearchParams(searchParams)
     if (next === 'kanban') nextParams.delete('tab')
@@ -783,8 +792,7 @@ export function ProjectDetailPage() {
 
       <CompleteBanner project={p} />
       <SharedProjectStatus id={p.id} onOpen={(next) => {
-        if (next === 'deliveries') setSection('share')
-        else setSection('collaboration')
+        setCollaborationTab(next === 'deliveries' ? 'deliveries' : 'conversation')
       }} />
 
       <div className="period-segmented" role="tablist" aria-label="프로젝트 영역 선택" style={{ marginBottom: 20 }}>
@@ -858,7 +866,10 @@ export function ProjectDetailPage() {
               setAddingTo={setAddingTo}
             />
           ) : tab === 'schedule' ? (
-            <ScheduleList tasks={tasks.data} onOpen={setOpenTaskId} />
+            <>
+              <ClientProjectView id={p.id} embedded section="schedule" onTaskOpen={setOpenTaskId} />
+              <ScheduleList tasks={tasks.data} onOpen={setOpenTaskId} />
+            </>
           ) : (
             <TimelineView
               tasks={tasks.data}
@@ -903,14 +914,16 @@ export function ProjectDetailPage() {
 
       {section === 'collaboration' && (
         <div className="stack">
-          <ClientProjectView id={p.id} embedded section="schedule" onTaskOpen={setOpenTaskId} />
-          <FreelancerProjectTools id={p.id} section="schedule" />
-          <ClientProjectView id={p.id} embedded section="deliveries" />
-          <FreelancerProjectTools id={p.id} section="deliveries" />
-          <ClientProjectView id={p.id} embedded section="conversation" />
-          <ClientProjectView id={p.id} embedded section="professional" />
-          <ClientProjectView id={p.id} embedded section="members" />
-          <FreelancerProjectTools id={p.id} section="members" />
+          <nav className="cs-tabs" aria-label="고객 협업 메뉴">
+            {([['schedule', '일정'], ['deliveries', '결과물·검수'], ['conversation', '대화·자료'], ['professional', '업무 도구'], ['members', '참여자']] as const).map(([key, label]) => (
+              <button key={key} type="button" className={collaborationTab === key ? 'active' : ''} aria-pressed={collaborationTab === key} onClick={() => setCollaborationTab(key)}>{label}</button>
+            ))}
+          </nav>
+          {collaborationTab === 'schedule' && <><ClientProjectView id={p.id} embedded section="schedule" onTaskOpen={setOpenTaskId} /><FreelancerProjectTools id={p.id} section="schedule" /></>}
+          {collaborationTab === 'deliveries' && <><h2>결과물·증빙</h2><AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} /><ClientProjectView id={p.id} embedded section="deliveries" /><FreelancerProjectTools id={p.id} section="deliveries" /></>}
+          {collaborationTab === 'conversation' && <ClientProjectView id={p.id} embedded section="conversation" />}
+          {collaborationTab === 'professional' && <ClientProjectView id={p.id} embedded section="professional" />}
+          {collaborationTab === 'members' && <><ClientProjectView id={p.id} embedded section="members" /><FreelancerProjectTools id={p.id} section="members" /></>}
         </div>
       )}
 

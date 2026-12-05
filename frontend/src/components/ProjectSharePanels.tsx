@@ -13,6 +13,8 @@ import {
   useRevisionActions,
   useRevisions,
   useSelection,
+  usePhotoSources,
+  useSavePhotoSources,
   useShareLink,
   useShareLinkActions,
   useViewEvents,
@@ -684,6 +686,9 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
 // ---------------------------------------------------------------- 사진 셀렉
 export function SelectionCard({ projectId }: { projectId: string }) {
   const state = useSelection(projectId)
+  const sources = usePhotoSources(projectId)
+  const saveSources = useSavePhotoSources(projectId)
+  const [catalogEditing, setCatalogEditing] = useState(false)
   const quote = useRevisionActions(projectId).quote
   const [unitPrice, setUnitPrice] = useState('')
   const [copied, setCopied] = useState(false)
@@ -708,11 +713,12 @@ export function SelectionCard({ projectId }: { projectId: string }) {
     )
   }
   const { included, current, over } = state.data
+  const sourceFiles = sources.data?.files ?? []
   const history = state.data.history ?? []
   const copy = async () => {
     if (!current) return
     try {
-      await navigator.clipboard.writeText(current.numbers.join(', '))
+      await navigator.clipboard.writeText(current.files?.length ? current.files.map((file) => `${file.source}/${file.filename}`).join('\n') : current.numbers.join(', '))
       setCopied(true)
     } catch {
       setCopied(false)
@@ -729,10 +735,24 @@ export function SelectionCard({ projectId }: { projectId: string }) {
             : `${current?.count ?? 0} / ${included}컷`}
         </span>,
       )}
+      <div className="notice stack-xs">
+        <h3>실제 원본 파일 목록</h3>
+        <p>셀렉 번호는 이 목록의 파일과 대조합니다. 파일명만 같아도 카메라·폴더가 다르면 별도 파일로 구분합니다.</p>
+        {sources.isPending ? <p>목록을 불러오는 중…</p> : <p>등록된 원본 {sourceFiles.length}개</p>}
+        {sources.error && <p className="field-error">{messageOf(sources.error)}</p>}
+        <button type="button" className="btn btn-secondary" onClick={() => setCatalogEditing((current) => !current)}>{catalogEditing ? '목록 편집 닫기' : '원본 파일 목록 관리'}</button>
+        {!sources.isPending && (catalogEditing || sourceFiles.length === 0) && <form key={sourceFiles.map((file) => file.id).join(',')} className="stack-sm" onSubmit={(e) => { e.preventDefault(); const raw = String(new FormData(e.currentTarget).get('catalog') ?? ''); saveSources.mutate(raw, { onSuccess: () => setCatalogEditing(false) }) }}>
+          <label>원본 파일명 (한 줄에 하나, 카메라/파일명 권장)<textarea className="input" name="catalog" rows={6} required defaultValue={sourceFiles.map((file) => `${file.source}/${file.filename}`).join('\n')} placeholder={'CameraA/IMG_0001.CR2\nCameraB/IMG_0001.CR2'} /></label>
+          <p className="field-hint">목록을 바꿔도 이전에 받은 셀렉의 파일 기록은 남습니다.</p>
+          <button type="submit" className="btn btn-primary" disabled={saveSources.isPending}>{saveSources.isPending ? '저장 중…' : '파일 목록 저장'}</button>
+          {saveSources.error && <p className="field-error" role="alert">{messageOf(saveSources.error)}</p>}
+        </form>}
+        {sourceFiles.length > 0 && <details><summary>등록된 파일 확인</summary><ul>{sourceFiles.map((file) => <li key={file.id}>{file.source}/{file.filename} · {file.number ?? '번호 없음'}</li>)}</ul></details>}
+      </div>
       {!current ? (
         <EmptyState title="아직 받은 셀렉이 없어요.">
           <p className="muted small">
-            공유 링크에서 고객이 파일 번호(예: IMG_0234, 17, 22-25)를 붙여 넣으면 여기에 정리돼요. 사진은 구글 드라이브 등 원래 쓰던 곳에 두면 돼요.
+            원본 파일 목록을 등록한 뒤 공유 링크에서 고객이 파일 번호·이름을 대조해 셀렉을 보낼 수 있습니다. 사진 원본은 기존 저장소에 둘 수 있습니다.
           </p>
         </EmptyState>
       ) : (
@@ -740,11 +760,11 @@ export function SelectionCard({ projectId }: { projectId: string }) {
           <p className="muted small">
             {current.requester_name} · {stamp(current.created_at)}
           </p>
-          <p className="selection-numbers">{compressShots(current.numbers)}</p>
+          <p className="selection-numbers">{current.files?.length ? current.files.map((file) => `${file.source}/${file.filename}`).join(', ') : compressShots(current.numbers)}</p>
           {current.note && <p className="small">메모: {current.note}</p>}
           <div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => void copy()}>
-              {copied ? '복사했어요' : '번호 복사'}
+              {copied ? '복사했어요' : '파일 목록 복사'}
             </button>
           </div>
           {over > 0 && (

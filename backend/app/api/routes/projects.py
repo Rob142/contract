@@ -63,6 +63,11 @@ def list_projects(
 def create_project(
     body: ProjectCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> ProjectDetail:
+    resolved_job_type = body.job_type or user.job_type
+    if resolved_job_type is None:
+        raise AppError(422, "job_type_required", "프로젝트 직업군을 선택해 주세요")
+    if body.specialty is not None and resolved_job_type != "translation":
+        raise AppError(422, "invalid_specialty", "번역·통역 프로젝트에서만 세부 유형을 선택할 수 있습니다")
     if body.client_id is not None:
         client = get_owned_client(db, user.id, body.client_id)
     else:
@@ -74,7 +79,8 @@ def create_project(
         owner_id=user.id,
         client_id=client.id,
         name=body.name.strip(),
-        job_type=body.job_type or user.job_type,
+        job_type=resolved_job_type,
+        specialty=body.specialty,
         start_date=body.start_date,
         due_date=body.due_date,
         contract_amount=body.contract_amount,
@@ -127,6 +133,12 @@ def update_project(
         raise AppError(422, "validation_error", "these fields cannot be empty", {"fields": cleared})
     if "client_id" in changes:
         get_owned_client(db, user.id, changes["client_id"])
+    resolved_job = changes.get("job_type", project.job_type)
+    resolved_specialty = changes.get("specialty", project.specialty)
+    if resolved_specialty is not None and resolved_job != "translation":
+        raise AppError(422, "invalid_specialty", "번역·통역 프로젝트에서만 세부 유형을 선택할 수 있습니다")
+    if resolved_job != "translation" and project.specialty is not None and "specialty" not in changes:
+        changes["specialty"] = None
 
     start = changes.get("start_date", project.start_date)
     due = changes.get("due_date", project.due_date)
@@ -249,6 +261,7 @@ def create_task(
     task = Task(
         project_id=project.id,
         title=body.title.strip(),
+        memo=(body.memo or "").strip() or None,
         label=(body.label or "").strip() or None,
         status="todo",
         position=next_position(db, project.id, body.status),

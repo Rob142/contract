@@ -29,8 +29,8 @@ function render(finance: boolean, writable: boolean, enabled = definitions.map((
   )
 }
 describe('professional project workflow entry', () => {
-  it('registers nine unique workflow forms and renders the education brief', () => {
-    expect(new Set(definitions.map((d) => d.kind)).size).toBe(9)
+  it('registers twelve unique workflow forms and renders the education brief', () => {
+    expect(new Set(definitions.map((d) => d.kind)).size).toBe(12)
     const html = render(true, true)
     for (const definition of definitions) expect(html).toContain(definition.title)
     expect(html).toContain('교육 의뢰서 추가')

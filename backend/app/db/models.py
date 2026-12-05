@@ -29,7 +29,7 @@ class User(TimestampMixin, Base):
     email: Mapped[str] = mapped_column(Text)
     password_hash: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
-    job_type: Mapped[str] = mapped_column(Text)
+    job_type: Mapped[str | None] = mapped_column(Text)
     preferred_mode: Mapped[str] = mapped_column(Text, server_default="freelancer")
     default_llm_mode: Mapped[str] = mapped_column(Text, server_default="ask")
     commercial_llm_model: Mapped[str | None] = mapped_column(Text)
@@ -130,6 +130,7 @@ class Project(TimestampMixin, Base):
     contract_version_id: Mapped[uuid.UUID | None]
     name: Mapped[str] = mapped_column(Text)
     job_type: Mapped[str] = mapped_column(Text)
+    specialty: Mapped[str | None] = mapped_column(Text)
     start_date: Mapped[date | None]
     due_date: Mapped[date | None]
     contract_amount: Mapped[Decimal] = mapped_column(Numeric(14, 0), server_default="0")
@@ -149,6 +150,7 @@ class Task(TimestampMixin, Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     title: Mapped[str] = mapped_column(Text)
+    memo: Mapped[str | None] = mapped_column(Text)
     label: Mapped[str | None] = mapped_column(Text)
     client_visible: Mapped[bool] = mapped_column(server_default="false")
     status: Mapped[str] = mapped_column(Text, server_default="todo")
@@ -573,8 +575,19 @@ class PhotoSelection(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     requester_name: Mapped[str] = mapped_column(Text)
     numbers: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class PhotoSourceCatalog(Base):
+    __tablename__ = "photo_source_catalogs"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class ExtraQuote(TimestampMixin, Base):
@@ -814,6 +827,7 @@ class ProjectCalendarEvent(Base):
     state: Mapped[str] = mapped_column(Text)
     responded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     responded_at: Mapped[datetime | None]
+    supersedes_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project_calendar_events.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

@@ -5,6 +5,7 @@ import { ApiError } from '../api/client'
 import { messageOf } from '../api/messages'
 import {
   usePublicActions,
+  usePublicPhotoSources,
   usePublicProject,
   type Draft,
   type PublicAttachment,
@@ -15,7 +16,7 @@ import { PinnedImage, type PinMark } from '../components/PinnedImage'
 import { EmptyState, Loading, ProgressBar } from '../components/ui'
 import { useNoIndex } from '../lib/useNoIndex'
 import { formatFullDate, formatWon } from '../lib/format'
-import { compressShots, parseShotNumbers } from '../lib/shots'
+import { compressShots } from '../lib/shots'
 
 const NAME_KEY = 'fh-client-name'
 const loadName = () => {
@@ -405,24 +406,29 @@ function SelectionBlock({
   onSend: () => void
 }) {
   const actions = usePublicActions(token)
+  const sources = usePublicPhotoSources(token)
   const [raw, setRaw] = useState('')
+  const [checkedRaw, setCheckedRaw] = useState('')
   const [note, setNote] = useState('')
   const [sent, setSent] = useState(false)
-  const preview = parseShotNumbers(raw)
+  const [overConfirmed, setOverConfirmed] = useState(false)
+  const preview = checkedRaw === raw && !actions.selectionPreview.isPending ? actions.selectionPreview.data : null
   const { included, current } = state
-  const overBy = included !== null ? preview.length - included : 0
+  const overBy = preview?.over ?? 0
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (preview.length === 0) return
+    if (!preview?.valid || (preview.over > 0 && !overConfirmed)) return
     onSend()
     actions.selection.mutate(
-      { raw, name: name.trim(), note: note.trim() },
+      { raw, name: name.trim(), note: note.trim(), expectedFileIds: preview.files.map((file) => file.id), confirmOverage: overConfirmed },
       {
         onSuccess: () => {
           setRaw('')
+          setCheckedRaw('')
           setNote('')
           setSent(true)
+          setOverConfirmed(false)
         },
       },
     )
@@ -445,12 +451,12 @@ function SelectionBlock({
           <span className="muted small">
             현재 셀렉 · {current.requester_name} · {stamp(current.created_at)}
           </span>
-          <p className="selection-numbers">{compressShots(current.numbers)}</p>
+          <p className="selection-numbers">{current.files?.length ? current.files.map((file) => `${file.source}/${file.filename}`).join(', ') : compressShots(current.numbers)}</p>
           {current.note && <p className="small">메모: {current.note}</p>}
         </div>
       ) : (
         <p className="muted small">
-          마음에 드는 사진의 파일 번호를 붙여 넣어 주세요. 파일 이름 그대로 붙여 넣어도 돼요.
+          마음에 드는 사진의 파일 번호나 원본 파일명을 붙여 넣고, 먼저 등록된 원본과 대조해 주세요.
         </p>
       )}
       <form className="stack-sm" onSubmit={submit}>
@@ -460,10 +466,13 @@ function SelectionBlock({
           value={raw}
           onChange={(e) => {
             setRaw(e.target.value)
+            setCheckedRaw('')
+            actions.selectionPreview.reset()
             setSent(false)
+            setOverConfirmed(false)
           }}
           maxLength={20000}
-          placeholder={'예: IMG_0234.jpg, 17, 22-25\n줄바꿈·쉼표·띄어쓰기로 나눠 주세요. 22-25는 22부터 25까지예요.'}
+          placeholder={'예: CameraA/IMG_0234.CR2, 17, 22-25\n쉼표·줄바꿈으로 나눠 주세요. 같은 번호가 여러 카메라에 있으면 카메라/파일명으로 적어 주세요.'}
           aria-label="셀렉 파일 번호"
         />
         <input
@@ -474,20 +483,19 @@ function SelectionBlock({
           placeholder="메모 (선택) 예: 17번은 조금 밝게"
           aria-label="셀렉 메모"
         />
-        {raw.trim() && (
-          <p className={preview.length === 0 ? 'field-error' : 'muted small'} role="status">
-            {preview.length === 0
-              ? '파일 번호를 찾지 못했어요.'
-              : `${preview.length}컷: ${compressShots(preview)}`}
-          </p>
-        )}
+        <p className="field-hint">사진가가 등록한 원본 {sources.data?.files.length ?? 0}개와 대조합니다. 원본 목록이 없으면 셀렉을 보낼 수 없습니다.</p>
+        {sources.error && <p className="field-error" role="alert">{messageOf(sources.error)}</p>}
+        <button type="button" className="btn btn-secondary" disabled={!raw.trim() || actions.selectionPreview.isPending || !sources.data?.files.length} onClick={() => { setOverConfirmed(false); actions.selectionPreview.reset(); setCheckedRaw(raw); actions.selectionPreview.mutate(raw) }}>{actions.selectionPreview.isPending ? '대조 중…' : '원본 목록과 대조하기'}</button>
+        {preview && <div className="notice stack-xs" role="status"><strong>일치한 파일 {preview.count}개</strong>{preview.files.map((file) => <span key={file.id}>{file.source}/{file.filename}</span>)}{preview.issues.map((issue, index) => <p key={`${issue.token}-${index}`} className="field-error">{issue.token || '원본 목록'}: {({ catalog_missing: '사진가가 원본 목록을 등록해야 합니다', invalid: '형식을 확인해 주세요', unregistered: '등록되지 않은 파일입니다', ambiguous: '동일 번호 파일이 여러 개입니다', duplicate: '중복 입력입니다' } as Record<string, string>)[issue.reason]}{(issue.candidates?.length ?? 0) > 0 && ` · ${issue.candidates?.join(', ')}`}</p>)}</div>}
+        {actions.selectionPreview.error && <p className="field-error" role="alert">{messageOf(actions.selectionPreview.error)}</p>}
         {overBy > 0 && (
           <div className="notice">
             포함된 {included}컷보다 {overBy}컷 많아요. 추가 보정은 별도 비용이 들 수 있고, 작업자가 견적을 안내해 드려요.
+            <label><input type="checkbox" checked={overConfirmed} onChange={(event) => setOverConfirmed(event.target.checked)} /> 초과 컷과 별도 견적 안내를 확인했습니다.</label>
           </div>
         )}
         <div>
-          <button type="submit" className="btn btn-primary" disabled={preview.length === 0 || actions.selection.isPending}>
+          <button type="submit" className="btn btn-primary" disabled={!preview?.valid || (overBy > 0 && !overConfirmed) || actions.selection.isPending}>
             {current ? '셀렉 다시 보내기' : '셀렉 보내기'}
           </button>
         </div>
