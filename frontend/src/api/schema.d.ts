@@ -1148,6 +1148,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Drafts
+         * @description 시안 목록(핀 포함)과 고객의 시안 선택 (가장 최근 것 + 이전 기록).
+         */
+        get: operations["read_drafts_api_v1_projects__project_id__drafts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pins/{pin_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Pin
+         * @description 핀을 "반영 완료"로 표시하거나 되돌린다.
+         */
+        patch: operations["update_pin_api_v1_pins__pin_id__patch"];
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/selection": {
         parameters: {
             query?: never;
@@ -1313,6 +1353,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/p/{token}/drafts/{attachment_id}/choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose
+         * @description "이 시안으로 진행". 다시 고르면 새 선택이 현재 선택이 된다 (이전 선택은 기록으로 남는다).
+         */
+        post: operations["choose_api_v1_public_p__token__drafts__attachment_id__choose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/p/{token}/drafts/{attachment_id}/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Pins
+         * @description 시안 이미지에 찍은 핀 묶음을 받는다. 묶음 하나가 수정 요청 1회로 기록된다.
+         */
+        post: operations["send_pins_api_v1_public_p__token__drafts__attachment_id__pins_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/p/{token}/attachments/{attachment_id}/file": {
         parameters: {
             query?: never;
@@ -1322,7 +1402,9 @@ export interface paths {
         };
         /**
          * Download Deliverable
-         * @description 결과물 파일만 내려받을 수 있다. 증빙·기타 첨부는 클라이언트에게 열지 않는다.
+         * @description 결과물·시안 파일만 내려받을 수 있다. 증빙·기타 첨부는 클라이언트에게 열지 않는다.
+         *
+         *     preview=true면 시안·결과물 이미지를 화면에 바로 보여 준다 (내려받기 기록은 남기지 않는다).
          */
         get: operations["download_deliverable_api_v1_public_p__token__attachments__attachment_id__file_get"];
         put?: never;
@@ -1618,7 +1700,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "deliverable" | "evidence" | "other";
+            kind: "deliverable" | "evidence" | "other" | "draft";
             /** Doc Type */
             doc_type: ("tax_invoice" | "cash_receipt" | "receipt" | "contract_copy" | "other") | null;
             /** Title */
@@ -1651,7 +1733,7 @@ export interface components {
             /** Title */
             title?: string | null;
             /** Kind */
-            kind?: ("deliverable" | "evidence" | "other") | null;
+            kind?: ("deliverable" | "evidence" | "other" | "draft") | null;
             /** Task Id */
             task_id?: string | null;
             /** Invoice Id */
@@ -1705,7 +1787,7 @@ export interface components {
              * @default deliverable
              * @enum {string}
              */
-            kind: "deliverable" | "evidence" | "other";
+            kind: "deliverable" | "evidence" | "other" | "draft";
             /** Title */
             title?: string | null;
             /** Task Id */
@@ -2026,6 +2108,73 @@ export interface components {
             invoices: components["schemas"]["OutstandingInvoice"][];
             /** Todos */
             todos: components["schemas"]["Todo"][];
+        };
+        /** DraftBoard */
+        DraftBoard: {
+            /** Drafts */
+            drafts: components["schemas"]["DraftOut"][];
+            choice: components["schemas"]["DraftChoiceOut"] | null;
+            /**
+             * History
+             * @description 이전 선택 (작업자 화면에서만)
+             */
+            history?: components["schemas"]["DraftChoiceOut"][];
+        };
+        /** DraftChoiceOut */
+        DraftChoiceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Attachment Id */
+            attachment_id: string | null;
+            /** Draft Title */
+            draft_title: string;
+            /** Chooser Name */
+            chooser_name: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** DraftChooseIn */
+        DraftChooseIn: {
+            /** Requester Name */
+            requester_name?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** DraftOut */
+        DraftOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+            /** Has File */
+            has_file: boolean;
+            /**
+             * Is Image
+             * @description 이미지 파일이면 미리보기와 핀 피드백을 쓸 수 있다
+             */
+            is_image: boolean;
+            /** Task Id */
+            task_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Pins */
+            pins: components["schemas"]["PinOut"][];
         };
         /** Evidence */
         Evidence: {
@@ -2588,7 +2737,7 @@ export interface components {
              * @default deliverable
              * @enum {string}
              */
-            kind: "deliverable" | "evidence" | "other";
+            kind: "deliverable" | "evidence" | "other" | "draft";
             /** Task Id */
             task_id?: string | null;
             /** Invoice Id */
@@ -2999,6 +3148,76 @@ export interface components {
              * @description 이 단계를 청구한 가장 최근 인보이스
              */
             invoice_id?: string | null;
+        };
+        /** PinIn */
+        PinIn: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Body */
+            body: string;
+        };
+        /** PinOut */
+        PinOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Attachment Id
+             * Format: uuid
+             */
+            attachment_id: string;
+            /**
+             * Number
+             * @description 이 시안 안에서의 핀 번호 (1부터)
+             */
+            number: number;
+            /**
+             * X
+             * @description 가로 위치 (이미지 너비에 대한 %)
+             */
+            x: number;
+            /**
+             * Y
+             * @description 세로 위치 (이미지 높이에 대한 %)
+             */
+            y: number;
+            /** Body */
+            body: string;
+            /** Author Name */
+            author_name: string;
+            /** Revision Request Id */
+            revision_request_id: string | null;
+            /**
+             * Revision Seq
+             * @description 함께 보낸 수정 요청의 회차
+             */
+            revision_seq?: number | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** PinUpdate */
+        PinUpdate: {
+            /** Resolved */
+            resolved: boolean;
+        };
+        /**
+         * PinsIn
+         * @description 한 시안에 찍은 핀 묶음. 보내면 수정 요청 1회로 기록된다.
+         */
+        PinsIn: {
+            /** Pins */
+            pins: components["schemas"]["PinIn"][];
+            /** Requester Name */
+            requester_name?: string | null;
         };
         /** PortfolioCreate */
         PortfolioCreate: {
@@ -3497,6 +3716,9 @@ export interface components {
             /** Revision Requests */
             revision_requests: components["schemas"]["RevisionRequestOut"][];
             selection?: components["schemas"]["SelectionState"] | null;
+            /** Drafts */
+            drafts?: components["schemas"]["DraftOut"][];
+            draft_choice?: components["schemas"]["DraftChoiceOut"] | null;
         };
         /** PublicQuote */
         PublicQuote: {
@@ -6268,7 +6490,7 @@ export interface operations {
     list_attachments_api_v1_projects__project_id__attachments_get: {
         parameters: {
             query?: {
-                kind?: ("deliverable" | "evidence" | "other") | null;
+                kind?: ("deliverable" | "evidence" | "other" | "draft") | null;
             };
             header?: never;
             path: {
@@ -6769,6 +6991,72 @@ export interface operations {
             };
         };
     };
+    read_drafts_api_v1_projects__project_id__drafts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_pin_api_v1_pins__pin_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_selection_api_v1_projects__project_id__selection_get: {
         parameters: {
             query?: never;
@@ -7074,9 +7362,83 @@ export interface operations {
             };
         };
     };
-    download_deliverable_api_v1_public_p__token__attachments__attachment_id__file_get: {
+    choose_api_v1_public_p__token__drafts__attachment_id__choose_post: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                token: string;
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftChooseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftChoiceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_pins_api_v1_public_p__token__drafts__attachment_id__pins_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionRequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_deliverable_api_v1_public_p__token__attachments__attachment_id__file_get: {
+        parameters: {
+            query?: {
+                preview?: boolean;
+            };
             header?: never;
             path: {
                 token: string;

@@ -38,6 +38,7 @@ from app.schemas.sharing import (
     RevisionState,
     ShareLinkOut,
 )
+from app.services.drafts import draft_board
 from app.services.photo import PHOTO_JOB, selection_state
 
 DEFAULT_CLIENT_NAME = "클라이언트"
@@ -297,6 +298,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         if a.task_id is None
     ]
 
+    board = draft_board(db, project.id, with_history=False)
     return PublicProject(
         name=project.name,
         job_type=project.job_type,  # type: ignore[arg-type]
@@ -316,6 +318,8 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         invoices=invoices,
         revision_requests=[RevisionRequestOut.model_validate(r) for r in revision_requests],
         selection=selection_state(db, project, with_history=False) if project.job_type == PHOTO_JOB else None,
+        drafts=board.drafts,
+        draft_choice=board.choice,
     )
 
 

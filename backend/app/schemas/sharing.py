@@ -6,7 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.common import JobType, Won
 
-AttachmentKind = Literal["deliverable", "evidence", "other"]
+# draft = 시안 (공유 페이지의 시안 보드에 나온다)
+AttachmentKind = Literal["deliverable", "evidence", "other", "draft"]
 DocType = Literal["tax_invoice", "cash_receipt", "receipt", "contract_copy", "other"]
 
 
@@ -276,6 +277,83 @@ class PublicProject(BaseModel):
     revision_requests: list[RevisionRequestOut]
     # 사진 프로젝트에서만 채운다
     selection: SelectionState | None = None
+    # 시안 보드: 시안 목록(핀 포함)과 현재 선택
+    drafts: list["DraftOut"] = Field(default_factory=list)
+    draft_choice: "DraftChoiceOut | None" = None
 
 
 RevisionState.model_rebuild()
+
+
+# ---------------------------------------------------------------- 시안 보드·핀 피드백
+class PinOut(BaseModel):
+    id: UUID
+    attachment_id: UUID
+    number: int = Field(description="이 시안 안에서의 핀 번호 (1부터)")
+    x: float = Field(description="가로 위치 (이미지 너비에 대한 %)")
+    y: float = Field(description="세로 위치 (이미지 높이에 대한 %)")
+    body: str
+    author_name: str
+    revision_request_id: UUID | None
+    revision_seq: int | None = Field(default=None, description="함께 보낸 수정 요청의 회차")
+    resolved_at: datetime | None
+    created_at: datetime
+
+
+class DraftOut(BaseModel):
+    id: UUID
+    title: str
+    url: str | None
+    has_file: bool
+    is_image: bool = Field(description="이미지 파일이면 미리보기와 핀 피드백을 쓸 수 있다")
+    task_id: UUID | None
+    created_at: datetime
+    pins: list[PinOut]
+
+
+class DraftChoiceOut(BaseModel):
+    id: UUID
+    attachment_id: UUID | None
+    draft_title: str
+    chooser_name: str
+    note: str | None
+    created_at: datetime
+
+
+class DraftBoard(BaseModel):
+    drafts: list[DraftOut]
+    choice: DraftChoiceOut | None
+    history: list[DraftChoiceOut] = Field(default_factory=list, description="이전 선택 (작업자 화면에서만)")
+
+
+class DraftChooseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    requester_name: str | None = Field(default=None, min_length=1, max_length=50)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class PinIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    x: float = Field(ge=0, le=100)
+    y: float = Field(ge=0, le=100)
+    body: str = Field(min_length=1, max_length=300)
+
+
+class PinsIn(BaseModel):
+    """한 시안에 찍은 핀 묶음. 보내면 수정 요청 1회로 기록된다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pins: list[PinIn] = Field(min_length=1, max_length=20)
+    requester_name: str | None = Field(default=None, min_length=1, max_length=50)
+
+
+class PinUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    resolved: bool
+
+
+PublicProject.model_rebuild()

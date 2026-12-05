@@ -75,6 +75,7 @@ const MESSAGES: Record<string, string> = {
   too_many_requests: '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.',
   invalid_selection: '파일 번호를 읽지 못했어요. 예: IMG_0234, 17, 22-25 처럼 적어 주세요. (범위는 한 번에 1000장까지)',
   selection_not_available: '사진 프로젝트에서만 셀렉을 보낼 수 있어요.',
+  pins_need_image: '핀은 이미지 시안(PNG·JPG·GIF·WEBP)에만 찍을 수 있어요.',
   share_link_exists: '이미 공유 링크가 있어요. 다시 발급해 주세요.',
   attachment_linked: '인보이스에 연결된 자료라 삭제할 수 없어요.',
   llm_model_not_found: '모델 이름이나 엔드포인트 주소를 찾을 수 없어요. 모델명과 Base URL을 확인해 주세요.',

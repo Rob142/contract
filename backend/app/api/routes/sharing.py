@@ -10,14 +10,17 @@ from app.api.deps import get_current_user
 from app.core.audit import record_audit
 from app.core.clock import now_utc
 from app.core.errors import AppError, not_found
-from app.db.models import ExtraQuote, Project, RevisionRequest, TaskFeedback, User, ViewEvent
+from app.db.models import ExtraQuote, ImagePin, Project, RevisionRequest, TaskFeedback, User, ViewEvent
 from app.db.session import get_db
 from app.schemas.sharing import (
+    DraftBoard,
     ExtraQuoteIn,
     ExtraQuoteOut,
     FeedbackIn,
     FeedbackOut,
     JobTemplateOut,
+    PinOut,
+    PinUpdate,
     RevisionExcludeIn,
     RevisionState,
     SelectionState,
@@ -26,6 +29,7 @@ from app.schemas.sharing import (
     ShareLinkUpdate,
     ViewEventOut,
 )
+from app.services.drafts import draft_board
 from app.services.photo import selection_state
 from app.services.projects import get_owned_project, get_owned_task
 from app.services.sharing import (
@@ -207,6 +211,34 @@ def list_view_events(
             .limit(200)
         ).scalars()
     )
+
+
+# ---------------------------------------------------------------- 시안 보드·핀 피드백
+@router.get("/projects/{project_id}/drafts", response_model=DraftBoard)
+def read_drafts(
+    project_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> DraftBoard:
+    """시안 목록(핀 포함)과 고객의 시안 선택 (가장 최근 것 + 이전 기록)."""
+    project = get_owned_project(db, user.id, project_id)
+    return draft_board(db, project.id, with_history=True)
+
+
+@router.patch("/pins/{pin_id}", response_model=PinOut)
+def update_pin(
+    pin_id: UUID, body: PinUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> PinOut:
+    """핀을 "반영 완료"로 표시하거나 되돌린다."""
+    pin = db.execute(
+        select(ImagePin)
+        .join(Project, Project.id == ImagePin.project_id)
+        .where(ImagePin.id == pin_id, Project.owner_id == user.id)
+    ).scalar_one_or_none()
+    if pin is None:
+        raise not_found("pin")
+    pin.resolved_at = now_utc() if body.resolved else None
+    db.commit()
+    board = draft_board(db, pin.project_id, with_history=False)
+    return next(p for d in board.drafts for p in d.pins if p.id == pin.id)
 
 
 # ---------------------------------------------------------------- 사진 셀렉

@@ -7,6 +7,8 @@ import {
   useAttachmentActions,
   useAttachments,
   useConvertFeedbackToRevision,
+  useDraftBoard,
+  usePinActions,
   useProjectFeedback,
   useRevisionActions,
   useRevisions,
@@ -19,6 +21,7 @@ import {
 import { formatWon } from '../lib/format'
 import { compressShots } from '../lib/shots'
 import { eulReul, withIGa } from '../lib/korean'
+import { PinnedImage } from './PinnedImage'
 import { EmptyState, LoadError, Loading } from './ui'
 import { TextField } from './Field'
 
@@ -408,7 +411,13 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
 }
 
 // ---------------------------------------------------------------- 첨부 (결과물·증빙)
-const KIND_LABEL: Record<AttachmentKind, string> = { deliverable: '결과물', evidence: '증빙', other: '기타' }
+const KIND_LABEL: Record<AttachmentKind, string> = { deliverable: '결과물', draft: '시안', evidence: '증빙', other: '기타' }
+const KIND_BADGE: Record<AttachmentKind, string> = {
+  deliverable: 'badge badge-green',
+  draft: 'badge badge-blue',
+  evidence: 'badge badge-amber',
+  other: 'badge badge-gray',
+}
 const DOC_TYPES = [
   ['tax_invoice', '세금계산서'],
   ['cash_receipt', '현금영수증'],
@@ -509,7 +518,7 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
           {(list.data ?? []).map((a) => (
             <li key={a.id} className="attach-item">
               <div className="attach-main">
-                <span className={a.kind === 'deliverable' ? 'badge badge-green' : a.kind === 'evidence' ? 'badge badge-amber' : 'badge badge-gray'}>
+                <span className={KIND_BADGE[a.kind]}>
                   {KIND_LABEL[a.kind]}
                 </span>
                 <div className="attach-info">
@@ -562,7 +571,7 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
 
       <form className="attach-panel" onSubmit={onLink}>
         <div className="period-segmented" role="tablist" aria-label="자료 종류">
-          {(['deliverable', 'evidence', 'other'] as const).map((k) => (
+          {(['deliverable', 'draft', 'evidence', 'other'] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -801,6 +810,128 @@ export function SelectionCard({ projectId }: { projectId: string }) {
       {quote.error ? (
         <p className="field-error" role="alert">
           {messageOf(quote.error)}
+        </p>
+      ) : null}
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- 시안 보드·핀 피드백
+export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobType: string }) {
+  const board = useDraftBoard(projectId)
+  const pinActions = usePinActions(projectId)
+  const [active, setActive] = useState<string | null>(null)
+
+  if (board.isPending) return <Loading />
+  if (board.isError) {
+    return (
+      <section className="card" aria-labelledby="drafts-title">
+        <h2 id="drafts-title" className="card-title">
+          시안 보드
+        </h2>
+        <LoadError error={board.error} onRetry={() => void board.refetch()} />
+      </section>
+    )
+  }
+  const { drafts, choice } = board.data
+  const history = board.data.history ?? []
+  // 디자인이 아닌 직군은 시안을 올렸을 때만 보여 준다
+  if (drafts.length === 0 && jobType !== 'design') return null
+
+  return (
+    <section className="card stack-sm" aria-labelledby="drafts-title">
+      <div className="card-head">
+        <h2 id="drafts-title" className="card-title">
+          시안 보드
+        </h2>
+        {choice && <span className="badge badge-green">선택: {choice.draft_title}</span>}
+      </div>
+      {choice ? (
+        <p className="muted small">
+          {choice.chooser_name}님이 {stamp(choice.created_at)}에 <strong>{choice.draft_title}</strong>(으)로 진행을 선택했어요.
+          {choice.note && ` 메모: ${choice.note}`} 이후 방향을 크게 바꾸는 요청은 범위 밖 작업으로 추가 견적을 안내할 수 있어요.
+        </p>
+      ) : (
+        drafts.length > 0 && <p className="muted small">고객이 공유 페이지에서 시안을 고르면 여기에 기록돼요.</p>
+      )}
+      {drafts.length === 0 ? (
+        <EmptyState title="올린 시안이 없어요.">
+          <p className="muted small">
+            자료·증빙 탭에서 종류를 <strong>시안</strong>으로 골라 이미지를 올리면, 공유 페이지의 시안 보드에 나란히 보여요. 고객은 시안을 고르거나 이미지 위에 핀을 찍어 의견을 남길 수 있어요.
+          </p>
+        </EmptyState>
+      ) : (
+        <ul className="draft-grid">
+          {drafts.map((d) => {
+            const open = d.pins.filter((p) => !p.resolved_at).length
+            return (
+              <li key={d.id} className={choice?.attachment_id === d.id ? 'draft-card is-chosen' : 'draft-card'}>
+                {d.is_image ? (
+                  <PinnedImage
+                    src={`/api/v1/attachments/${d.id}/file`}
+                    alt={d.title}
+                    pins={d.pins.map((p) => ({ key: p.id, number: p.number, x: p.x, y: p.y, label: p.body, resolved: Boolean(p.resolved_at) }))}
+                    activeKey={active}
+                    onSelect={setActive}
+                  />
+                ) : (
+                  <a className="draft-file" href={d.url ?? `/api/v1/attachments/${d.id}/file?download=true`} target={d.url ? '_blank' : undefined} rel="noopener noreferrer">
+                    {d.url ? '링크 열기 ↗' : '파일 받기'}
+                  </a>
+                )}
+                <div className="draft-meta">
+                  <strong>{d.title}</strong>
+                  {choice?.attachment_id === d.id && <span className="badge badge-green">선택됨</span>}
+                  {d.pins.length > 0 && (
+                    <span className={open > 0 ? 'badge badge-amber' : 'badge badge-gray'}>
+                      {open > 0 ? `핀 ${open}개 남음` : '핀 모두 반영'}
+                    </span>
+                  )}
+                </div>
+                {d.pins.length > 0 && (
+                  <ol className="pin-list">
+                    {d.pins.map((p) => (
+                      <li key={p.id} className={active === p.id ? 'is-active' : undefined}>
+                        <label className="checkbox">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(p.resolved_at)}
+                            disabled={pinActions.resolve.isPending}
+                            onChange={(e) => pinActions.resolve.mutate({ id: p.id, resolved: e.target.checked })}
+                            aria-label={`${p.number}번 핀 반영 완료`}
+                          />
+                          <span className={p.resolved_at ? 'is-done' : undefined}>
+                            <strong>{p.number}.</strong> {p.body}
+                          </span>
+                        </label>
+                        <span className="muted small">
+                          {p.author_name}
+                          {p.revision_seq ? ` · 수정 ${p.revision_seq}회차` : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {history.length > 0 && (
+        <details>
+          <summary className="muted small">이전 선택 {history.length}건</summary>
+          <ul className="row-list">
+            {history.map((h) => (
+              <li key={h.id} className="small">
+                {h.draft_title} · {h.chooser_name} · {stamp(h.created_at)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {pinActions.resolve.error ? (
+        <p className="field-error" role="alert">
+          {messageOf(pinActions.resolve.error)}
         </p>
       ) : null}
     </section>

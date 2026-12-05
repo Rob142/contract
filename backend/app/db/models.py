@@ -523,6 +523,42 @@ class RevisionRequest(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class DraftChoice(Base):
+    """고객이 시안 보드에서 "이 시안으로 진행"을 누른 기록. 추가만 하고 가장 최근 것이 현재 선택이다."""
+
+    __tablename__ = "draft_choices"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    attachment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attachments.id", ondelete="SET NULL"))
+    # 시안을 지워도 무엇을 골랐는지 남도록 제목을 함께 저장한다
+    draft_title: Mapped[str] = mapped_column(Text)
+    chooser_name: Mapped[str] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ImagePin(Base):
+    """시안 이미지 위의 핀 피드백. 위치는 이미지 크기에 대한 %라서 화면 크기가 달라도 같은 자리에 찍힌다."""
+
+    __tablename__ = "image_pins"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    attachment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("attachments.id", ondelete="CASCADE"))
+    revision_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("revision_requests.id", ondelete="SET NULL")
+    )
+    x: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    y: Mapped[Decimal] = mapped_column(Numeric(5, 2))
+    body: Mapped[str] = mapped_column(Text)
+    # 같이 보낸 핀 안에서의 순서 (같은 시각에 저장되므로 번호 순서를 지키려고 둔다)
+    position: Mapped[int] = mapped_column(server_default="0")
+    author_name: Mapped[str] = mapped_column(Text)
+    resolved_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class PhotoSelection(Base):
     """고객이 공유 페이지에서 보낸 셀렉 파일 번호. 추가만 하고 가장 최근 것이 현재 셀렉이다."""
 

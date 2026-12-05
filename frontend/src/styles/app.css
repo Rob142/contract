@@ -5049,3 +5049,121 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+
+/* ── 시안 선택 보드 · 핀 피드백 ── */
+.draft-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.draft-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  min-width: 0;
+}
+.draft-card.is-chosen {
+  border-color: var(--color-primary);
+  box-shadow: var(--ring-primary);
+}
+.draft-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.draft-meta strong {
+  overflow-wrap: anywhere;
+}
+.draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.draft-file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-primary-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.pin-image {
+  position: relative;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-bg);
+  user-select: none;
+}
+.pin-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.pin-image.is-picking {
+  cursor: crosshair;
+  outline: 2px dashed var(--color-primary);
+  outline-offset: -2px;
+}
+.pin-dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+}
+.pin-dot.is-pending {
+  background: #d97706;
+  border-style: dashed;
+}
+.pin-dot.is-resolved {
+  background: #94a3b8;
+  opacity: 0.75;
+}
+.pin-dot.is-active {
+  box-shadow: 0 0 0 4px rgba(13, 138, 120, 0.35), 0 1px 4px rgba(15, 23, 42, 0.35);
+  z-index: 1;
+}
+.pin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.pin-list > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+}
+.pin-list > li > .inline-add {
+  flex: 1;
+}
+.pin-list > li.is-active {
+  background: var(--color-primary-soft);
+}
