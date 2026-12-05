@@ -12,7 +12,7 @@ import {
   type TaskStatus,
 } from '../api/projects'
 import { formatFullDate, localDateOf } from '../lib/format'
-import { Dialog } from './Dialog'
+import { Dialog, confirmDiscard } from './Dialog'
 import { SelectField, TextField } from './Field'
 
 export const STATUS_LABELS: Record<TaskStatus, string> = { todo: '할 일', doing: '진행 중', done: '완료' }
@@ -38,6 +38,10 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   const dirty = title.trim() !== task.title || label.trim() !== (task.label ?? '') || dueDate !== (task.due_date ?? '')
+  // 저장 안 한 제목·분류·마감일 또는 아직 추가하지 않은 체크리스트 입력이 있으면 닫기 전에 묻는다
+  const close = () => {
+    if (confirmDiscard(dirty || newItem.trim() !== '')) onClose()
+  }
   const error = update.error ?? move.error ?? remove.error ?? addItem.error ?? toggleItem.error ?? deleteItem.error
 
   const onSave = (e: FormEvent) => {
@@ -69,7 +73,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
         {confirmDelete ? '정말 삭제할까요?' : '작업 삭제'}
       </button>
       <span className="spacer" />
-      <button type="button" className="btn btn-secondary" onClick={onClose}>
+      <button type="button" className="btn btn-secondary" onClick={close}>
         닫기
       </button>
       <button type="submit" form="task-form" className="btn btn-primary" disabled={!dirty || !title.trim() || update.isPending}>
@@ -79,7 +83,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
   )
 
   return (
-    <Dialog open onClose={onClose} title="작업 상세" footer={footer}>
+    <Dialog open onClose={close} title="작업 상세" footer={footer}>
       <form id="task-form" className="form-grid" onSubmit={onSave} noValidate>
         <TextField
           label="작업명"

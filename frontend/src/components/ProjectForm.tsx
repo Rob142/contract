@@ -14,7 +14,7 @@ import {
 } from '../api/projects'
 import { JOB_TYPE_LABELS } from '../lib/format'
 import { AmountField } from './AmountField'
-import { Dialog } from './Dialog'
+import { Dialog, confirmDiscard } from './Dialog'
 import { SelectField, TextField } from './Field'
 
 const NEW_CLIENT = '__new__'
@@ -63,6 +63,10 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
   const [form, setForm] = useState(initial)
   const [touched, setTouched] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+
+  const close = () => {
+    if (confirmDiscard(JSON.stringify(form) !== JSON.stringify(initial))) onClose()
+  }
 
   const mutation = project ? update : create
   const hasExistingClients = (clients.data?.length ?? 0) > 0
@@ -125,7 +129,7 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
         </button>
       )}
       <span className="spacer" />
-      <button type="button" className="btn btn-secondary" onClick={onClose}>
+      <button type="button" className="btn btn-secondary" onClick={close}>
         취소
       </button>
       <button type="submit" form="project-form" className="btn btn-primary" disabled={mutation.isPending}>
@@ -135,7 +139,7 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
   )
 
   return (
-    <Dialog open onClose={onClose} title={title} footer={footer}>
+    <Dialog open onClose={close} title={title} footer={footer}>
       <form id="project-form" className="form-grid" onSubmit={onSubmit} noValidate>
         <TextField
           label="프로젝트명"

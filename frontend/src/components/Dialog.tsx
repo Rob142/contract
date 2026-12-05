@@ -9,6 +9,14 @@ interface DialogProps {
   wide?: boolean
 }
 
+/**
+ * 입력하다 만 내용이 있으면 닫기 전에 한 번 묻는다. 닫아도 되면 true.
+ * 사용: const close = () => { if (confirmDiscard(dirty)) onClose() }
+ */
+export function confirmDiscard(dirty: boolean): boolean {
+  return !dirty || window.confirm('저장하지 않은 내용이 있어요. 창을 닫으면 입력한 내용이 사라져요. 닫을까요?')
+}
+
 /** 네이티브 <dialog> 모달: 포커스 가두기·Esc 닫기·배경 비활성화를 브라우저가 처리한다. */
 export function Dialog({ open, onClose, title, children, footer, wide }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
