@@ -18,6 +18,7 @@ const FIELD_MESSAGES: Record<string, string> = {
   email: '올바른 이메일 형식이 아니에요.',
   password: `비밀번호는 ${PASSWORD_MIN}자 이상이어야 해요.`,
   job_type: '직업군을 선택해 주세요.',
+  mode: '이용할 화면을 선택해 주세요.',
 }
 
 /** 02 회원가입. 가입하면 바로 로그인되고 GuestOnly가 대시보드로 보낸다. */
@@ -27,7 +28,7 @@ export function RegisterPage() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [mode, setMode] = useState<'freelancer' | 'client'>('freelancer')
+  const [mode, setMode] = useState<'freelancer' | 'client' | ''>('')
   const [jobType, setJobType] = useState<JobType | ''>('')
   const [agreeTerms, setAgreeTerms] = useState(false)
   const [agreePrivacy, setAgreePrivacy] = useState(false)
@@ -38,6 +39,7 @@ export function RegisterPage() {
   if (!name.trim()) clientErrors.name = FIELD_MESSAGES.name!
   if (!EMAIL_RE.test(email.trim())) clientErrors.email = FIELD_MESSAGES.email!
   if (password.length < PASSWORD_MIN) clientErrors.password = FIELD_MESSAGES.password!
+  if (!mode) clientErrors.mode = FIELD_MESSAGES.mode!
   if (mode === 'freelancer' && !jobType) clientErrors.job_type = FIELD_MESSAGES.job_type!
 
   const serverErrors = Object.fromEntries(
@@ -50,7 +52,7 @@ export function RegisterPage() {
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
     setTouched(true)
-    if (Object.keys(clientErrors).length > 0 || !agree) return
+    if (!mode || Object.keys(clientErrors).length > 0 || !agree) return
     register.mutate({
       name: name.trim(),
       email: email.trim(),
@@ -72,16 +74,17 @@ export function RegisterPage() {
       </div>
 
       <fieldset className="consent-group">
-        <legend>어떻게 이용하시겠어요?</legend>
+        <legend>먼저 어떤 일을 하시겠어요? *</legend>
         <label className="checkbox">
-          <input type="radio" name="mode" checked={mode === 'freelancer'} onChange={() => setMode('freelancer')} />
-          프리랜서 · 일을 수주하고 관리해요
+          <input type="radio" name="mode" checked={mode === 'freelancer'} onChange={() => setMode('freelancer')} aria-invalid={(touched && !mode) || undefined} />
+          일을 받기 · 프리랜서 화면으로 시작
         </label>
         <label className="checkbox">
-          <input type="radio" name="mode" checked={mode === 'client'} onChange={() => setMode('client')} />
-          클라이언트 · 전문가에게 일을 맡겨요
+          <input type="radio" name="mode" checked={mode === 'client'} onChange={() => setMode('client')} aria-invalid={(touched && !mode) || undefined} />
+          일을 맡기기 · 클라이언트 화면으로 시작
         </label>
-        <p className="field-hint">가입 후에도 두 화면을 전환할 수 있습니다.</p>
+        <p className="field-hint">선택한 화면으로 시작하며, 가입 후에도 한 계정으로 두 화면을 이용할 수 있습니다.</p>
+        {errors.mode && <p className="field-error" role="alert">{errors.mode}</p>}
       </fieldset>
       <TextField
         label="이름"

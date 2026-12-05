@@ -12,17 +12,17 @@ export function AuthLayout() {
         </Link>
 
         <div className="auth-hero-body">
-          <p className="auth-eyebrow">프리랜서의 일을 하나로</p>
+          <p className="auth-eyebrow">의뢰와 작업을 한곳에서</p>
           <h2 className="auth-headline">
-            계약부터 입금까지,
-            <br />내 일의 흐름을
+            함께하는 일의
+            <br />모든 흐름을
             <br />
             한곳에서.
           </h2>
           <p className="auth-lead">
-            계약을 확인하고, 작업을 관리하고,
+            전문가를 찾고, 프로젝트를 관리하고,
             <br />
-            놓친 청구 없이 프로젝트를 마무리하세요.
+            결과물을 함께 확인하세요.
           </p>
 
           {/* 서비스 흐름을 보여주는 예시 카드 (실제 데이터 아님) */}
@@ -30,16 +30,16 @@ export function AuthLayout() {
             <div className="flow-card-head">
               <div>
                 <p className="flow-card-title">모노 스튜디오 브랜드 디자인</p>
-                <p className="flow-card-sub">계약 검토부터 최종 청구까지</p>
+                <p className="flow-card-sub">의뢰부터 결과물 확인까지</p>
               </div>
               <span className="badge badge-green">진행 중</span>
             </div>
             <ol className="flow-steps">
-              <li>계약 확인</li>
+              <li>의뢰 접수</li>
               <li>→</li>
-              <li>작업 완료</li>
+              <li>작업 진행</li>
               <li>→</li>
-              <li className="is-current">입금 확인</li>
+              <li className="is-current">결과물 확인</li>
             </ol>
             <div className="progress">
               <span style={{ width: '66%' }} />
@@ -47,7 +47,7 @@ export function AuthLayout() {
           </div>
         </div>
 
-        <p className="auth-footnote">프리랜서 개인을 위한 비공개 워크스페이스</p>
+        <p className="auth-footnote">한 계정으로 의뢰와 작업을 모두 관리하세요</p>
       </aside>
 
       <main className="auth-main">
@@ -58,7 +58,7 @@ export function AuthLayout() {
           <Outlet />
           <p className="auth-privacy">
             <LockIcon size={16} />
-            외부 업체의 가입 없이 혼자 사용할 수 있어요.
+            일을 맡기거나 받을 때 같은 계정을 사용해요.
           </p>
         </div>
       </main>

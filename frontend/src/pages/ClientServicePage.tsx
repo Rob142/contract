@@ -28,7 +28,7 @@ export function ClientServicePage() {
     <div className="cs-shell">
       <div className="cs-topline">
         <div>
-          <p className="cs-eyebrow">CLIENT WORKSPACE · MVP</p>
+          <p className="cs-eyebrow">클라이언트 작업 공간</p>
           <h1>함께 만드는 다음 프로젝트</h1>
         </div>
         <label className="cs-workspace">

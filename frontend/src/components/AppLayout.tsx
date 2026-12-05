@@ -100,7 +100,8 @@ function ThemeToggle() {
       aria-label={theme === 'dark' ? '라이트 모드로 전환' : '따뜻한 다크 모드로 전환'}
       title={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
     >
-      {theme === 'dark' ? '☀ 라이트' : '☾ 다크'}
+      <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
+      <span className="theme-toggle-label">{theme === 'dark' ? '라이트' : '다크'}</span>
     </button>
   )
 }
@@ -114,8 +115,9 @@ export function AppLayout({ user }: { user: User }) {
     <>
       <header className="app-header">
         <div className="app-header-inner">
-          <Link to={clientMode ? '/client' : '/dashboard'} className="logo">
-            Freelance Hub
+          <Link to={clientMode ? '/client' : '/dashboard'} className="logo" aria-label="Freelance Hub 홈">
+            <span className="logo-full">Freelance Hub</span>
+            <span className="logo-short" aria-hidden="true">FH</span>
           </Link>
           <nav className="top-nav" aria-label="주요 메뉴">
             {(clientMode ? [] : NAV_ITEMS).map(({ to, label }) => (
@@ -128,7 +130,8 @@ export function AppLayout({ user }: { user: User }) {
             <ThemeToggle />
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary mode-switch"
+              aria-label={clientMode ? '프리랜서 화면으로 전환' : '클라이언트 화면으로 전환'}
               disabled={update.isPending}
               onClick={() => {
                 const mode = clientMode ? 'freelancer' : 'client'
@@ -138,7 +141,8 @@ export function AppLayout({ user }: { user: User }) {
                 )
               }}
             >
-              {clientMode ? '프리랜서로 전환' : '클라이언트로 전환'}
+              <span className="mode-switch-full">{clientMode ? '프리랜서 화면으로' : '클라이언트 화면으로'}</span>
+              <span className="mode-switch-short" aria-hidden="true">{clientMode ? '프리랜서 화면' : '클라이언트 화면'}</span>
             </button>
             {!clientMode && (
               <Link to="/client-requests" className="workspace-label">
@@ -155,19 +159,21 @@ export function AppLayout({ user }: { user: User }) {
         </div>
       </header>
 
-      <main className="app-main">
+      <main className={clientMode ? 'app-main client-main' : 'app-main'}>
         <Outlet context={user} />
       </main>
 
       {/* 모바일 하단 탭바 (640px 미만에서만 표시) */}
-      <nav className="bottom-tabs" aria-label="주요 메뉴">
-        {(clientMode ? [] : NAV_ITEMS).map(({ to, label, Icon }) => (
-          <NavLink key={to} to={to}>
-            <Icon size={22} />
-            {label}
-          </NavLink>
-        ))}
-      </nav>
+      {!clientMode && (
+        <nav className="bottom-tabs" aria-label="주요 메뉴">
+          {NAV_ITEMS.map(({ to, label, Icon }) => (
+            <NavLink key={to} to={to}>
+              <Icon size={22} />
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+      )}
 
       <ContractToast />
     </>

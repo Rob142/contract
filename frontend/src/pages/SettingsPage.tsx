@@ -183,7 +183,7 @@ export function SettingsPage() {
               <span className="avatar avatar-lg">{avatarInitial(saved.name)}</span>
               <div>
                 <strong>{saved.name}</strong>
-                <span>{saved.job_type ? `프리랜서 ${JOB_TYPE_LABELS[saved.job_type]}` : '클라이언트 · 직업군 없음'}</span>
+                <span>{saved.job_type ? `기본 직업군 · ${JOB_TYPE_LABELS[saved.job_type]}` : '기본 직업군 미설정'}</span>
               </div>
             </div>
             <div className="form-grid">
@@ -200,6 +200,7 @@ export function SettingsPage() {
                 options={form.job_type ? JOB_OPTIONS : [{ value: '', label: '프리랜서 직업군 선택' }, ...JOB_OPTIONS]}
                 value={form.job_type ?? ''}
                 onChange={(e) => set('job_type', e.target.value as JobType)}
+                hint="프리랜서로 일을 받을 때 적용할 직업군이에요. 클라이언트로만 이용한다면 비워둘 수 있어요."
               />
               <TextField
                 label="이메일"

@@ -35,15 +35,14 @@ export function ExpertsView({
   return (
     <>
       <section className="cs-hero">
-        <p className="cs-eyebrow">FIND YOUR NEXT COLLABORATOR</p>
-        <h2>어떤 일을 맡기고 싶으세요?</h2>
-        <p>
-          작업물과 제공 범위를 비교하고, 프로젝트에 맞는 전문가에게 의뢰하세요.
-        </p>
+        <p className="cs-eyebrow">클라이언트 · 전문가 찾기</p>
+        <h2>프로젝트에 맞는 전문가 찾기</h2>
+        <p>업무 분야와 조건을 검색한 뒤 프로필을 비교해 보세요.</p>
         <search>
           <ActionForm
             title="전문가 검색"
             label="조건으로 찾기"
+            showTitle={false}
             onSubmit={async (d) => {
               const params = new URLSearchParams()
               for (const key of ['q', 'job', 'budget', 'due'])
@@ -56,7 +55,7 @@ export function ExpertsView({
             <Input
               label="업무·이름 검색"
               name="q"
-              hint="예: 굿즈, 브랜딩, 영상 편집"
+              placeholder="예: 브랜딩, 영상 편집"
             />
             <Select
               label="업무 분야"
@@ -77,7 +76,7 @@ export function ExpertsView({
       </div>
       <ErrorNotice error={experts.error} />
       {experts.isPending && <p role="status">전문가를 불러오는 중…</p>}
-      <div className="cs-grid">
+      <div className="cs-grid cs-expert-grid">
         {experts.data?.map((p) => (
           <article className="cs-card cs-expert" key={p.id}>
             {p.portfolio.find((w) => w.image_url) ? (

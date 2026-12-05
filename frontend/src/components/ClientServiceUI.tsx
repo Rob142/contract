@@ -26,12 +26,14 @@ export function ActionForm({
   onSubmit,
   label = '저장',
   className = '',
+  showTitle = true,
 }: {
   title: string
   children: ReactNode
   onSubmit: (data: FormData) => Promise<unknown>
   label?: string
   className?: string
+  showTitle?: boolean
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -61,7 +63,7 @@ export function ActionForm({
   }
   return (
     <form className={`cs-form ${className}`} aria-label={title} aria-busy={pending} onSubmit={(e) => void submit(e)}>
-      <h3>{title}</h3>
+      {showTitle && <h3>{title}</h3>}
       {children}
       <ErrorNotice error={error} />
       <div className="cs-actions">
@@ -80,6 +82,7 @@ export function Input({
   type = 'text',
   required = false,
   hint = '',
+  placeholder,
   min,
   max,
 }: {
@@ -89,6 +92,7 @@ export function Input({
   type?: string
   required?: boolean
   hint?: string
+  placeholder?: string
   min?: string
   max?: string
 }) {
@@ -102,6 +106,7 @@ export function Input({
         name={name}
         type={type}
         defaultValue={value}
+        placeholder={placeholder}
         required={required}
         min={min}
         max={max}

@@ -143,6 +143,12 @@ export function DashboardPage() {
   return (
     <>
       {head}
+      {!user.job_type && (
+        <section className="notice" aria-label="프리랜서 시작 안내" style={{ marginBottom: 20 }}>
+          <p>프리랜서로 일을 받으려면 먼저 기본 직업군을 선택해 주세요.</p>
+          <Link to="/settings#profile" className="link-strong">직업군 설정하기 →</Link>
+        </section>
+      )}
       {showOnboarding && (
         <section className="card" aria-label="시작 가이드" style={{ marginBottom: 20 }}>
           <div className="card-head">
