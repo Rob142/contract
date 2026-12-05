@@ -1,3 +1,4 @@
+import { useCS, type ClientProject } from '../api/clientService'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
@@ -25,7 +26,7 @@ import {
   parseWonBigInt,
 } from '../lib/invoiceCalc'
 
-type StagePick = { checked: boolean; amount: string; basisNote: string; basisConfirmed: boolean }
+type StagePick = { checked: boolean; amount: string; basisNote: string; basisConfirmed: boolean; approvalVersion: string }
 type ExtraRow = { description: string; detail: string; amount: string; extraQuoteId?: string | null }
 
 const defaultDueDate = () => addDaysIso(todayKstIso(), 14)
@@ -46,14 +47,24 @@ function InvoiceForm({
   const navigate = useNavigate()
   const save = useSaveInvoice(initial?.id)
   const items = initial?.items ?? []
+  const clientProject = useCS<ClientProject>(`/projects/${projectId}`)
+  const approvals =
+    clientProject.data?.deliveries.filter(
+      (d) => d.current && d.state === 'approved',
+    ) ?? []
 
   // 제목을 직접 고치기 전에는 고른 항목으로 자동 제안한다 (UX 문서 4장 A)
   const [manualTitle, setManualTitle] = useState<string | null>(initial?.title ?? null)
+  const [globalApproval, setGlobalApproval] = useState(initial?.items[0]?.approval_version_id ?? '')
   const [dueDate, setDueDate] = useState(initial?.due_date ?? defaultDueDate())
   const [stages, setStages] = useState<Record<string, StagePick>>(() =>
     Object.fromEntries(
       candidates.payment_terms.map((t) => {
-        const existing = items.find((i) => i.kind === 'payment_stage' && i.payment_term_id === t.payment_term_id)
+        const existing = items.find(
+          (i) =>
+            i.kind === 'payment_stage' &&
+            i.payment_term_id === t.payment_term_id,
+        )
         return [
           t.payment_term_id,
           {
@@ -61,14 +72,22 @@ function InvoiceForm({
             amount: existing?.unit_price ?? (t.remaining_amount === '0' ? '' : t.remaining_amount),
             basisNote: existing?.basis_note ?? (t.requirement ? `${t.requirement.replace(/\s*후$/, '')} 확인` : ''),
             basisConfirmed: Boolean(existing?.basis_confirmed_at),
+            approvalVersion: existing?.approval_version_id ?? '',
           },
         ]
       }),
     ),
   )
-  const hourlyTasks = candidates.tasks.filter((t) => t.hours !== null && t.hourly_rate !== null)
+  const hourlyTasks = candidates.tasks.filter(
+    (t) => t.hours !== null && t.hourly_rate !== null,
+  )
   const [hourly, setHourly] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(hourlyTasks.map((t) => [t.task_id, items.some((i) => i.kind === 'hourly' && i.task_id === t.task_id)])),
+    Object.fromEntries(
+      hourlyTasks.map((t) => [
+        t.task_id,
+        items.some((i) => i.kind === 'hourly' && i.task_id === t.task_id),
+      ]),
+    ),
   )
   const [extras, setExtras] = useState<ExtraRow[]>(() => {
     if (items.length > 0) {
@@ -97,21 +116,29 @@ function InvoiceForm({
   const [withholding, setWithholding] = useState(initial?.withholding_amount === '0' ? '' : (initial?.withholding_amount ?? ''))
   const [adjustmentNote, setAdjustmentNote] = useState(initial?.adjustment_note ?? '')
 
-  const setStage = (id: string, patch: Partial<StagePick>) => setStages((s) => ({ ...s, [id]: { ...s[id]!, ...patch } }))
-  const setExtra = (i: number, patch: Partial<ExtraRow>) => setExtras((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const setStage = (id: string, patch: Partial<StagePick>) =>
+    setStages((s) => ({ ...s, [id]: { ...s[id]!, ...patch } }))
+  const setExtra = (i: number, patch: Partial<ExtraRow>) =>
+    setExtras((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
-  const pickedStages = candidates.payment_terms.filter((t) => stages[t.payment_term_id]?.checked)
+  const pickedStages = candidates.payment_terms.filter(
+    (t) => stages[t.payment_term_id]?.checked,
+  )
   const pickedHourly = hourlyTasks.filter((t) => hourly[t.task_id])
   const validExtras = extras.filter((r) => r.description.trim() && r.amount)
   const incompleteExtras = findIncompleteExtras(extras)
 
   const suggestedTitle = (() => {
     const parts: string[] = []
-    if (pickedStages.length > 0) parts.push(pickedStages.map((t) => t.label).join(' + '))
+    if (pickedStages.length > 0)
+      parts.push(pickedStages.map((t) => t.label).join(' + '))
     if (pickedHourly.length > 0) parts.push(`시간제 ${pickedHourly.length}건`)
     if (validExtras.length > 0) parts.push(`추가 작업 ${validExtras.length}건`)
     const core = parts.join(' · ')
-    return (core ? (projectName ? `${projectName} ${core}` : core) : '').slice(0, 100)
+    return (core ? (projectName ? `${projectName} ${core}` : core) : '').slice(
+      0,
+      100,
+    )
   })()
   const title = manualTitle ?? suggestedTitle
   const titleAuto = manualTitle === null
@@ -149,6 +176,7 @@ function InvoiceForm({
           payment_term_id: t.payment_term_id,
           basis_note: pick.basisNote.trim() || null,
           basis_confirmed: pick.basisConfirmed,
+          approval_version_id: pick.approvalVersion || null,
         }
       }),
       ...pickedHourly.map((t) => ({
@@ -176,26 +204,49 @@ function InvoiceForm({
         project_id: projectId,
         title: title.trim(),
         due_date: dueDate || null,
-        items: body,
+        items: body.map((item) => ({
+          ...item,
+          approval_version_id:
+            item.approval_version_id || globalApproval || null,
+        })),
         tax_amount: tax || '0',
         withholding_amount: withholding || '0',
         adjustment_note: adjustmentNote.trim() || null,
         ...(initial ? { version: initial.version } : {}),
       },
-      { onSuccess: (inv) => navigate(`/invoices/${inv.id}`, { replace: true }) },
+      {
+        onSuccess: (inv) => navigate(`/invoices/${inv.id}`, { replace: true }),
+      },
     )
   }
 
   return (
     <form onSubmit={onSubmit} noValidate className="contract-layout">
       <div className="stack">
+        <section className="card">
+          <h2 className="card-title">고객 승인 근거</h2>
+          <SelectField
+            label="이 청구에 연결할 결과물 승인 (선택)"
+            value={globalApproval}
+            options={[
+              { value: '', label: '수동 근거 확인' },
+              ...approvals.map((d) => ({
+                value: d.id,
+                label: `${d.title} v${d.seq} · 승인됨`,
+              })),
+            ]}
+            onChange={(e) => setGlobalApproval(e.target.value)}
+            hint="지급 조건을 확인한 뒤 연결하세요. 선택한 승인자·시각·버전은 발행 기록에 보존됩니다. 자동 발행하지 않습니다."
+          />
+        </section>
         <section className="card" aria-labelledby="stage-title">
           <h2 id="stage-title" className="card-title">
             계약 지급 단계
           </h2>
           {candidates.payment_terms.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>
-              계약서로 만든 프로젝트가 아니라 지급 단계가 없어요. 아래 추가 항목으로 청구하거나, 계약서에서 프로젝트를 만들어 주세요.
+              계약서로 만든 프로젝트가 아니라 지급 단계가 없어요. 아래 추가
+              항목으로 청구하거나, 계약서에서 프로젝트를 만들어 주세요.
             </p>
           ) : (
             <ul className="pick-list">
@@ -203,22 +254,36 @@ function InvoiceForm({
                 const pick = stages[t.payment_term_id]!
                 const done = t.remaining_amount === '0'
                 return (
-                  <li key={t.payment_term_id} className={pick.checked ? 'is-picked' : undefined}>
+                  <li
+                    key={t.payment_term_id}
+                    className={pick.checked ? 'is-picked' : undefined}
+                  >
                     <label className="checkbox pick-head">
                       <input
                         type="checkbox"
                         checked={pick.checked}
                         disabled={done && !pick.checked}
-                        onChange={(e) => setStage(t.payment_term_id, { checked: e.target.checked })}
+                        onChange={(e) =>
+                          setStage(t.payment_term_id, {
+                            checked: e.target.checked,
+                          })
+                        }
                       />
                       <strong>{t.label}</strong>
                       <span className="muted">
-                        {formatWon(t.amount)} · 청구됨 {formatWon(t.billed_amount)} · 남은 금액 {formatWon(t.remaining_amount)}
+                        {formatWon(t.amount)} · 청구됨{' '}
+                        {formatWon(t.billed_amount)} · 남은 금액{' '}
+                        {formatWon(t.remaining_amount)}
                       </span>
-                      {done && <span className="badge badge-green">청구 완료</span>}
+                      {done && (
+                        <span className="badge badge-green">청구 완료</span>
+                      )}
                     </label>
                     {t.drafted_amount !== '0' && !initial && (
-                      <p className="field-hint">다른 초안에 {formatWon(t.drafted_amount)}이 잡혀 있어요. 발행할 때 한도를 다시 확인해요.</p>
+                      <p className="field-hint">
+                        다른 초안에 {formatWon(t.drafted_amount)}이 잡혀 있어요.
+                        발행할 때 한도를 다시 확인해요.
+                      </p>
                     )}
                     {pick.checked && (
                       <div className="pick-body">
@@ -237,13 +302,21 @@ function InvoiceForm({
                               label="확인한 내용"
                               value={pick.basisNote}
                               maxLength={200}
-                              onChange={(e) => setStage(t.payment_term_id, { basisNote: e.target.value })}
+                              onChange={(e) =>
+                                setStage(t.payment_term_id, {
+                                  basisNote: e.target.value,
+                                })
+                              }
                             />
                             <label className="checkbox">
                               <input
                                 type="checkbox"
                                 checked={pick.basisConfirmed}
-                                onChange={(e) => setStage(t.payment_term_id, { basisConfirmed: e.target.checked })}
+                                onChange={(e) =>
+                                  setStage(t.payment_term_id, {
+                                    basisConfirmed: e.target.checked,
+                                  })
+                                }
                               />
                               지급 요건을 충족했음을 확인했습니다 (발행 전 필수)
                             </label>
@@ -267,11 +340,24 @@ function InvoiceForm({
               {hourlyTasks.map((t) => (
                 <li key={t.task_id}>
                   <label className="checkbox pick-head">
-                    <input type="checkbox" checked={hourly[t.task_id] ?? false} onChange={(e) => setHourly((h) => ({ ...h, [t.task_id]: e.target.checked }))} />
+                    <input
+                      type="checkbox"
+                      checked={hourly[t.task_id] ?? false}
+                      onChange={(e) =>
+                        setHourly((h) => ({
+                          ...h,
+                          [t.task_id]: e.target.checked,
+                        }))
+                      }
+                    />
                     <strong>{t.title}</strong>
                     <span className="muted">
-                      {t.hours}시간 × {formatWon(t.hourly_rate)} = {formatWon(hourlyAmount(t.hours!, t.hourly_rate!).toString())}
-                      {t.billed_amount !== '0' && ` · 청구됨 ${formatWon(t.billed_amount)}`}
+                      {t.hours}시간 × {formatWon(t.hourly_rate)} ={' '}
+                      {formatWon(
+                        hourlyAmount(t.hours!, t.hourly_rate!).toString(),
+                      )}
+                      {t.billed_amount !== '0' &&
+                        ` · 청구됨 ${formatWon(t.billed_amount)}`}
                     </span>
                   </label>
                 </li>
@@ -285,7 +371,16 @@ function InvoiceForm({
             <h2 id="extra-title" className="card-title">
               추가 작업
             </h2>
-            <button type="button" className="link-button" onClick={() => setExtras((r) => [...r, { description: '', detail: '', amount: '' }])}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() =>
+                setExtras((r) => [
+                  ...r,
+                  { description: '', detail: '', amount: '' },
+                ])
+              }
+            >
               + 항목 추가
             </button>
           </div>
@@ -401,7 +496,18 @@ function InvoiceForm({
               value={title}
               onChange={(e) => setManualTitle(e.target.value)}
               maxLength={100}
-              hint={titleAuto && suggestedTitle ? '고른 항목으로 자동으로 지었어요. 직접 바꿀 수 있어요.' : undefined}
+              hint={
+                titleAuto && suggestedTitle
+                  ? '고른 항목으로 자동으로 지었어요. 직접 바꿀 수 있어요.'
+                  : undefined
+              }
+            />
+            <TextField
+              label="지급 기한"
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              hint="발행할 때 필요해요."
             />
             <TextField label="지급 기한" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} hint="발행할 때 필요해요." />
             <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
@@ -451,8 +557,18 @@ function InvoiceForm({
             {showTax ? (
               <>
                 <AmountField label="세액" value={tax} onChange={setTax} />
-                <AmountField label="원천징수" value={withholding} onChange={setWithholding} />
-                <TextField label="조정 근거" placeholder="예: 사업소득 3.3% 원천징수" value={adjustmentNote} maxLength={300} onChange={(e) => setAdjustmentNote(e.target.value)} />
+                <AmountField
+                  label="원천징수"
+                  value={withholding}
+                  onChange={setWithholding}
+                />
+                <TextField
+                  label="조정 근거"
+                  placeholder="예: 사업소득 3.3% 원천징수"
+                  value={adjustmentNote}
+                  maxLength={300}
+                  onChange={(e) => setAdjustmentNote(e.target.value)}
+                />
               </>
             ) : (
               <button type="button" className="link-button" onClick={() => setShowTax(true)}>
@@ -477,7 +593,8 @@ function InvoiceForm({
             </div>
           </dl>
           <p className="field-hint" style={{ margin: '0 0 12px' }}>
-            저장할 때 서버가 금액을 다시 계산해요. 초안은 미수액에 포함되지 않아요.
+            저장할 때 서버가 금액을 다시 계산해요. 초안은 미수액에 포함되지
+            않아요.
           </p>
           {pickedStages.some((t) => !stages[t.payment_term_id]?.basisConfirmed) && (
             <p className="field-hint" style={{ color: 'var(--color-warning-text)', margin: '0 0 12px' }}>
@@ -485,11 +602,19 @@ function InvoiceForm({
             </p>
           )}
           {save.isError && (
-            <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+            <div
+              className="alert alert-error"
+              role="alert"
+              style={{ marginBottom: 12 }}
+            >
               {messageOf(save.error)}
             </div>
           )}
-          <button type="submit" className="btn btn-primary btn-block" disabled={!valid || save.isPending}>
+          <button
+            type="submit"
+            className="btn btn-primary btn-block"
+            disabled={!valid || save.isPending}
+          >
             {save.isPending ? '저장 중…' : '초안 저장'}
           </button>
           {itemCount === 0 && <p className="field-hint">청구할 항목을 하나 이상 골라 주세요.</p>}
@@ -520,7 +645,13 @@ export function InvoiceFormPage() {
   const projectName = existing.data?.project_name ?? projects.data?.items.find((p) => p.id === projectId)?.name
 
   if (editing && existing.isPending) return <Loading />
-  if (editing && existing.isError) return <LoadError error={existing.error} onRetry={() => void existing.refetch()} />
+  if (editing && existing.isError)
+    return (
+      <LoadError
+        error={existing.error}
+        onRetry={() => void existing.refetch()}
+      />
+    )
   if (editing && existing.data && existing.data.status !== 'draft') {
     return (
       <div className="center-block">
@@ -545,10 +676,15 @@ export function InvoiceFormPage() {
       <div className="page-head">
         <div>
           <p className="page-eyebrow">
-            <Link to="/invoices">인보이스</Link> / {editing ? '초안 수정' : '작성'}
+            <Link to="/invoices">인보이스</Link> /{' '}
+            {editing ? '초안 수정' : '작성'}
           </p>
-          <h1 className="page-title">{editing ? '인보이스 초안 수정' : '인보이스 작성'}</h1>
-          <p className="page-desc">계약 지급 조건과 완료 작업을 대조해 청구 항목을 고르세요.</p>
+          <h1 className="page-title">
+            {editing ? '인보이스 초안 수정' : '인보이스 작성'}
+          </h1>
+          <p className="page-desc">
+            계약 지급 조건과 완료 작업을 대조해 청구 항목을 고르세요.
+          </p>
         </div>
       </div>
 
@@ -581,9 +717,17 @@ export function InvoiceFormPage() {
           ) : (
             <SelectField
               label="청구할 프로젝트"
-              options={[{ value: '', label: '프로젝트를 선택하세요' }, ...projectOptions]}
+              options={[
+                { value: '', label: '프로젝트를 선택하세요' },
+                ...projectOptions,
+              ]}
               value={projectId ?? ''}
-              onChange={(e) => setSearchParams(e.target.value ? { project: e.target.value } : {}, { replace: true })}
+              onChange={(e) =>
+                setSearchParams(
+                  e.target.value ? { project: e.target.value } : {},
+                  { replace: true },
+                )
+              }
             />
           )}
         </section>
@@ -593,7 +737,10 @@ export function InvoiceFormPage() {
         (candidates.isPending ? (
           <Loading />
         ) : candidates.isError ? (
-          <LoadError error={candidates.error} onRetry={() => void candidates.refetch()} />
+          <LoadError
+            error={candidates.error}
+            onRetry={() => void candidates.refetch()}
+          />
         ) : (
           <InvoiceForm
             key={editing ? projectId : `${projectId}:${termParam ?? ''}:${prefillParam ?? ''}:${amountParam ?? ''}`}

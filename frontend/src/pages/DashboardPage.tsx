@@ -1,11 +1,13 @@
+import { CollaborationInbox } from '../components/CollaborationInbox'
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 
 import type { User } from '../api/auth'
 import { useDashboard, type Dashboard } from '../api/projects'
+import { PersonalCalendar } from '../components/PersonalCalendar'
 import { NewProjectDialog } from '../components/ProjectForm'
 import { EmptyState, LoadError, Loading, ProgressBar } from '../components/ui'
-import { daysBetween, displayName, formatMonthDay, formatShortDate, formatWon, todayLine } from '../lib/format'
+import { displayName, formatMonthDay, formatShortDate, formatWon, todayLine } from '../lib/format'
 
 const PAYMENT_STATUS: Record<Dashboard['invoices'][number]['payment_status'], string> = {
   unpaid: '미입금',
@@ -97,7 +99,6 @@ function Kpi({ label, value, sub, to }: { label: string; value: string; sub: str
     </Link>
   )
 }
-
 
 /** 03 통합 대시보드 */
 export function DashboardPage() {
@@ -195,6 +196,7 @@ export function DashboardPage() {
         </section>
       )}
 
+      <CollaborationInbox />
       <TodoCard todos={d.todos} />
 
       <div className="kpi-grid">
@@ -224,7 +226,7 @@ export function DashboardPage() {
         />
       </div>
 
-      <div className="dashboard-grid">
+      <div className="dashboard-calendar-layout">
         <section className="card" aria-labelledby="active-projects">
           <div className="card-head">
             <h2 id="active-projects" className="card-title">
@@ -267,33 +269,14 @@ export function DashboardPage() {
 
         <section className="card" aria-labelledby="upcoming">
           <h2 id="upcoming" className="card-title">
-            다가오는 일정
+            나만의 일정
           </h2>
-          {d.upcoming.length === 0 ? (
-            <EmptyState title="마감일이 정해진 작업이 없어요." />
-          ) : (
-            <ul className="row-list">
-              {d.upcoming.map((t) => {
-                const soon = daysBetween(d.today, t.due_date) <= 2
-                return (
-                  <li key={t.task_id}>
-                    <Link to={`/projects/${t.project_id}`} className="schedule-row">
-                      <div>
-                        <strong>{t.title}</strong>
-                        <span className="muted">{t.project_name}</span>
-                      </div>
-                      <span className={soon ? 'badge badge-amber' : 'badge badge-gray'}>{formatShortDate(t.due_date)}</span>
-                    </Link>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+          <PersonalCalendar today={d.today} />
           <div className="notice" style={{ marginTop: 16 }}>
             <p>
               {d.tasks_due_today > 0
-                ? `오늘 마감인 작업이 ${d.tasks_due_today}개 있어요.`
-                : '오늘 마감인 작업은 없어요.'}
+                ? `별도로, 오늘 마감인 프로젝트 작업이 ${d.tasks_due_today}개 있어요.`
+                : '오늘 마감인 프로젝트 작업은 없어요.'}
             </p>
           </div>
         </section>
