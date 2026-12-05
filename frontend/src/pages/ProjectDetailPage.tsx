@@ -27,7 +27,7 @@ import { formatFullDate, formatMonthDay, formatShortDate, formatWon, todayIso } 
 import { invoiceBadge } from '../lib/invoiceStatus'
 import { NotFoundPage } from './NotFoundPage'
 
-type Tab = 'kanban' | 'schedule' | 'deliveries' | 'conversation' | 'finance' | 'members'
+type Tab = 'kanban' | 'schedule' | 'deliveries' | 'conversation' | 'finance' | 'members' | 'professional'
 
 const PROJECT_STATUS: Record<ProjectDetail['status'], { label: string; className: string }> = {
   active: { label: '진행 중', className: 'badge badge-green' },
@@ -36,7 +36,8 @@ const PROJECT_STATUS: Record<ProjectDetail['status'], { label: string; className
 }
 
 function paymentTermsText(project: ProjectDetail): string {
-  if (project.payment_terms.length === 0) return project.has_contract ? '확인된 지급 조건 없음' : '연결된 계약 없음'
+  if (project.payment_terms.length === 0)
+    return project.has_contract ? '확인된 지급 조건 없음' : '연결된 계약 없음'
   return project.payment_terms.map((t) => t.label).join(' · ')
 }
 
@@ -144,7 +145,8 @@ function LinkContractDialog({
 function CompleteBanner({ project }: { project: ProjectDetail }) {
   const invoices = useInvoices('all', '', project.id)
   const update = useUpdateProject(project.id)
-  if (project.status !== 'active' || project.total_tasks === 0 || project.done_tasks < project.total_tasks) return null
+  if (project.status !== 'active' || project.total_tasks === 0 || project.done_tasks < project.total_tasks)
+    return null
 
   const hasTerms = project.payment_terms.length > 0
   const unbilledTerms = project.payment_terms.filter((t) => t.billing_status === 'unbilled').length
@@ -202,12 +204,17 @@ function BillingStages({
   const unlink = useUnlinkContract(project.id)
   const [confirmUnlink, setConfirmUnlink] = useState(false)
   // 초안까지 청구로 본다. 취소된 청구는 서버가 다시 확인한다
-  const billed = project.payment_terms.some((t) => t.billing_status !== 'unbilled' || t.carried_amount !== '0')
+  const billed = project.payment_terms.some(
+    (t) => t.billing_status !== 'unbilled' || t.carried_amount !== '0',
+  )
   // 같은 계약의 새 버전을 올렸지만 아직 반영하지 않았는지
   const contract = useContract(project.contract_id ?? '')
   const c = contract.data
   const pending =
-    c && c.project_version_no !== null && c.project_version_no !== undefined && c.version_no > c.project_version_no
+    c &&
+    c.project_version_no !== null &&
+    c.project_version_no !== undefined &&
+    c.version_no > c.project_version_no
       ? c
       : null
   const pendingReady = pending && (pending.status === 'ready' || pending.status === 'analyzed')
@@ -230,7 +237,9 @@ function BillingStages({
           <div className="notice notice-row revision-pending" role="status">
             <p>
               수정 계약서 v{pending.version_no}을(를) 올렸어요.{' '}
-              {pendingReady ? '청구 이력을 이어 붙여 프로젝트에 반영하세요.' : '조건 확인을 마치면 반영할 수 있어요.'}
+              {pendingReady
+                ? '청구 이력을 이어 붙여 프로젝트에 반영하세요.'
+                : '조건 확인을 마치면 반영할 수 있어요.'}
             </p>
             {pendingReady ? (
               <Link
@@ -258,12 +267,19 @@ function BillingStages({
               계약서 교체
             </button>
             <span aria-hidden="true">·</span>
-            <button type="button" className="link-button" onClick={() => setConfirmUnlink(true)} disabled={billed}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => setConfirmUnlink(true)}
+              disabled={billed}
+            >
               연결 해제
             </button>
             {billed && (
               <span className="muted small">
-                {project.payment_terms.some((t) => t.billing_status === 'billed' || t.billing_status === 'paid')
+                {project.payment_terms.some(
+                  (t) => t.billing_status === 'billed' || t.billing_status === 'paid',
+                )
                   ? '· 청구 이력이 있어 교체·해제 대신 "수정 계약서 올리기"를 쓰세요'
                   : '· 인보이스 초안이 있어 바꿀 수 없어요 (초안을 지우면 바꿀 수 있어요)'}
               </span>
@@ -290,7 +306,11 @@ function BillingStages({
                   type="button"
                   className="btn btn-danger"
                   disabled={unlink.isPending}
-                  onClick={() => unlink.mutate(undefined, { onSettled: () => setConfirmUnlink(false) })}
+                  onClick={() =>
+                    unlink.mutate(undefined, {
+                      onSettled: () => setConfirmUnlink(false),
+                    })
+                  }
                 >
                   {unlink.isPending ? '해제 중…' : '연결 해제'}
                 </button>
@@ -298,14 +318,16 @@ function BillingStages({
             }
           >
             <p style={{ margin: 0 }}>
-              프로젝트에서 계약서와 지급 단계가 빠져요. 작업과 계약서 자체는 그대로 남고, 계약서는 다른 프로젝트에 다시
-              연결할 수 있어요.
+              프로젝트에서 계약서와 지급 단계가 빠져요. 작업과 계약서 자체는 그대로 남고, 계약서는 다른
+              프로젝트에 다시 연결할 수 있어요.
             </p>
           </Dialog>
         )}
         {project.payment_terms.length === 0 ? (
           <EmptyState
-            title={project.has_contract ? '확인된 지급 조건이 없어요.' : '계약서와 연결되지 않은 프로젝트예요.'}
+            title={
+              project.has_contract ? '확인된 지급 조건이 없어요.' : '계약서와 연결되지 않은 프로젝트예요.'
+            }
           >
             {!project.has_contract && (
               <button type="button" className="btn btn-primary" onClick={onLinkContract}>
@@ -382,7 +404,9 @@ function BillingStages({
                       </strong>
                       <span className="muted">
                         {formatWon(inv.total)}
-                        {inv.status === 'issued' && Number(inv.balance) > 0 && ` · 잔액 ${formatWon(inv.balance)}`}
+                        {inv.status === 'issued' &&
+                          Number(inv.balance) > 0 &&
+                          ` · 잔액 ${formatWon(inv.balance)}`}
                       </span>
                     </div>
                     <span className={badge.className}>{badge.label}</span>
@@ -419,7 +443,15 @@ export function ProjectDetailPage() {
   const tasks = useTasks(projectId)
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab') ?? 'kanban'
-  const tab: Tab = ['kanban', 'schedule', 'deliveries', 'conversation', 'finance', 'members'].includes(requestedTab)
+  const tab: Tab = [
+    'kanban',
+    'schedule',
+    'deliveries',
+    'conversation',
+    'finance',
+    'members',
+    'professional',
+  ].includes(requestedTab)
     ? (requestedTab as Tab)
     : 'kanban'
   const setTab = (value: Tab) =>
@@ -454,7 +486,8 @@ export function ProjectDetailPage() {
     })
   }
 
-  if (project.isError && project.error instanceof ApiError && project.error.status === 404) return <NotFoundPage />
+  if (project.isError && project.error instanceof ApiError && project.error.status === 404)
+    return <NotFoundPage />
   if (project.isPending) return <Loading />
   if (project.isError) return <LoadError error={project.error} onRetry={() => void project.refetch()} />
 
@@ -506,7 +539,8 @@ export function ProjectDetailPage() {
           </strong>
         </span>
         <span>
-          <span className="muted">최종 납기</span> <strong>{p.due_date ? formatMonthDay(p.due_date) : '미정'}</strong>
+          <span className="muted">최종 납기</span>{' '}
+          <strong>{p.due_date ? formatMonthDay(p.due_date) : '미정'}</strong>
         </span>
         <span>
           <span className="muted">계약 지급 조건</span> <strong>{paymentTermsText(p)}</strong>
@@ -528,6 +562,7 @@ export function ProjectDetailPage() {
             ['conversation', '대화·자료'],
             ['finance', '계약·정산'],
             ['members', '참여자'],
+            ['professional', '교육·자문·기획'],
           ] as [Tab, string][]
         ).map(([value, label]) => (
           <button
@@ -545,7 +580,12 @@ export function ProjectDetailPage() {
       {tab === 'kanban' && (
         <>
           <div className="head-actions">
-            <button type="button" className="btn btn-secondary" aria-expanded={boardOpen} onClick={toggleBoard}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              aria-expanded={boardOpen}
+              onClick={toggleBoard}
+            >
               {boardOpen ? '접기 ▴' : '펼치기 ▾'}
             </button>
             {boardOpen && (
@@ -593,6 +633,7 @@ export function ProjectDetailPage() {
         </div>
       )}
       {tab === 'conversation' && <ClientProjectView id={p.id} embedded section="conversation" />}
+      {tab === 'professional' && <ClientProjectView id={p.id} embedded section="professional" />}
       {tab === 'finance' && (
         <>
           <BillingStages
@@ -628,8 +669,8 @@ export function ProjectDetailPage() {
       <div className="notice notice-row" style={{ marginTop: 24 }}>
         <FileIcon size={18} />
         <p>
-          작업을 완료해도 인보이스가 자동 발행되지는 않아요. 지급 단계의 요건을 확인한 뒤 &lsquo;청구하기&rsquo;를 눌러
-          주세요.
+          작업을 완료해도 인보이스가 자동 발행되지는 않아요. 지급 단계의 요건을 확인한 뒤
+          &lsquo;청구하기&rsquo;를 눌러 주세요.
         </p>
       </div>
 

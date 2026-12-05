@@ -739,3 +739,18 @@ class PersonalCalendarEvent(TimestampMixin, Base):
     scheduled_on: Mapped[date]
     is_done: Mapped[bool] = mapped_column(server_default="false")
     archived_at: Mapped[datetime | None]
+
+
+class ProfessionalRecord(Base):
+    __tablename__ = "professional_records"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    kind: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    revision: Mapped[int] = mapped_column(default=1)
+    state: Mapped[str] = mapped_column(Text, default="draft")
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    history: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

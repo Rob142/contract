@@ -1,8 +1,19 @@
+import { ProfessionalWorkflows } from '../components/ProfessionalWorkflows'
 import { ProjectConversation } from '../components/ProjectConversation'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { cs, useCS, type ClientProject, type Grant, type Invitation, type Member } from '../api/clientService'
-import { ActionForm, Area, Check, ErrorNotice, Input, Select, State, money, str } from '../components/ClientServiceUI'
+import {
+  ActionForm,
+  Area,
+  Check,
+  ErrorNotice,
+  Input,
+  Select,
+  State,
+  money,
+  str,
+} from '../components/ClientServiceUI'
 import { TaskCalendar } from '../components/TaskCalendar'
 import { QuoteDetails } from './InquiriesView'
 
@@ -14,14 +25,25 @@ export function ClientProjectView({
   onTaskOpen,
 }: {
   id: string
-  section?: 'schedule' | 'deliveries' | 'conversation' | 'finance' | 'members'
+  section?: 'schedule' | 'deliveries' | 'conversation' | 'finance' | 'members' | 'professional'
   embedded?: boolean
   onTaskOpen?: (id: string) => void
 }) {
   const result = useCS<ClientProject>(`/projects/${id}`)
+  const professional = useCS<{
+    records: { id: string; kind: string; title: string; state: string; payload: Record<string, string> }[]
+  }>(`/projects/${id}/professional-records`)
   const [params, setParams] = useSearchParams()
   const requestedTab = section ?? params.get('tab') ?? 'overview'
-  const tab = ['overview', 'schedule', 'deliveries', 'conversation', 'finance', 'members'].includes(requestedTab)
+  const tab = [
+    'overview',
+    'schedule',
+    'deliveries',
+    'conversation',
+    'finance',
+    'members',
+    'professional',
+  ].includes(requestedTab)
     ? requestedTab
     : 'overview'
   const setTab = (value: string) =>
@@ -64,6 +86,7 @@ export function ClientProjectView({
               ['conversation', '대화·자료'],
               ['finance', '계약·정산'],
               ['members', '참여자'],
+              ['professional', '교육·자문·기획'],
             ].map(([v, l]) => (
               <button
                 className={tab === v ? 'active' : ''}
@@ -79,6 +102,7 @@ export function ClientProjectView({
         </>
       )}
       {!embedded && <SharedProjectStatus id={id} onOpen={setTab} />}
+      {tab === 'professional' && <ProfessionalWorkflows id={id} />}
       {tab === 'overview' && (
         <>
           <div className="cs-kpis">
@@ -128,8 +152,8 @@ export function ClientProjectView({
         <section className="cs-card">
           <h3>프로젝트 공유 일정</h3>
           <p className="cs-note">
-            이 프로젝트의 마감 일정은 담당 프리랜서와 초대된 클라이언트가 함께 봅니다. 대시보드에 등록한 개인 일정은
-            이곳에 표시되지 않습니다.
+            이 프로젝트의 마감 일정은 담당 프리랜서와 초대된 클라이언트가 함께 봅니다. 대시보드에 등록한 개인
+            일정은 이곳에 표시되지 않습니다.
           </p>
           <TaskCalendar
             month={
@@ -140,6 +164,47 @@ export function ClientProjectView({
             onMonthChange={setMonth}
             today={todayKey()}
             entries={[
+              ...(professional.data?.records ?? [])
+                .flatMap((r) => {
+                  if (r.kind === 'lesson')
+                    return [
+                      {
+                        id: r.id,
+                        title: '강의 · ' + r.title,
+                        dueDate: r.payload.starts_at!.slice(0, 10),
+                        subtitle: r.payload.location,
+                      },
+                    ]
+                  if (r.kind === 'data_request' && r.state !== 'received')
+                    return [
+                      {
+                        id: r.id,
+                        title: '고객 자료 · ' + r.title,
+                        dueDate: r.payload.due_date!,
+                        subtitle: r.payload.responsible,
+                      },
+                    ]
+                  if (r.kind === 'materials')
+                    return [
+                      {
+                        id: r.id,
+                        title: '교안 제출 · ' + r.title,
+                        dueDate: r.payload.submission_due!,
+                        subtitle: '',
+                      },
+                      {
+                        id: r.id + '-review',
+                        title: '교안 검수 · ' + r.title,
+                        dueDate: r.payload.review_due!,
+                        subtitle: '',
+                      },
+                    ]
+                  return []
+                })
+                .map((entry) => ({
+                  ...entry,
+                  href: `${p.owner ? '/projects/' : '/client/projects/'}${id}?tab=professional&workflow=${professional.data?.records.find((r) => entry.id === r.id || entry.id === r.id + '-review')?.kind ?? 'lesson'}`,
+                })),
               ...p.tasks
                 .filter((t) => t.due_date)
                 .map((t) => ({
@@ -157,7 +222,9 @@ export function ClientProjectView({
                 })),
             ]}
             onOpen={(entryId) => {
-              if (p.deliveries.some((d) => d.id === entryId)) setTab('deliveries')
+              if (professional.data?.records.some((r) => entryId === r.id || entryId === r.id + '-review'))
+                setTab('professional')
+              else if (p.deliveries.some((d) => d.id === entryId)) setTab('deliveries')
               else if (p.owner) onTaskOpen?.(entryId)
             }}
           />
@@ -194,15 +261,15 @@ export function ClientProjectView({
       {tab === 'deliveries' && (
         <>
           <p className="cs-note">
-            댓글·확인은 수정 횟수에 포함되지 않습니다. 최종 승인자가 의견을 취합해 ‘수정 요청 제출’을 할 때 1회로
-            기록됩니다.
+            댓글·확인은 수정 횟수에 포함되지 않습니다. 최종 승인자가 의견을 취합해 ‘수정 요청 제출’을 할 때
+            1회로 기록됩니다.
           </p>
           {!p.deliveries.length && (
             <div className="cs-empty">
               <h3>전달된 결과물이 없습니다</h3>
               <p>
-                작업 카드 연결 여부와 관계없이, 프리랜서가 제출한 결과물은 이곳에 모입니다. 내부 파일은 표시되지
-                않습니다.
+                작업 카드 연결 여부와 관계없이, 프리랜서가 제출한 결과물은 이곳에 모입니다. 내부 파일은
+                표시되지 않습니다.
               </p>
             </div>
           )}
@@ -327,7 +394,8 @@ export function ClientProjectView({
                 </>
               ) : (
                 <p>
-                  기존 프로젝트의 계약 조건은 프리랜서와 확인해 주세요. 새 견적을 통해 확정한 조건은 이곳에 보존됩니다.
+                  기존 프로젝트의 계약 조건은 프리랜서와 확인해 주세요. 새 견적을 통해 확정한 조건은 이곳에
+                  보존됩니다.
                 </p>
               )}
               <h4>승인 기록</h4>
@@ -339,8 +407,8 @@ export function ClientProjectView({
                   </p>
                 ))}
               <p>
-                계약에서 요구하는 최종 승인은 해당 버전 기록을 청구 근거로 확인하세요. 실제 입금 여부나 결제 완료를
-                자동으로 표시하지 않습니다.
+                계약에서 요구하는 최종 승인은 해당 버전 기록을 청구 근거로 확인하세요. 실제 입금 여부나 결제
+                완료를 자동으로 표시하지 않습니다.
               </p>
               <h4>발행된 청구와 입금 기록</h4>
               {!p.invoices?.length && (
@@ -428,7 +496,11 @@ function ProjectMembers({ p }: { p: ClientProject }) {
             })
           }
         >
-          <Select label="팀원" name="user_id" options={(team.data ?? []).map((m) => [m.id, `${m.name} · ${m.role}`])} />
+          <Select
+            label="팀원"
+            name="user_id"
+            options={(team.data ?? []).map((m) => [m.id, `${m.name} · ${m.role}`])}
+          />
           <Check label="금액·계약 조건 열람 허용" name="can_finance" />
           <Check label="최종 승인자로 지정 (기존 승인자는 참여자로 유지)" name="approver" />
         </ActionForm>
@@ -456,7 +528,11 @@ export function FreelancerProjectTools({
   return (
     <section className="cs-card">
       <h2>
-        {section === 'members' ? '클라이언트 연결' : section === 'schedule' ? '작업 공개 범위' : '고객에게 결과물 제출'}
+        {section === 'members'
+          ? '클라이언트 연결'
+          : section === 'schedule'
+            ? '작업 공개 범위'
+            : '고객에게 결과물 제출'}
       </h2>
       <p>
         {section === 'members'
@@ -492,8 +568,8 @@ export function FreelancerProjectTools({
       )}
       {section === 'members' && data.workspace_id && (
         <p className="cs-note">
-          연결된 클라이언트: <strong>{data.workspace_name ?? '기업 워크스페이스'}</strong> · 대화·자료와 결과물·검수
-          탭을 양쪽이 함께 사용합니다.
+          연결된 클라이언트: <strong>{data.workspace_name ?? '기업 워크스페이스'}</strong> · 대화·자료와
+          결과물·검수 탭을 양쪽이 함께 사용합니다.
         </p>
       )}
       {section === 'schedule' && (
@@ -520,8 +596,8 @@ export function FreelancerProjectTools({
                 />
               ))}
             <p className="field-hint">
-              마감일이 있는 작업은 프로젝트 캘린더에서 항상 공유됩니다. 여기서는 기한 없는 작업만 추가로 공개합니다.
-              내부 메모·단가·체크리스트는 공개되지 않습니다.
+              마감일이 있는 작업은 프로젝트 캘린더에서 항상 공유됩니다. 여기서는 기한 없는 작업만 추가로
+              공개합니다. 내부 메모·단가·체크리스트는 공개되지 않습니다.
             </p>
           </ActionForm>
         </details>
@@ -563,9 +639,13 @@ export function FreelancerProjectTools({
               .map((a) => (
                 <Check key={a.id} name="attachments" value={a.id} label={a.title} />
               ))}
-            {!attachments.data?.length && <p>먼저 기존 결과물·첨부 영역에서 파일이나 링크를 추가해 주세요.</p>}
+            {!attachments.data?.length && (
+              <p>먼저 기존 결과물·첨부 영역에서 파일이나 링크를 추가해 주세요.</p>
+            )}
           </fieldset>
-          <p className="cs-note">제출된 버전의 파일은 이력 보존을 위해 삭제할 수 없습니다. 새 버전으로 변경하세요.</p>
+          <p className="cs-note">
+            제출된 버전의 파일은 이력 보존을 위해 삭제할 수 없습니다. 새 버전으로 변경하세요.
+          </p>
         </ActionForm>
       )}
     </section>
@@ -593,7 +673,8 @@ export function SharedProjectStatus({
       {!p.workspace_id && (
         <>
           <p>
-            아직 상대방이 들어온 공동 작업 공간이 아닙니다. 참여자 탭에서 담당자에게 연결 초대를 보내고 수락받으세요.
+            아직 상대방이 들어온 공동 작업 공간이 아닙니다. 참여자 탭에서 담당자에게 연결 초대를 보내고
+            수락받으세요.
           </p>
           <button type="button" className="btn btn-secondary" onClick={() => onOpen('members')}>
             클라이언트 연결하기

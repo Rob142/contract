@@ -14,6 +14,7 @@ from app.api.routes import (
     jobs,
     personal_calendar,
     portfolio,
+    professional_workflows,
     projects,
     public,
     settlement,
@@ -43,3 +44,5 @@ api_router.include_router(settlement.router)
 api_router.include_router(client_service.router)
 api_router.include_router(conversations.router)
 api_router.include_router(personal_calendar.router)
+
+api_router.include_router(professional_workflows.router)

@@ -1,0 +1,52 @@
+.professional-workflows {
+  min-width: 0;
+}
+.professional-workflows .cs-tabs {
+  flex-wrap: wrap;
+}
+.professional-workflows label {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0.8rem;
+}
+.professional-workflows input,
+.professional-workflows textarea,
+.professional-workflows select {
+  font: inherit;
+  font-size: 1rem;
+  padding: 0.75rem;
+  min-height: 48px;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #767676;
+  border-radius: 0.4rem;
+}
+.professional-workflows textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+.professional-workflows :focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 3px;
+}
+.professional-record {
+  border: 1px solid #aaa;
+  padding: 1rem;
+  border-radius: 0.6rem;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+}
+.professional-record dl > div {
+  margin-block: 0.6rem;
+}
+.professional-record dt {
+  font-weight: 600;
+}
+.professional-record dd {
+  margin-inline: 0;
+  white-space: pre-wrap;
+}
+.professional-record summary {
+  cursor: pointer;
+  padding-block: 0.75rem;
+}
