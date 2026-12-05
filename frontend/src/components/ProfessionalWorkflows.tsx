@@ -25,6 +25,11 @@ type RecordItem = {
   }[]
 }
 type Records = {
+  enabled_features: string[]
+  default_features: string[]
+  settings_revision: number
+  can_configure: boolean
+
   can_write: boolean
   can_finance: boolean
   owner: boolean
@@ -66,8 +71,19 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
   if (result.isPending || project.isPending) return <p role="status">직군별 업무를 불러오는 중…</p>
   if (!data || !project.data || result.error || project.error)
     return <ErrorNotice error={result.error ?? project.error ?? new Error('프로젝트를 찾을 수 없습니다.')} />
-  const available = definitions.filter((d) => !d.finance || data.can_finance)
-  const definition = available.find((d) => d.kind === kind) ?? available[0]!
+  const available = definitions.filter(
+    (d) => data.enabled_features.includes(d.kind) && (!d.finance || data.can_finance),
+  )
+  const definition = available.find((d) => d.kind === kind) ?? available[0]
+  if (!definition)
+    return (
+      <section className="professional-workflows" aria-label="업무 도구">
+        <h3>업무 도구</h3>
+        <FeatureSettings key={data.settings_revision} id={id} data={data} />
+        <p>현재 사용할 수 있는 업무 도구가 없습니다. 담당 프리랜서에게 필요한 기능을 요청해 주세요.</p>
+      </section>
+    )
+  const currentEditing = editing?.kind === definition.kind ? editing : null
   const records = data.records.filter((r) => r.kind === definition.kind)
   const accepted = data.records.filter((r) => r.kind === 'advisory' && r.state === 'accepted')
   const sum = (type: string, key: string) =>
@@ -75,8 +91,9 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
       .filter((r) => r.payload.entry_type === type)
       .reduce((total, r) => total + Number(r.payload[key] ?? 0), 0)
   return (
-    <section className="professional-workflows" aria-label="교육·자문·기획 업무">
-      <h3>교육·자문·기획 업무</h3>
+    <section className="professional-workflows" aria-label="업무 도구">
+      <h3>업무 도구</h3>
+      <FeatureSettings key={data.settings_revision} id={id} data={data} />
       <p>
         이곳에 저장한 기록은 프로젝트 참여자와 공유됩니다. 금액을 포함한 기록은 금액 열람 권한이 필요합니다.
       </p>
@@ -187,10 +204,10 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
       ))}
       {data.can_write && (
         <RecordEditor
-          key={`${definition.kind}-${editing?.id ?? 'new'}-${editing?.revision ?? 0}`}
+          key={`${definition.kind}-${currentEditing?.id ?? 'new'}-${currentEditing?.revision ?? 0}`}
           id={id}
           definition={definition}
-          record={editing}
+          record={currentEditing}
           all={data.records}
           project={project.data}
           files={conversation.data?.messages.flatMap((m) => (m.attachment ? [m.attachment] : [])) ?? []}
@@ -345,5 +362,71 @@ function WorkflowField({
         <textarea name={key} required={!optional} maxLength={10000} defaultValue={value} />
       )}
     </label>
+  )
+}
+
+const descriptions: Record<string, string> = {
+  education_brief: '대상자·수준·교육 목표와 실습 준비사항을 합의합니다.',
+  lesson: '회차별 시간·장소·준비물을 공유 캘린더에서 확인합니다.',
+  materials: '교안 검수 기한과 녹화·배포·재사용 조건을 기록합니다.',
+  delivery_log: '강의 실시 시간과 추가 비용을 고객에게 확인받습니다.',
+  scope: '포함·제외 업무와 산출물·완료 기준을 합의합니다.',
+  data_request: '고객 자료의 담당자·제공 기한·수신 상태를 관리합니다.',
+  advisory: '자문 제공량·수행량·잔여 회차와 시간을 관리합니다.',
+  requirement: '요청 목적·우선순위·수용 조건을 작업·결과물과 연결합니다.',
+  change: '변경 전후 내용과 일정·비용 영향을 고객에게 확인받습니다.',
+}
+function FeatureSettings({ id, data }: { id: string; data: Records }) {
+  const [selected, setSelected] = useState(data.enabled_features)
+  if (!data.can_configure) return <p>사용할 기능은 담당 프리랜서가 설정하며 양쪽 화면에 함께 적용됩니다.</p>
+  return (
+    <details className="workflow-settings">
+      <summary>사용할 기능 설정</summary>
+      <p>
+        체크한 기능을 저장하면 프로젝트 참여자에게 함께 적용됩니다. 기능을 꺼도 작성 기록과 승인 이력을
+        보관하며 다시 켜면 이어서 사용할 수 있습니다.
+      </p>
+      <ActionForm
+        title="프로젝트 업무 도구 선택"
+        label="기능 설정 저장"
+        onSubmit={() =>
+          cs('PUT', `/projects/${id}/workflow-features`, {
+            enabled_features: selected,
+            expected_revision: data.settings_revision,
+          })
+        }
+      >
+        <fieldset>
+          <legend>사용할 기능</legend>
+          {definitions.map((d) => (
+            <label key={d.kind} className="workflow-option">
+              <input
+                type="checkbox"
+                name="features"
+                value={d.kind}
+                checked={selected.includes(d.kind)}
+                onChange={(e) =>
+                  setSelected((previous) =>
+                    e.target.checked ? [...previous, d.kind] : previous.filter((k) => k !== d.kind),
+                  )
+                }
+              />
+              <span>
+                <strong>{d.title}</strong>
+                <small>{descriptions[d.kind]}</small>
+                {data.records.some((r) => r.kind === d.kind) && <small>작성된 기록 보관 중</small>}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setSelected(data.default_features)}
+        >
+          프로젝트 직군의 기본 구성 선택
+        </button>
+      </ActionForm>
+    </details>
   )
 }

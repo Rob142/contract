@@ -1,4 +1,17 @@
-from tests.test_client_service import P, actor, connected, post
+from app.api.routes.professional_workflows import KINDS
+from tests.test_client_service import P, actor, post
+from tests.test_client_service import connected as base_connected
+
+
+def connected(client):
+    values = base_connected(client)
+    owner, _, _, _, _, pid = values
+    res = owner.put(
+        P + f"/projects/{pid}/workflow-features",
+        json=dict(enabled_features=sorted(KINDS), expected_revision=0),
+    )
+    assert res.status_code == 200, res.text
+    return values
 
 
 def brief():
@@ -176,3 +189,69 @@ def test_viewer_and_finance_permissions_apply_to_records(client):
     )
     a.delete(P + f"/projects/{pid}/members/{vid}")
     assert viewer.get(P + path).status_code == 404
+
+
+def test_job_defaults_and_optional_tools(client):
+    from uuid import UUID
+
+    from app.db.models import Project
+    from app.db.session import get_sessionmaker
+
+    f, _, a, _, _, pid = base_connected(client)
+    url = P + f"/projects/{pid}/professional-records"
+    common = {"data_request", "requirement", "change"}
+    assert set(f.get(url).json()["enabled_features"]) == common
+    assert f.post(url, json=brief()).status_code == 409
+    for job, expected in [
+        ("education", common | {"education_brief", "lesson", "materials", "delivery_log"}),
+        ("consulting", common | {"scope", "advisory"}),
+    ]:
+        with get_sessionmaker()() as db:
+            project = db.get(Project, UUID(pid))
+            project.job_type = job
+            db.commit()
+        assert set(f.get(url).json()["enabled_features"]) == expected
+        assert set(a.get(url).json()["enabled_features"]) == expected
+    settings = P + f"/projects/{pid}/workflow-features"
+    body = dict(enabled_features=["education_brief"], expected_revision=0)
+    assert a.put(settings, json=body).status_code == 403
+    assert f.put(settings, json=body).status_code == 200
+    record = post(f, f"/projects/{pid}/professional-records", brief())
+    post(
+        f,
+        f"/projects/{pid}/professional-records/{record['id']}/actions",
+        dict(action="submit", expected_revision=1),
+    )
+    post(
+        a,
+        f"/projects/{pid}/professional-records/{record['id']}/actions",
+        dict(action="accept", expected_revision=2),
+    )
+    assert f.put(settings, json=body).status_code == 409
+    assert f.put(settings, json=dict(enabled_features=[], expected_revision=1)).status_code == 200
+    assert a.get(url).json()["enabled_features"] == []
+    assert a.get(url).json()["records"][0]["state"] == "accepted"
+    assert f.post(url, json=brief()).status_code == 409
+    assert f.put(url + "/" + record["id"], json=brief() | dict(expected_revision=3)).status_code == 409
+    assert (
+        f.put(settings, json=dict(enabled_features=["education_brief"], expected_revision=2)).status_code
+        == 200
+    )
+    restored = a.get(url).json()["records"][0]
+    assert restored["state"] == "accepted" and len(restored["history"]) == 3
+    assert f.put(settings, json=dict(enabled_features=["unknown"], expected_revision=3)).status_code == 422
+
+
+def test_existing_records_stay_enabled_until_explicit_selection(client):
+    from uuid import UUID
+
+    from app.db.models import Project
+    from app.db.session import get_sessionmaker
+
+    f, _, a, _, _, pid = connected(client)
+    post(f, f"/projects/{pid}/professional-records", brief())
+    with get_sessionmaker()() as db:
+        project = db.get(Project, UUID(pid))
+        project.workflow_features = None
+        db.commit()
+    assert "education_brief" in a.get(P + f"/projects/{pid}/professional-records").json()["enabled_features"]

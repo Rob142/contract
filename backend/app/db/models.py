@@ -135,6 +135,8 @@ class Project(TimestampMixin, Base):
     contract_amount: Mapped[Decimal] = mapped_column(Numeric(14, 0), server_default="0")
     currency: Mapped[str] = mapped_column(Text, server_default="KRW")
     status: Mapped[str] = mapped_column(Text, server_default="active")
+    workflow_features: Mapped[list[str] | None] = mapped_column(JSONB)
+    workflow_revision: Mapped[int] = mapped_column(server_default="0")
     included_revisions: Mapped[int | None]
 
 

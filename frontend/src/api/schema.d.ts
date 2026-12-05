@@ -2072,6 +2072,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-service/projects/{pid}/workflow-features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Features */
+        put: operations["save_features_api_v1_client_service_projects__pid__workflow_features_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/client-service/projects/{pid}/professional-records": {
         parameters: {
             query?: never;
@@ -2818,6 +2835,13 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** FeatureSettingsIn */
+        FeatureSettingsIn: {
+            /** Enabled Features */
+            enabled_features: string[];
+            /** Expected Revision */
+            expected_revision: number;
         };
         /** FeedbackIn */
         FeedbackIn: {
@@ -9716,6 +9740,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_features_api_v1_client_service_projects__pid__workflow_features_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeatureSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Validation Error */
             422: {

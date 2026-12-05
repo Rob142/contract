@@ -31,6 +31,7 @@ export function ClientProjectView({
 }) {
   const result = useCS<ClientProject>(`/projects/${id}`)
   const professional = useCS<{
+    enabled_features: string[]
     records: { id: string; kind: string; title: string; state: string; payload: Record<string, string> }[]
   }>(`/projects/${id}/professional-records`)
   const [params, setParams] = useSearchParams()
@@ -86,7 +87,7 @@ export function ClientProjectView({
               ['conversation', '대화·자료'],
               ['finance', '계약·정산'],
               ['members', '참여자'],
-              ['professional', '교육·자문·기획'],
+              ['professional', '업무 도구'],
             ].map(([v, l]) => (
               <button
                 className={tab === v ? 'active' : ''}
@@ -165,6 +166,7 @@ export function ClientProjectView({
             today={todayKey()}
             entries={[
               ...(professional.data?.records ?? [])
+                .filter((r) => professional.data?.enabled_features.includes(r.kind))
                 .flatMap((r) => {
                   if (r.kind === 'lesson')
                     return [

@@ -562,7 +562,7 @@ export function ProjectDetailPage() {
             ['conversation', '대화·자료'],
             ['finance', '계약·정산'],
             ['members', '참여자'],
-            ['professional', '교육·자문·기획'],
+            ['professional', '업무 도구'],
           ] as [Tab, string][]
         ).map(([value, label]) => (
           <button

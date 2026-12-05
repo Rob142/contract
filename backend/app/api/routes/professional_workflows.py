@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.clock import now_utc
 from app.core.errors import AppError, not_found
-from app.db.models import Attachment, ClientDelivery, ProfessionalRecord, ProjectMessage, Task, User
+from app.db.models import Attachment, ClientDelivery, ProfessionalRecord, Project, ProjectMessage, Task, User
 from app.db.session import get_db
 from app.services.client_service import project_access
 
@@ -41,6 +41,63 @@ REQUIRED = {
     "requirement": ("requester", "purpose", "priority", "acceptance"),
     "change": ("before", "after", "reason", "schedule_impact", "amount", "vat"),
 }
+
+
+COMMON = {"data_request", "requirement", "change"}
+DEFAULTS = {
+    "education": COMMON | {"education_brief", "lesson", "materials", "delivery_log"},
+    "consulting": COMMON | {"scope", "advisory"},
+}
+
+
+class FeatureSettingsIn(BaseModel):
+    enabled_features: list[str] = Field(max_length=9)
+    expected_revision: int = Field(ge=0)
+
+
+def enabled_features(db: Session, project: Project) -> set[str]:
+    if project.workflow_features is not None:
+        return set(project.workflow_features)
+    # Keep previously used tools discoverable until the owner explicitly saves a choice.
+    existing = set(
+        db.scalars(select(ProfessionalRecord.kind).where(ProfessionalRecord.project_id == project.id))
+    )
+    return DEFAULTS.get(project.job_type, COMMON) | existing
+
+
+def require_feature(db: Session, pid: UUID, kind: str) -> None:
+    project = db.scalar(
+        select(Project).where(Project.id == pid).with_for_update().execution_options(populate_existing=True)
+    )
+    if project is None:
+        raise not_found("project")
+    if kind not in enabled_features(db, project):
+        raise AppError(
+            409, "feature_disabled", "이 기능은 꺼져 있습니다. 프로젝트 담당자가 기능 설정에서 켜 주세요."
+        )
+
+
+@router.put("/{pid}/workflow-features")
+def save_features(
+    pid: UUID, body: FeatureSettingsIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> dict:
+    project, _, _ = project_access(db, pid, user.id, write=True)
+    if project.owner_id != user.id:
+        raise AppError(403, "owner_required", "프로젝트 담당 프리랜서가 기능 설정을 변경할 수 있습니다.")
+    locked_project = db.scalar(
+        select(Project).where(Project.id == pid).with_for_update().execution_options(populate_existing=True)
+    )
+    if locked_project is None:
+        raise not_found("project")
+    project = locked_project
+    if project.workflow_revision != body.expected_revision:
+        raise AppError(409, "stale_settings", "다른 기능 설정이 저장되었습니다. 새로고침 후 확인하세요.")
+    if not set(body.enabled_features) <= KINDS:
+        invalid("알 수 없는 기능이 포함되어 있습니다.")
+    project.workflow_features = sorted(set(body.enabled_features))
+    project.workflow_revision += 1
+    db.commit()
+    return dict(enabled_features=project.workflow_features, settings_revision=project.workflow_revision)
 
 
 class RecordIn(BaseModel):
@@ -178,6 +235,11 @@ def listing(pid: UUID, db: Session = Depends(get_db), user: User = Depends(get_c
         .order_by(ProfessionalRecord.created_at, ProfessionalRecord.id)
     )
     return dict(
+        enabled_features=sorted(enabled_features(db, project)),
+        default_features=sorted(DEFAULTS.get(project.job_type, COMMON)),
+        settings_revision=project.workflow_revision,
+        can_configure=project.owner_id == user.id,
+        job_type=project.job_type,
         can_write=project.owner_id == user.id or bool(member and member.role != "viewer"),
         can_finance=finance,
         owner=project.owner_id == user.id,
@@ -192,6 +254,7 @@ def create(
 ) -> dict:
     project_access(db, pid, user.id, write=True, finance=body.kind in FINANCIAL)
     validate(db, pid, body)
+    require_feature(db, pid, body.kind)
     record = ProfessionalRecord(
         project_id=pid,
         kind=body.kind,
@@ -214,6 +277,7 @@ def locked(db: Session, pid: UUID, rid: UUID, revision: int) -> ProfessionalReco
         select(ProfessionalRecord)
         .where(ProfessionalRecord.id == rid, ProfessionalRecord.project_id == pid)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if row is None:
         raise not_found("record")
@@ -231,6 +295,11 @@ def update(
     user: User = Depends(get_current_user),
 ) -> dict:
     project_access(db, pid, user.id, write=True)
+    existing = db.get(ProfessionalRecord, rid)
+    if existing is None or existing.project_id != pid:
+        raise not_found("record")
+    project_access(db, pid, user.id, finance=existing.kind in FINANCIAL)
+    require_feature(db, pid, existing.kind)
     row = locked(db, pid, rid, body.expected_revision)
     project_access(db, pid, user.id, finance=row.kind in FINANCIAL)
     if row.kind != body.kind:
@@ -252,6 +321,11 @@ def action(
     user: User = Depends(get_current_user),
 ) -> dict:
     project, link, member = project_access(db, pid, user.id, write=True)
+    existing = db.get(ProfessionalRecord, rid)
+    if existing is None or existing.project_id != pid:
+        raise not_found("record")
+    project_access(db, pid, user.id, finance=existing.kind in FINANCIAL)
+    require_feature(db, pid, existing.kind)
     row = locked(db, pid, rid, body.expected_revision)
     project_access(db, pid, user.id, finance=row.kind in FINANCIAL)
     if body.action == "submit":
