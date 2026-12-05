@@ -18,7 +18,7 @@ import {
 } from '../api/invoices'
 import { messageOf } from '../api/messages'
 import { AmountField } from '../components/AmountField'
-import { Dialog } from '../components/Dialog'
+import { Dialog, confirmDiscard } from '../components/Dialog'
 import { SelectField, TextField } from '../components/Field'
 import { LoadError, Loading, ProgressBar } from '../components/ui'
 import { formatFullDate, formatMonthDay, formatWon, localDateOf, normalizeAmountDigits, todayKstIso } from '../lib/format'
@@ -243,6 +243,9 @@ function PaymentDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: 
   const [memo, setMemo] = useState('')
   const [checked, setChecked] = useState(false)
   const over = parseWonBigInt(amount) > parseWonBigInt(invoice.balance)
+  const close = () => {
+    if (confirmDiscard(amount !== defaultAmount || paidOn !== todayKst || method !== 'bank_transfer' || memo.trim() !== '')) onClose()
+  }
   const valid = parseWonBigInt(amount) > 0n && !over && Boolean(paidOn) && paidOn <= todayKst && checked
 
   const onSubmit = (e: FormEvent) => {
@@ -257,12 +260,12 @@ function PaymentDialog({ invoice, onClose }: { invoice: InvoiceDetail; onClose: 
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={close}
       title="입금 기록"
       footer={
         <>
           <span className="spacer" />
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={close}>
             취소
           </button>
           <button type="submit" form="payment-form" className="btn btn-primary" disabled={!valid || record.isPending}>
@@ -319,15 +322,18 @@ function ReasonDialog({
   onClose: () => void
 }) {
   const [reason, setReason] = useState('')
+  const close = () => {
+    if (confirmDiscard(reason.trim() !== '')) onClose()
+  }
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={close}
       title={title}
       footer={
         <>
           <span className="spacer" />
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={close}>
             닫기
           </button>
           <button type="button" className="btn btn-danger" disabled={!reason.trim() || pending} onClick={() => onConfirm(reason.trim())}>

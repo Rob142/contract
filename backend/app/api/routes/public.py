@@ -14,17 +14,24 @@ from app.api.routes.attachments import stream_file
 from app.core.errors import AppError, not_found
 from app.core.rate_limit import SlidingWindowLimiter
 from app.core.storage import FileStorage, get_storage
-from app.db.models import Attachment, Invoice, ShareLink, StoredFile, Task, TaskFeedback
+from app.db.models import Attachment, Invoice, Project, ShareLink, StoredFile, Task, TaskFeedback
 from app.db.session import get_db
 from app.schemas.sharing import (
     AckIn,
+    DraftChoiceOut,
+    DraftChooseIn,
     FeedbackIn,
     FeedbackOut,
+    PinsIn,
     PublicProject,
     RevisionRequestIn,
     RevisionRequestOut,
+    SelectionIn,
+    SelectionState,
 )
 from app.services.documents import invoice_pdf
+from app.services.drafts import IMAGE_TYPES, choose_draft, pin_summary, pin_target, save_pins
+from app.services.photo import add_selection, selection_state
 from app.services.sharing import (
     add_revision_request,
     build_public_project,
@@ -141,26 +148,77 @@ def request_revision(
     return RevisionRequestOut.model_validate(row)
 
 
+@router.post("/selections", status_code=201, response_model=SelectionState)
+def send_selection(
+    token: str, body: SelectionIn, request: Request, db: Session = Depends(get_db)
+) -> SelectionState:
+    """사진 셀렉 번호를 받는다. 다시 보내면 새 셀렉이 현재 셀렉이 된다 (이전 것은 기록으로 남는다)."""
+    limit_writes(request, token)
+    link = _link(token, db)
+    require_feedback_allowed(link)
+    add_selection(db, link.project_id, body.raw, clean_name(body.requester_name), body.note)
+    db.commit()
+    project = db.execute(select(Project).where(Project.id == link.project_id)).scalar_one()
+    return selection_state(db, project, with_history=False)
+
+
+@router.post("/drafts/{attachment_id}/choose", status_code=201, response_model=DraftChoiceOut)
+def choose(
+    token: str, attachment_id: UUID, body: DraftChooseIn, request: Request, db: Session = Depends(get_db)
+) -> DraftChoiceOut:
+    """"이 시안으로 진행". 다시 고르면 새 선택이 현재 선택이 된다 (이전 선택은 기록으로 남는다)."""
+    limit_writes(request, token)
+    link = _link(token, db)
+    require_feedback_allowed(link)
+    row = choose_draft(db, link.project_id, attachment_id, clean_name(body.requester_name), body.note)
+    db.commit()
+    db.refresh(row)
+    return DraftChoiceOut.model_validate(row, from_attributes=True)
+
+
+@router.post("/drafts/{attachment_id}/pins", status_code=201, response_model=RevisionRequestOut)
+def send_pins(
+    token: str, attachment_id: UUID, body: PinsIn, request: Request, db: Session = Depends(get_db)
+) -> RevisionRequestOut:
+    """시안 이미지에 찍은 핀 묶음을 받는다. 묶음 하나가 수정 요청 1회로 기록된다."""
+    limit_writes(request, token)
+    link = _link(token, db)
+    require_feedback_allowed(link)
+    att = pin_target(db, link.project_id, attachment_id)
+    name = clean_name(body.requester_name)
+    req = add_revision_request(db, link.project_id, pin_summary(att.title, body.pins), name, att.task_id)
+    save_pins(db, att, body.pins, name, req.id)
+    db.commit()
+    db.refresh(req)
+    return RevisionRequestOut.model_validate(req)
+
+
 @router.get("/attachments/{attachment_id}/file", response_class=StreamingResponse)
 def download_deliverable(
     token: str,
     attachment_id: UUID,
     request: Request,
+    preview: bool = Query(default=False),
     db: Session = Depends(get_db),
     storage: FileStorage = Depends(get_storage),
 ) -> StreamingResponse:
-    """결과물 파일만 내려받을 수 있다. 증빙·기타 첨부는 클라이언트에게 열지 않는다."""
+    """결과물·시안 파일만 내려받을 수 있다. 증빙·기타 첨부는 클라이언트에게 열지 않는다.
+
+    preview=true면 시안·결과물 이미지를 화면에 바로 보여 준다 (내려받기 기록은 남기지 않는다).
+    """
     link = _link(token, db)
     att = db.execute(
         select(Attachment).where(
             Attachment.id == attachment_id,
             Attachment.project_id == link.project_id,
-            Attachment.kind == "deliverable",
+            Attachment.kind.in_(("deliverable", "draft")),
         )
     ).scalar_one_or_none()
     stored = db.get(StoredFile, att.file_id) if att and att.file_id else None
     if stored is None:
         raise not_found("file")
+    if preview and stored.mime_type in IMAGE_TYPES:
+        return stream_file(stored, storage, download=False)
     ip = request.client.host if request.client else "unknown"
     if get_view_event_limiter().allow_and_record(f"{ip}|{token[:12]}|deliverable|{attachment_id}"):
         touch_link(db, link, "deliverable", None)

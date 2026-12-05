@@ -17,6 +17,7 @@ from app.schemas.projects import (
     TaskOut,
     TaskUpdate,
 )
+from app.services.photo import shoot_due
 from app.services.projects import get_owned_project, get_owned_task, list_tasks, move_task
 
 router = APIRouter(tags=["tasks"])
@@ -29,6 +30,14 @@ def update_task(
     task = get_owned_task(db, user.id, task_id)
     assert_version(task.updated_at, body.version)
     changes = body.model_dump(exclude_unset=True, exclude={"version"})
+    if changes.get("shoot_offset_days") is not None:
+        # 촬영일 기준: 마감일은 촬영일 + N일. 촬영일이 아직 없으면 기존 마감일을 둔다
+        project = get_owned_project(db, user.id, task.project_id)
+        due = shoot_due(project.shoot_date, changes["shoot_offset_days"])
+        changes["due_date"] = due if due is not None else changes.get("due_date", task.due_date)
+    elif "due_date" in changes:
+        # 마감일을 직접 고치면 촬영일 기준을 푼다
+        changes["shoot_offset_days"] = None
     for field, value in changes.items():
         if isinstance(value, str):
             value = value.strip() or None  # 빈 라벨은 비움

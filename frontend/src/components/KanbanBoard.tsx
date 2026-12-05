@@ -7,7 +7,7 @@ import { avatarInitial, daysBetween, formatShortDate, localDateOf } from '../lib
 import { groupTasksByDeadline } from '../lib/taskGroups'
 import { useKanbanPointer } from '../lib/useKanbanPointer'
 import type { DropTarget } from '../lib/kanbanDrop'
-import { Dialog } from './Dialog'
+import { Dialog, confirmDiscard } from './Dialog'
 import { SelectField, TextField } from './Field'
 import { STATUS_LABELS, TaskDialog } from './TaskDialog'
 
@@ -98,6 +98,9 @@ function AddTaskDialog({ projectId, status, onDone }: { projectId: string; statu
   const [selectedStatus, setSelectedStatus] = useState<TaskStatus>(status)
   const [label, setLabel] = useState('')
   const [dueDate, setDueDate] = useState('')
+  const close = () => {
+    if (confirmDiscard(title.trim() !== '' || label.trim() !== '' || dueDate !== '')) onDone()
+  }
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -112,12 +115,12 @@ function AddTaskDialog({ projectId, status, onDone }: { projectId: string; statu
   return (
     <Dialog
       open
-      onClose={onDone}
+      onClose={close}
       title="새 작업 추가"
       footer={
         <>
           <span className="spacer" />
-          <button type="button" className="btn btn-secondary" onClick={onDone}>
+          <button type="button" className="btn btn-secondary" onClick={close}>
             취소
           </button>
           <button type="submit" form="add-task-form" className="btn btn-primary" disabled={!title.trim() || create.isPending}>

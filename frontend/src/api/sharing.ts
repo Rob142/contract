@@ -24,6 +24,13 @@ export type Portfolio = S['PortfolioOut']
 export type PortfolioDraft = S['PortfolioDraft']
 export type PublicPortfolio = S['PublicPortfolio']
 export type JobTemplate = S['JobTemplateOut']
+export type Draft = S['DraftOut']
+export type DraftBoard = S['DraftBoard']
+export type DraftChoice = S['DraftChoiceOut']
+export type Pin = S['PinOut']
+export type PinInput = S['PinIn']
+export type Selection = S['SelectionOut']
+export type SelectionState = S['SelectionState']
 
 export const sharingKeys = {
   link: (projectId: string) => ['sharing', 'link', projectId] as const,
@@ -37,6 +44,9 @@ export const sharingKeys = {
   monthDetail: (month: string) => ['settlement', 'month', month] as const,
   evidence: ['settlement', 'evidence'] as const,
   portfolio: ['portfolio'] as const,
+  // 'projects' 아래에 두어 프로젝트(포함 컷 수)를 고치면 같이 새로 불러온다
+  selection: (projectId: string) => ['projects', 'selection', projectId] as const,
+  drafts: (projectId: string) => ['sharing', 'drafts', projectId] as const,
 }
 
 /** multipart 업로드. Content-Type은 브라우저가 경계 문자열과 함께 채운다. */
@@ -146,6 +156,33 @@ export function useRevisionActions(projectId: string) {
   }
 }
 
+// ---------------------------------------------------------------- 사진 셀렉
+export function useSelection(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: sharingKeys.selection(projectId),
+    queryFn: () => api<SelectionState>('GET', `/projects/${projectId}/selection`),
+    enabled,
+  })
+}
+
+// ---------------------------------------------------------------- 시안 보드·핀 피드백
+export function useDraftBoard(projectId: string) {
+  return useQuery({
+    queryKey: sharingKeys.drafts(projectId),
+    queryFn: () => api<DraftBoard>('GET', `/projects/${projectId}/drafts`),
+  })
+}
+
+export function usePinActions(projectId: string) {
+  const qc = useQueryClient()
+  return {
+    resolve: useMutation({
+      mutationFn: ({ id, resolved }: { id: string; resolved: boolean }) => api<Pin>('PATCH', `/pins/${id}`, { resolved }),
+      onSuccess: () => qc.invalidateQueries({ queryKey: sharingKeys.drafts(projectId) }),
+    }),
+  }
+}
+
 // ---------------------------------------------------------------- 첨부
 export function useAttachments(projectId: string, kind?: AttachmentKind) {
   return useQuery({
@@ -159,6 +196,7 @@ export function useAttachmentActions(projectId: string) {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: sharingKeys.attachments(projectId) })
     void qc.invalidateQueries({ queryKey: sharingKeys.evidence })
+    void qc.invalidateQueries({ queryKey: sharingKeys.drafts(projectId) })
   }
   return {
     addLink: useMutation({
@@ -218,6 +256,25 @@ export function usePublicActions(token: string) {
           body,
           requester_name: name || null,
           task_id: taskId || null,
+        }),
+      onSuccess: refresh,
+    }),
+    chooseDraft: useMutation({
+      mutationFn: ({ draftId, name }: { draftId: string; name?: string }) =>
+        api<DraftChoice>('POST', `/public/p/${token}/drafts/${draftId}/choose`, { requester_name: name || null }),
+      onSuccess: refresh,
+    }),
+    pins: useMutation({
+      mutationFn: ({ draftId, pins, name }: { draftId: string; pins: PinInput[]; name?: string }) =>
+        api<RevisionRequest>('POST', `/public/p/${token}/drafts/${draftId}/pins`, { pins, requester_name: name || null }),
+      onSuccess: refresh,
+    }),
+    selection: useMutation({
+      mutationFn: ({ raw, name, note }: { raw: string; name?: string; note?: string }) =>
+        api<SelectionState>('POST', `/public/p/${token}/selections`, {
+          raw,
+          requester_name: name || null,
+          note: note || null,
         }),
       onSuccess: refresh,
     }),

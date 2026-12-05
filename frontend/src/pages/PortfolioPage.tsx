@@ -10,7 +10,7 @@ import {
   type Portfolio,
   type PortfolioDraft,
 } from '../api/sharing'
-import { Dialog } from '../components/Dialog'
+import { Dialog, confirmDiscard } from '../components/Dialog'
 import { EmptyState, LoadError, Loading } from '../components/ui'
 import { JOB_TYPE_LABELS, formatFullDate } from '../lib/format'
 import { missingPortfolioPublishItems } from '../lib/portfolioReadiness'
@@ -26,6 +26,9 @@ function DraftDialog({ draft, onClose }: { draft: PortfolioDraft; onClose: () =>
   const [description, setDescription] = useState(draft.description ?? '')
   const [assets, setAssets] = useState(() => new Set(draft.assets.map((a) => a.attachment_id)))
   const [quotes, setQuotes] = useState(() => new Set<string>())
+  const close = () => {
+    if (confirmDiscard(title !== draft.title || description !== (draft.description ?? '') || quotes.size > 0)) onClose()
+  }
   const toggle = (set: Set<string>, id: string, apply: (s: Set<string>) => void) => {
     const next = new Set(set)
     if (!next.delete(id)) next.add(id)
@@ -51,12 +54,12 @@ function DraftDialog({ draft, onClose }: { draft: PortfolioDraft; onClose: () =>
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={close}
       title="포트폴리오 카드 초안"
       footer={
         <>
           <span className="spacer" />
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={close}>
             취소
           </button>
           <button type="button" className="btn btn-primary" disabled={!title.trim() || actions.create.isPending} onClick={save}>
@@ -131,6 +134,10 @@ function CardEditor({ item, onClose }: { item: Portfolio; onClose: () => void })
       { onSuccess: () => setSavedMsg(message) },
     )
   }
+  // 제목·설명을 고치고 저장하지 않았으면 닫기 전에 묻는다 (다른 설정은 바로 저장됨)
+  const close = () => {
+    if (confirmDiscard(title !== item.title || description !== (item.description ?? ''))) onClose()
+  }
   const shareUrl = item.share_slug ? `${window.location.origin}/p/${item.share_slug}` : null
   const missingToPublish = missingPortfolioPublishItems({
     title,
@@ -152,7 +159,7 @@ function CardEditor({ item, onClose }: { item: Portfolio; onClose: () => void })
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={close}
       title="포트폴리오 카드"
       footer={
         <>
@@ -165,7 +172,7 @@ function CardEditor({ item, onClose }: { item: Portfolio; onClose: () => void })
             {confirmDelete ? '정말 삭제할까요?' : '카드 삭제'}
           </button>
           <span className="spacer" />
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={close}>
             닫기
           </button>
           <button

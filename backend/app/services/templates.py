@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Task
+from app.services.photo import PHOTO_JOB, PHOTO_TEMPLATE_OFFSETS, shoot_due
 
 # 직군 → 단계 제목 목록 (순서대로 정렬 순서가 된다)
 JOB_TEMPLATES: dict[str, list[str]] = {
@@ -44,21 +45,27 @@ def apply_template(
     job_type: str,
     start: date | None = None,
     due: date | None = None,
+    shoot_date: date | None = None,
 ) -> int:
-    """기존 작업 뒤에 템플릿 단계를 붙인다. 만든 개수를 돌려준다."""
+    """기존 작업 뒤에 템플릿 단계를 붙인다. 만든 개수를 돌려준다.
+
+    사진 단계는 촬영일 기준(촬영일 + N일)으로 만든다. 촬영일이 있으면 마감일도 그 기준으로 채운다.
+    """
     titles = template_for(job_type)
     first = db.execute(
         select(func.coalesce(func.max(Task.position) + 1, 0)).where(Task.project_id == project_id)
     ).scalar_one()
     dues = step_due_dates(len(titles), start, due)
     for offset, title in enumerate(titles):
+        shoot_offset = PHOTO_TEMPLATE_OFFSETS.get(title) if job_type == PHOTO_JOB else None
         db.add(
             Task(
                 project_id=project_id,
                 title=title,
                 position=first + offset,
-                due_date=dues[offset],
+                due_date=shoot_due(shoot_date, shoot_offset) or dues[offset],
                 source="template",
+                shoot_offset_days=shoot_offset,
             )
         )
     return len(titles)

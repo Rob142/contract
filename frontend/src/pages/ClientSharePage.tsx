@@ -3,10 +3,19 @@ import { useParams } from 'react-router'
 
 import { ApiError } from '../api/client'
 import { messageOf } from '../api/messages'
-import { usePublicActions, usePublicProject, type PublicAttachment, type PublicTask } from '../api/sharing'
+import {
+  usePublicActions,
+  usePublicProject,
+  type Draft,
+  type PublicAttachment,
+  type PublicTask,
+  type SelectionState,
+} from '../api/sharing'
+import { PinnedImage, type PinMark } from '../components/PinnedImage'
 import { EmptyState, Loading, ProgressBar } from '../components/ui'
 import { useNoIndex } from '../lib/useNoIndex'
 import { formatFullDate, formatWon } from '../lib/format'
+import { compressShots, parseShotNumbers } from '../lib/shots'
 
 const NAME_KEY = 'fh-client-name'
 const loadName = () => {
@@ -188,6 +197,316 @@ function TaskBlock({
 }
 
 /** 가입 없이 열리는 클라이언트용 진행 현황 페이지 (/share/:token) */
+type PendingPin = { key: string; x: number; y: number; body: string }
+
+/** 시안 하나: 고르기("이 시안으로 진행")와 이미지 위 핀 피드백 */
+function DraftCard({
+  token,
+  draft,
+  chosen,
+  canFeedback,
+  overLimit,
+  name,
+  onSend,
+}: {
+  token: string
+  draft: Draft
+  chosen: boolean
+  canFeedback: boolean
+  overLimit: boolean
+  name: string
+  onSend: () => void
+}) {
+  const actions = usePublicActions(token)
+  const [confirmChoose, setConfirmChoose] = useState(false)
+  const [pinning, setPinning] = useState(false)
+  const [pending, setPending] = useState<PendingPin[]>([])
+  const [active, setActive] = useState<string | null>(null)
+  const [overOk, setOverOk] = useState(false)
+  const [sent, setSent] = useState(false)
+  const src = `/api/v1/public/p/${token}/attachments/${draft.id}/file?preview=true`
+  const ready = pending.length > 0 && pending.every((p) => p.body.trim()) && (!overLimit || overOk)
+
+  const choose = () => {
+    if (!confirmChoose) return setConfirmChoose(true)
+    onSend()
+    actions.chooseDraft.mutate({ draftId: draft.id, name: name.trim() }, { onSettled: () => setConfirmChoose(false) })
+  }
+  const addPin = (x: number, y: number) => {
+    if (pending.length >= 20) return
+    const key = `new-${Date.now()}`
+    setPending((list) => [...list, { key, x, y, body: '' }])
+    setActive(key)
+    setSent(false)
+  }
+  const sendPins = (e: FormEvent) => {
+    e.preventDefault()
+    if (!ready) return
+    onSend()
+    actions.pins.mutate(
+      { draftId: draft.id, pins: pending.map(({ x, y, body }) => ({ x, y, body: body.trim() })), name: name.trim() },
+      {
+        onSuccess: () => {
+          setPending([])
+          setPinning(false)
+          setOverOk(false)
+          setSent(true)
+        },
+      },
+    )
+  }
+  const base = draft.pins.length
+  const marks: PinMark[] = [
+    ...draft.pins.map((p) => ({ key: p.id, number: p.number, x: p.x, y: p.y, label: p.body, resolved: Boolean(p.resolved_at) })),
+    ...pending.map((p, i) => ({ key: p.key, number: base + i + 1, x: p.x, y: p.y, label: p.body, pending: true })),
+  ]
+
+  return (
+    <li className={chosen ? 'draft-card is-chosen' : 'draft-card'}>
+      {draft.is_image ? (
+        <PinnedImage
+          src={src}
+          alt={draft.title}
+          pins={marks}
+          onPick={pinning ? addPin : undefined}
+          activeKey={active}
+          onSelect={setActive}
+        />
+      ) : (
+        <a
+          className="draft-file"
+          href={draft.url ?? `/api/v1/public/p/${token}/attachments/${draft.id}/file`}
+          target={draft.url ? '_blank' : undefined}
+          rel="noopener noreferrer"
+        >
+          {draft.url ? '링크 열기 ↗' : '파일 받기'}
+        </a>
+      )}
+      <div className="draft-meta">
+        <strong>{draft.title}</strong>
+        {chosen && <span className="badge badge-green">선택한 시안</span>}
+      </div>
+
+      {draft.pins.length > 0 && !pinning && (
+        <ol className="pin-list">
+          {draft.pins.map((p) => (
+            <li key={p.id} className={active === p.id ? 'is-active' : undefined}>
+              <span className={p.resolved_at ? 'is-done' : undefined}>
+                <strong>{p.number}.</strong> {p.body}
+              </span>
+              <span className="muted small">{p.resolved_at ? '반영 완료' : '확인 중'}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {canFeedback && !pinning && (
+        <div className="draft-actions">
+          {!chosen && (
+            <button type="button" className="btn btn-primary btn-sm" disabled={actions.chooseDraft.isPending} onClick={choose}>
+              {confirmChoose ? '이 시안으로 확정할까요?' : '이 시안으로 진행'}
+            </button>
+          )}
+          {draft.is_image && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setPinning(true)
+                setSent(false)
+              }}
+            >
+              핀으로 의견 남기기
+            </button>
+          )}
+        </div>
+      )}
+
+      {pinning && (
+        <form className="stack-sm" onSubmit={sendPins}>
+          <p className="muted small">고칠 곳을 이미지에서 눌러 핀을 꽂고, 아래에 내용을 적어 주세요. (최대 20개)</p>
+          {pending.length > 0 && (
+            <ol className="pin-list">
+              {pending.map((p, i) => (
+                <li key={p.key} className={active === p.key ? 'is-active' : undefined}>
+                  <div className="inline-add">
+                    <strong>{base + i + 1}.</strong>
+                    <input
+                      className="input"
+                      value={p.body}
+                      maxLength={300}
+                      autoFocus={active === p.key}
+                      onFocus={() => setActive(p.key)}
+                      onChange={(e) => setPending((list) => list.map((x) => (x.key === p.key ? { ...x, body: e.target.value } : x)))}
+                      placeholder="예: 로고 조금 더 크게"
+                      aria-label={`${base + i + 1}번 핀 내용`}
+                    />
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`${base + i + 1}번 핀 빼기`}
+                      onClick={() => setPending((list) => list.filter((x) => x.key !== p.key))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {overLimit && pending.length > 0 && (
+            <label className="confirm-over">
+              <input type="checkbox" checked={overOk} onChange={(e) => setOverOk(e.target.checked)} />
+              <span>포함된 수정 횟수를 넘는 요청이라 추가 비용이 들 수 있다는 점을 확인했어요.</span>
+            </label>
+          )}
+          <div className="draft-actions">
+            <button type="submit" className="btn btn-primary btn-sm" disabled={!ready || actions.pins.isPending}>
+              {pending.length > 0 ? `핀 ${pending.length}개 수정 요청으로 보내기` : '핀을 꽂아 주세요'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setPinning(false)
+                setPending([])
+              }}
+            >
+              취소
+            </button>
+          </div>
+          <p className="muted small">한 번에 보낸 핀은 수정 요청 1회로 기록돼요.</p>
+        </form>
+      )}
+      {sent && (
+        <p className="muted small" role="status">
+          핀 의견을 수정 요청으로 보냈어요.
+        </p>
+      )}
+      {(actions.chooseDraft.isError || actions.pins.isError) && (
+        <p className="field-error" role="alert">
+          {messageOf(actions.chooseDraft.error ?? actions.pins.error)}
+        </p>
+      )}
+    </li>
+  )
+}
+
+/** 사진 셀렉: 마음에 드는 사진의 파일 번호를 붙여 넣는다. 다시 보내면 새 셀렉으로 바뀐다 */
+function SelectionBlock({
+  token,
+  name,
+  state,
+  onSend,
+}: {
+  token: string
+  name: string
+  state: SelectionState
+  onSend: () => void
+}) {
+  const actions = usePublicActions(token)
+  const [raw, setRaw] = useState('')
+  const [note, setNote] = useState('')
+  const [sent, setSent] = useState(false)
+  const preview = parseShotNumbers(raw)
+  const { included, current } = state
+  const overBy = included !== null ? preview.length - included : 0
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (preview.length === 0) return
+    onSend()
+    actions.selection.mutate(
+      { raw, name: name.trim(), note: note.trim() },
+      {
+        onSuccess: () => {
+          setRaw('')
+          setNote('')
+          setSent(true)
+        },
+      },
+    )
+  }
+
+  return (
+    <section className="card stack-sm" aria-labelledby="sel-title">
+      <div className="card-head">
+        <h2 id="sel-title" className="card-title">
+          사진 셀렉
+        </h2>
+        {current && (
+          <span className={state.over > 0 ? 'badge badge-red' : 'badge badge-gray'}>
+            {included === null ? `${current.count}컷 선택` : `${current.count} / ${included}컷`}
+          </span>
+        )}
+      </div>
+      {current ? (
+        <div className="stack-xs">
+          <span className="muted small">
+            현재 셀렉 · {current.requester_name} · {stamp(current.created_at)}
+          </span>
+          <p className="selection-numbers">{compressShots(current.numbers)}</p>
+          {current.note && <p className="small">메모: {current.note}</p>}
+        </div>
+      ) : (
+        <p className="muted small">
+          마음에 드는 사진의 파일 번호를 붙여 넣어 주세요. 파일 이름 그대로 붙여 넣어도 돼요.
+        </p>
+      )}
+      <form className="stack-sm" onSubmit={submit}>
+        <textarea
+          className="input"
+          rows={3}
+          value={raw}
+          onChange={(e) => {
+            setRaw(e.target.value)
+            setSent(false)
+          }}
+          maxLength={20000}
+          placeholder={'예: IMG_0234.jpg, 17, 22-25\n줄바꿈·쉼표·띄어쓰기로 나눠 주세요. 22-25는 22부터 25까지예요.'}
+          aria-label="셀렉 파일 번호"
+        />
+        <input
+          className="input"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={500}
+          placeholder="메모 (선택) 예: 17번은 조금 밝게"
+          aria-label="셀렉 메모"
+        />
+        {raw.trim() && (
+          <p className={preview.length === 0 ? 'field-error' : 'muted small'} role="status">
+            {preview.length === 0
+              ? '파일 번호를 찾지 못했어요.'
+              : `${preview.length}컷: ${compressShots(preview)}`}
+          </p>
+        )}
+        {overBy > 0 && (
+          <div className="notice">
+            포함된 {included}컷보다 {overBy}컷 많아요. 추가 보정은 별도 비용이 들 수 있고, 작업자가 견적을 안내해 드려요.
+          </div>
+        )}
+        <div>
+          <button type="submit" className="btn btn-primary" disabled={preview.length === 0 || actions.selection.isPending}>
+            {current ? '셀렉 다시 보내기' : '셀렉 보내기'}
+          </button>
+        </div>
+        {current && <p className="muted small">다시 보내면 지금 셀렉이 새 목록으로 바뀌어요.</p>}
+        {sent && (
+          <p className="muted small" role="status">
+            셀렉을 보냈어요. 작업자가 확인하고 보정을 시작해요.
+          </p>
+        )}
+        {actions.selection.isError && (
+          <p className="field-error" role="alert">
+            {messageOf(actions.selection.error)}
+          </p>
+        )}
+      </form>
+    </section>
+  )
+}
+
 export function ClientSharePage() {
   const { token = '' } = useParams()
   useNoIndex()
@@ -262,6 +581,16 @@ export function ClientSharePage() {
               <span className="muted">포함 수정</span> <strong>{p.contract.included_revisions}회</strong>
             </span>
           )}
+          {p.contract.shoot_date && (
+            <span>
+              <span className="muted">촬영일</span> <strong>{formatFullDate(p.contract.shoot_date)}</strong>
+            </span>
+          )}
+          {p.selection?.included != null && (
+            <span>
+              <span className="muted">포함 보정</span> <strong>{p.selection.included}컷</strong>
+            </span>
+          )}
         </div>
       </section>
 
@@ -299,6 +628,41 @@ export function ClientSharePage() {
           </h2>
           <DeliverableList deliverables={p.deliverables ?? []} token={token} />
         </section>
+      )}
+
+      {(p.drafts ?? []).length > 0 && (
+        <section className="card stack-sm" aria-labelledby="drafts-title">
+          <h2 id="drafts-title" className="card-title">
+            시안 보기
+          </h2>
+          {p.draft_choice ? (
+            <p className="muted small">
+              선택한 시안: <strong>{p.draft_choice.draft_title}</strong> ({formatFullDate(p.draft_choice.created_at)})
+            </p>
+          ) : (
+            p.allow_feedback && (
+              <p className="muted small">마음에 드는 시안을 골라 주세요. 고칠 곳은 이미지에 핀을 꽂아 알려 주시면 돼요.</p>
+            )
+          )}
+          <ul className="draft-grid">
+            {(p.drafts ?? []).map((d) => (
+              <DraftCard
+                key={d.id}
+                token={token}
+                draft={d}
+                chosen={p.draft_choice?.attachment_id === d.id}
+                canFeedback={p.allow_feedback}
+                overLimit={isOver}
+                name={name}
+                onSend={() => saveName(name.trim())}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {p.allow_feedback && p.selection && (
+        <SelectionBlock token={token} name={name} state={p.selection} onSend={() => saveName(name.trim())} />
       )}
 
       {p.allow_feedback && (

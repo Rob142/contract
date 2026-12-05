@@ -14,7 +14,7 @@ import {
 } from '../api/projects'
 import { JOB_TYPE_LABELS } from '../lib/format'
 import { AmountField } from './AmountField'
-import { Dialog } from './Dialog'
+import { Dialog, confirmDiscard } from './Dialog'
 import { SelectField, TextField } from './Field'
 
 const NEW_CLIENT = '__new__'
@@ -36,6 +36,9 @@ type FormState = {
   status: ProjectStatus
   useTemplate: boolean
   includedRevisions: string
+  // 사진가 전용
+  shootDate: string
+  includedShots: string
 }
 
 function validate(f: FormState): Record<string, string> {
@@ -63,6 +66,10 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
   const [form, setForm] = useState(initial)
   const [touched, setTouched] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+
+  const close = () => {
+    if (confirmDiscard(JSON.stringify(form) !== JSON.stringify(initial))) onClose()
+  }
 
   const mutation = project ? update : create
   const hasExistingClients = (clients.data?.length ?? 0) > 0
@@ -92,6 +99,10 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
       due_date: form.dueDate || null,
       contract_amount: form.amount || '0',
       included_revisions: form.includedRevisions === '' ? null : Number(form.includedRevisions),
+      ...(form.jobType === 'photography' && {
+        shoot_date: form.shootDate || null,
+        included_shots: form.includedShots === '' ? null : Number(form.includedShots),
+      }),
     }
     const clientPart = isNewClient
       ? { new_client_name: form.newClientName.trim() }
@@ -125,7 +136,7 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
         </button>
       )}
       <span className="spacer" />
-      <button type="button" className="btn btn-secondary" onClick={onClose}>
+      <button type="button" className="btn btn-secondary" onClick={close}>
         취소
       </button>
       <button type="submit" form="project-form" className="btn btn-primary" disabled={mutation.isPending}>
@@ -135,7 +146,7 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
   )
 
   return (
-    <Dialog open onClose={onClose} title={title} footer={footer}>
+    <Dialog open onClose={close} title={title} footer={footer}>
       <form id="project-form" className="form-grid" onSubmit={onSubmit} noValidate>
         <TextField
           label="프로젝트명"
@@ -235,6 +246,24 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
           onChange={(e) => set('includedRevisions', e.target.value.replace(/\D/g, '').slice(0, 2))}
           hint="비워 두면 수정 요청 카운터를 쓰지 않아요. 계약서를 연결하면 확인한 값이 들어와요."
         />
+        {form.jobType === 'photography' && (
+          <>
+            <TextField
+              label="촬영일"
+              type="date"
+              value={form.shootDate}
+              onChange={(e) => set('shootDate', e.target.value)}
+              hint="촬영일 기준 단계(보정·납품 등)의 마감이 이 날짜를 따라 움직여요."
+            />
+            <TextField
+              label="포함 보정 컷 수"
+              inputMode="numeric"
+              value={form.includedShots}
+              onChange={(e) => set('includedShots', e.target.value.replace(/\D/g, '').slice(0, 4))}
+              hint="고객 셀렉이 이 수를 넘으면 초과 컷을 알려 줘요. 비워 두면 세지 않아요."
+            />
+          </>
+        )}
         {!project && (
           <label className="checkbox span-2">
             <input type="checkbox" checked={form.useTemplate} onChange={(e) => set('useTemplate', e.target.checked)} />
@@ -275,6 +304,8 @@ export function NewProjectDialog({ defaultJobType, onClose }: { defaultJobType: 
         status: 'active',
         useTemplate: false,
         includedRevisions: '',
+        shootDate: '',
+        includedShots: '',
       }}
     />
   )
@@ -297,6 +328,8 @@ export function EditProjectDialog({ project, onClose }: { project: ProjectDetail
         status: project.status,
         useTemplate: false,
         includedRevisions: project.included_revisions == null ? '' : String(project.included_revisions),
+        shootDate: project.shoot_date ?? '',
+        includedShots: project.included_shots == null ? '' : String(project.included_shots),
       }}
     />
   )

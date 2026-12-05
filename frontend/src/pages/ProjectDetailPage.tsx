@@ -1,4 +1,11 @@
-import { AttachmentsCard, FeedbackCard, RevisionCard, ShareCard } from '../components/ProjectSharePanels'
+import {
+  AttachmentsCard,
+  DraftBoardCard,
+  FeedbackCard,
+  RevisionCard,
+  SelectionCard,
+  ShareCard,
+} from '../components/ProjectSharePanels'
 import { useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
 
@@ -667,6 +674,7 @@ export function ProjectDetailPage() {
           <h1 className="page-title">{p.name}</h1>
           <p className="page-desc">
             {p.client.name} · {period} · 계약 금액 {formatWon(p.contract_amount)}
+            {p.shoot_date && ` · 촬영일 ${formatFullDate(p.shoot_date)}`}
           </p>
         </div>
         <div className="head-actions">
@@ -829,7 +837,9 @@ export function ProjectDetailPage() {
       {section === 'share' && (
         <div className="stack">
           <ShareCard projectId={p.id} />
+          <DraftBoardCard projectId={p.id} jobType={p.job_type} />
           <RevisionCard projectId={p.id} included={p.included_revisions ?? null} />
+          {p.job_type === 'photography' && <SelectionCard projectId={p.id} />}
           <FeedbackCard projectId={p.id} tasks={tasks.data ?? []} />
         </div>
       )}
