@@ -65,6 +65,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
   )
   const [tasks, setTasks] = useState<TaskRow[]>(() => draft.tasks.map((t) => ({ title: t.title, label: t.label ?? '', due_date: t.due_date ?? '' })))
   const [termsChecked, setTermsChecked] = useState(false)
+  const [singlePayment, setSinglePayment] = useState(false)
 
   // 프로젝트 화면에서 넘어온 경우: 목록을 받은 뒤 한 번만 그 프로젝트 값으로 채운다
   const [prefilled, setPrefilled] = useState(!initialProjectId)
@@ -380,48 +381,58 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => setTerms(splitContractTerms(amount, '50_50'))}
+                  onClick={() => { setSinglePayment(false); setTerms(splitContractTerms(amount, '50_50')) }}
                 >
-                  50% / 50% 자동 분할
+                  선금 + 잔금
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => setTerms(splitContractTerms(amount, '30_30_40'))}
+                  onClick={() => { setSinglePayment(false); setTerms(splitContractTerms(amount, '30_30_40')) }}
                 >
-                  30% / 30% / 40%
+                  선금 + 중도금 + 잔금
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => setTerms(splitContractTerms(amount, '100'))}
+                  onClick={() => { setSinglePayment(true); setTerms(splitContractTerms(amount, '100')) }}
                 >
-                  완료 후 100%
+                  완료 후 일시 지급
                 </button>
               </div>
+            )}
+            {parseWonBigInt(amount) > 0n && (
+              <p className="field-hint">선택하면 금액이 자동으로 입력돼요. 계약 내용에 맞게 수정해 주세요.</p>
             )}
             <datalist id="payment-requirements">
               <option value="계약 체결 후" /><option value="착수 전" /><option value="중간 결과물 승인 후" /><option value="최종 검수 완료 후" /><option value="납품 후 7일 이내" /><option value="납품 후 30일 이내" />
             </datalist>
             <p className="field-hint">지급 요건은 목록에서 고르거나 직접 입력할 수 있어요.</p>
             <ul className="term-rows">
-              {terms.map((t, i) => (
+              {terms.map((t, i) => {
+                const stageName = STAGE_OPTIONS.find((option) => option.value === t.stage)?.label ?? ''
+                const showLabel = t.stage === 'other' || t.label !== stageName
+                return (
                 <li key={i}>
-                  <div className="term-row-head">
-                    <select className="input input-sm" aria-label="지급 단계" value={t.stage} onChange={(e) => setTerm(i, { stage: e.target.value as Stage })}>
+                  {!singlePayment && <div className={showLabel ? 'term-row-head' : 'term-row-head is-standard'}>
+                    <select className="input input-sm" aria-label="지급 단계" value={t.stage} onChange={(e) => {
+                      const stage = e.target.value as Stage
+                      const label = stage === 'other' ? (showLabel ? t.label : '') : STAGE_OPTIONS.find((option) => option.value === stage)!.label
+                      setTerm(i, { stage, label })
+                    }}>
                       {STAGE_OPTIONS.map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label}
                         </option>
                       ))}
                     </select>
-                    <input id={`term-label-${i}`} className="input input-sm" aria-label="단계 이름" value={t.label} maxLength={50} onChange={(e) => setTerm(i, { label: e.target.value })} />
+                    {showLabel && <input id={`term-label-${i}`} className="input input-sm" aria-label="단계 이름" value={t.label} maxLength={50} onChange={(e) => setTerm(i, { label: e.target.value })} />}
                     {terms.length > 1 && (
                       <button type="button" className="icon-button" aria-label="단계 삭제" onClick={() => setTerms((ts) => ts.filter((_, j) => j !== i))}>
                         ×
                       </button>
                     )}
-                  </div>
+                  </div>}
                   <AmountField id={`term-amount-${i}`} label="금액" value={t.amount} onChange={(v) => setTerm(i, { amount: v })} />
                   <TextField
                     label="지급 요건"
@@ -432,12 +443,12 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                     onChange={(e) => setTerm(i, { requirement: e.target.value })}
                   />
                 </li>
-              ))}
+              )})}
             </ul>
             <button
               type="button"
               className="link-button"
-              onClick={() => setTerms((ts) => [...ts, { stage: 'other', label: '', amount: '', requirement: '' }])}
+              onClick={() => { setSinglePayment(false); setTerms((ts) => [...ts, { stage: 'other', label: '', amount: '', requirement: '' }]) }}
             >
               + 단계 추가
             </button>

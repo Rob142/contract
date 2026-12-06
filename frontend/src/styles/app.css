@@ -2221,6 +2221,10 @@ select.input {
   gap: 8px;
 }
 
+.term-row-head.is-standard {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .term-row-head .input {
   min-width: 0;
 }
