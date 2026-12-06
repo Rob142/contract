@@ -155,6 +155,28 @@ def test_video_collaboration_and_ppl_exposure(client: TestClient) -> None:
     }).status_code == 422
 
 
+def test_calendar_shows_month_events_for_owner(client: TestClient) -> None:
+    register(client, email="owner@example.com")
+    project = make_project(
+        client, job_type="video", contract_effective_date="2026-11-01",
+        draft_delivery_date="2026-11-15", draft_delivery_exempt=False,
+        payment_expected_date="2026-12-05",
+    )
+    add_task(client, project["id"], "편집", due_date="2026-11-18")
+    response = client.get(f"{API}/projects/calendar", params={"month": "2026-11"})
+    assert response.status_code == 200
+    assert {(item["date"], item["label"]) for item in response.json()} == {
+        ("2026-11-01", "계약일"), ("2026-11-12", "프로젝트 시작일"), ("2026-11-15", "초안 전달일"),
+        ("2026-11-18", "편집"), ("2026-11-20", "최종 업로드일"),
+    }
+    december = client.get(f"{API}/projects/calendar", params={"month": "2026-12"}).json()
+    assert [(item["date"], item["label"]) for item in december] == [("2026-12-05", "대금 지급 예정일")]
+    assert client.get(f"{API}/projects/calendar", params={"month": "2026-13"}).status_code == 422
+    client.cookies.clear()
+    register(client, email="other@example.com")
+    assert client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json() == []
+
+
 def test_other_users_cannot_see_or_use_projects(client: TestClient) -> None:
     register(client, email="a@example.com")
     project = make_project(client)

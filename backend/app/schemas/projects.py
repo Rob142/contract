@@ -175,6 +175,22 @@ class ProjectCounts(BaseModel):
     archived: int
 
 
+class ProjectCalendarEvent(BaseModel):
+    project_id: UUID | None = None
+    project_name: str
+    date: date
+    label: str
+    kind: Literal[
+        "contract", "start", "draft", "due", "payment", "task", "term",
+        "invoice_issue", "invoice_due", "paid", "document", "contract_due",
+    ]
+    task_id: UUID | None = None
+    contract_id: UUID | None = None
+    invoice_id: UUID | None = None
+    event_id: UUID | None = None
+    completed: bool = False
+
+
 class ProjectList(BaseModel):
     items: list[ProjectSummary]
     next_cursor: str | None

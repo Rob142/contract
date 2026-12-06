@@ -94,6 +94,35 @@ def stage_invoice(
 
 
 # ---------------------------------------------------------------- 지급 조건 나누기 (단위)
+def test_calendar_shows_contract_invoice_and_payment_dates(client: TestClient) -> None:
+    register(client)
+    due = today() + timedelta(days=8)
+    contract_id = confirmed_contract(client, final_due_date=due.isoformat())
+    month = due.strftime("%Y-%m")
+    events = client.get(f"{API}/projects/calendar", params={"month": month}).json()
+    assert any(event["contract_id"] == contract_id and event["kind"] == "contract_due" for event in events)
+
+    project, _ = project_from_contract(client)
+    ids = term_ids(client, project["id"])
+    with get_engine().begin() as conn:
+        conn.execute(text("UPDATE payment_terms SET due_date = :due WHERE id = :id"), {
+            "due": due, "id": ids["선금 50%"],
+        })
+    invoice = stage_invoice(client, project["id"], ids["선금 50%"], "500000", "1차 청구")
+    events = client.get(f"{API}/projects/calendar", params={"month": month}).json()
+    assert any(event["project_id"] == project["id"] and event["kind"] == "term" for event in events)
+    assert any(event["invoice_id"] == invoice["id"] and event["kind"] == "invoice_due" for event in events)
+    assert client.post(f"{API}/invoices/{invoice['id']}/issue", json={}, headers=key()).status_code == 200
+    payment = client.post(
+        f"{API}/invoices/{invoice['id']}/payments",
+        json={"amount": "100000", "paid_on": today().isoformat()}, headers=key(),
+    )
+    assert payment.status_code == 201, payment.text
+    events = client.get(f"{API}/projects/calendar", params={"month": today().strftime("%Y-%m")}).json()
+    assert any(event["invoice_id"] == invoice["id"] and event["kind"] == "invoice_issue" for event in events)
+    assert any(event["invoice_id"] == invoice["id"] and event["kind"] == "paid" for event in events)
+
+
 def test_extracted_terms_round_trip_into_stages_with_requirements() -> None:
     from app.extraction.fields import TextLine, find_fields
 

@@ -5,6 +5,7 @@ import type { components } from './schema'
 
 type S = components['schemas']
 export type Dashboard = S['Dashboard']
+export type ProjectCalendarEvent = S['ProjectCalendarEvent']
 export type ProjectSummary = S['ProjectSummary']
 export type ProjectDetail = S['ProjectDetail']
 export type ProjectList = S['ProjectList']
@@ -36,6 +37,13 @@ function invalidateProjectViews(qc: QueryClient) {
 // ---------------------------------------------------------------- 조회
 export function useDashboard() {
   return useQuery({ queryKey: keys.dashboard, queryFn: () => api<Dashboard>('GET', '/dashboard') })
+}
+
+export function useProjectCalendar(month: string) {
+  return useQuery({
+    queryKey: [...keys.projects, 'calendar', month],
+    queryFn: () => api<ProjectCalendarEvent[]>('GET', `/projects/calendar?month=${encodeURIComponent(month)}`),
+  })
 }
 
 export function useProjects(status: ProjectStatus | 'all') {

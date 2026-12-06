@@ -231,6 +231,23 @@ export interface paths {
         patch: operations["update_client_api_v1_clients__client_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Calendar */
+        get: operations["project_calendar_api_v1_projects_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -3195,6 +3212,38 @@ export interface components {
             /** Resident Number */
             resident_number?: string | null;
         };
+        /** ProjectCalendarEvent */
+        ProjectCalendarEvent: {
+            /** Project Id */
+            project_id?: string | null;
+            /** Project Name */
+            project_name: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "contract" | "start" | "draft" | "due" | "payment" | "task" | "term" | "invoice_issue" | "invoice_due" | "paid" | "document" | "contract_due";
+            /** Task Id */
+            task_id?: string | null;
+            /** Contract Id */
+            contract_id?: string | null;
+            /** Invoice Id */
+            invoice_id?: string | null;
+            /** Event Id */
+            event_id?: string | null;
+            /**
+             * Completed
+             * @default false
+             */
+            completed: boolean;
+        };
         /** ProjectCounts */
         ProjectCounts: {
             /** All */
@@ -4763,6 +4812,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_calendar_api_v1_projects_calendar_get: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalendarEvent"][];
                 };
             };
             /** @description Validation Error */

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 
 import type { User } from '../api/auth'
-import { useProjects, type ProjectStatus, type ProjectSummary } from '../api/projects'
+import { useProjectCalendar, useProjects, type ProjectStatus, type ProjectSummary } from '../api/projects'
 import { NewProjectDialog } from '../components/ProjectForm'
 import { EmptyState, FilterTabs, LoadError, Loading, ProgressBar } from '../components/ui'
-import { formatMonthDay, formatShortDate, formatWon, JOB_TYPE_SHORT, todayIso } from '../lib/format'
+import { formatMonthDay, formatWon, JOB_TYPE_SHORT, todayIso } from '../lib/format'
 
 type Filter = ProjectStatus | 'all'
 const FILTERS: Filter[] = ['all', 'active', 'completed', 'archived']
@@ -55,77 +55,63 @@ function ProjectCard({ project }: { project: ProjectSummary }) {
   )
 }
 
-const BAR_COLORS = ['bar-green', 'bar-blue', 'bar-amber']
+const CALENDAR_COLORS = ['#116e64', '#7252a0', '#a14d39', '#315c9c', '#875d13', '#a13c6a', '#416c36']
 
-/** 이번 달 일정: 진행 중 프로젝트의 시작일~납기를 이번 달 범위로 잘라 막대로 그린다. */
-function MonthTimeline({ projects }: { projects: ProjectSummary[] }) {
+function projectColor(id: string): string {
+  let hash = 0
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  return CALENDAR_COLORS[hash % CALENDAR_COLORS.length]!
+}
+
+function MonthCalendar() {
   const today = todayIso()
-  const [y, m] = today.split('-').map(Number) as [number, number]
-  const daysInMonth = new Date(y, m, 0).getDate()
-  const monthStart = `${today.slice(0, 7)}-01`
-  const monthEnd = `${today.slice(0, 7)}-${String(daysInMonth).padStart(2, '0')}`
-  const ticks = [1, 8, 15, 22, 29].filter((d) => d <= daysInMonth)
-  const pos = (iso: string) => ((Number(iso.slice(8, 10)) - 1) / daysInMonth) * 100
-
-  const rows = projects
-    .filter((p) => p.status === 'active' && (p.start_date || p.due_date))
-    .map((p) => ({ p, start: p.start_date ?? p.due_date!, end: p.due_date ?? p.start_date! }))
-    .filter(({ start, end }) => start <= monthEnd && end >= monthStart)
+  const [month, setMonth] = useState(today.slice(0, 7))
+  const calendar = useProjectCalendar(month)
+  const [year, monthNumber] = month.split('-').map(Number) as [number, number]
+  const firstWeekday = new Date(year, monthNumber - 1, 1).getDay()
+  const dayCount = new Date(year, monthNumber, 0).getDate()
+  const weeks = Math.ceil((firstWeekday + dayCount) / 7)
+  const changeMonth = (offset: number) => {
+    const next = new Date(year, monthNumber - 1 + offset, 1)
+    setMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`)
+  }
 
   return (
-    <section className="card" aria-labelledby="timeline-title" style={{ marginTop: 24 }}>
-      <div className="card-head">
-        <h2 id="timeline-title" className="card-title">
-          이번 달 프로젝트 일정
-        </h2>
-        <span className="muted">
-          {y}년 {m}월
-        </span>
+    <section className="card project-calendar-card" aria-labelledby="project-calendar-title">
+      <div className="card-head project-calendar-head">
+        <h2 id="project-calendar-title" className="card-title">프로젝트 일정</h2>
+        <div className="project-calendar-controls">
+          <button type="button" className="btn btn-secondary btn-sm" aria-label="이전 달" onClick={() => changeMonth(-1)}>←</button>
+          <strong aria-live="polite">{year}년 {monthNumber}월</strong>
+          <button type="button" className="btn btn-secondary btn-sm" aria-label="다음 달" onClick={() => changeMonth(1)}>→</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMonth(today.slice(0, 7))}>오늘</button>
+        </div>
       </div>
-      {rows.length === 0 ? (
-        <EmptyState title="이번 달에 걸친 진행 중 프로젝트가 없어요." />
+      {calendar.isPending ? <Loading /> : calendar.isError ? (
+        <LoadError error={calendar.error} onRetry={() => void calendar.refetch()} />
       ) : (
-        <div className="timeline">
-          <div className="timeline-row timeline-axis" aria-hidden="true">
-            <span className="muted small">프로젝트</span>
-            <div className="timeline-track">
-              {ticks.map((d) => (
-                <span
-                  key={d}
-                  className="timeline-tick"
-                  style={{
-                    left: `${((d - 1) / daysInMonth) * 100}%`,
-                    transform: d === 1 ? 'translateY(-50%)' : d >= 28 ? 'translate(-100%, -50%)' : 'translate(-50%, -50%)',
-                  }}
-                >
-                  {d}일
-                </span>
-              ))}
-              <span className="timeline-today" style={{ left: `${pos(today)}%` }} />
-            </div>
-          </div>
-          {rows.map(({ p, start, end }, i) => {
-            const from = start < monthStart ? monthStart : start
-            const to = end > monthEnd ? monthEnd : end
-            const left = pos(from)
-            const width = Math.max(pos(to) - left + 100 / daysInMonth, 100 / daysInMonth)
-            return (
-              <div key={p.id} className="timeline-row">
-                <Link to={`/projects/${p.id}`} className="timeline-name">
-                  {p.name}
-                </Link>
-                <div className="timeline-track">
-                  <span
-                    className={`timeline-bar ${BAR_COLORS[i % BAR_COLORS.length]}`}
-                    style={{ left: `${left}%`, width: `${width}%` }}
-                    title={`${start} ~ ${end}`}
-                  >
-                    {formatShortDate(start)} → {formatShortDate(end)}
-                  </span>
+        <div className="project-calendar-scroll">
+          <div className="project-calendar-grid" role="group" aria-label={`${year}년 ${monthNumber}월 프로젝트 일정`}>
+            {['일', '월', '화', '수', '목', '금', '토'].map((day) => <div className="project-calendar-weekday" key={day}>{day}</div>)}
+            {Array.from({ length: weeks * 7 }, (_, index) => {
+              const day = index - firstWeekday + 1
+              if (day < 1 || day > dayCount) return <div className="project-calendar-day is-outside" key={`empty-${index}`} />
+              const iso = `${month}-${String(day).padStart(2, '0')}`
+              const events = calendar.data.filter((event) => event.date === iso)
+              return (
+                <div className={`project-calendar-day${iso === today ? ' is-today' : ''}`} aria-label={`${monthNumber}월 ${day}일`} key={iso}>
+                  <span className="project-calendar-number">{day}</span>
+                  <div className="project-calendar-events">
+                    {events.map((event) => (
+                      <Link key={`${event.project_id ?? event.contract_id}-${event.kind}-${event.event_id ?? event.task_id ?? ''}`} to={event.invoice_id ? `/invoices/${event.invoice_id}` : event.project_id ? `/projects/${event.project_id}` : `/contracts/${event.contract_id}`} className="project-calendar-event" style={{ backgroundColor: projectColor(event.project_id ?? event.contract_id ?? '') }} title={`${event.project_name}) ${event.label}${event.completed ? ' (완료)' : ''}`}>
+                        {event.completed ? '✓ ' : ''}{event.project_name}) {event.label}
+                      </Link>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )
-          })}
+              )
+            })}
+          </div>
         </div>
       )}
     </section>
@@ -186,9 +172,10 @@ export function ProjectsPage() {
               <ProjectCard key={p.id} project={p} />
             ))}
           </div>
-          {(filter === 'active' || filter === 'all') && <MonthTimeline projects={projects.data.items} />}
         </>
       )}
+
+      <MonthCalendar />
 
       {creating && <NewProjectDialog defaultJobType={user.job_type} onClose={() => setCreating(false)} />}
     </>
