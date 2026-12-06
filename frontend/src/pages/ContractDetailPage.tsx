@@ -218,7 +218,7 @@ function ReviewCard({
             <dd>{formatWon(fieldByKey.contract_amount?.confirmed_value)}</dd>
           </div>
           <div>
-            <dt>최종 납기</dt>
+            <dt>{contract.job_type === 'video' ? '업로드일' : '최종 납기'}</dt>
             <dd>{fieldByKey.final_due_date?.confirmed_value ? formatFullDate(fieldByKey.final_due_date.confirmed_value) : '—'}</dd>
           </div>
           <div>
@@ -263,7 +263,7 @@ function ReviewCard({
           {hint('contract_amount')}
         </p>
 
-        <TextField id="review-final-due-date" label="최종 납기" type="date" value={values.final_due_date} onChange={(e) => set('final_due_date', e.target.value)} />
+        <TextField id="review-final-due-date" label={contract.job_type === 'video' ? '업로드일' : '최종 납기'} type="date" value={values.final_due_date} onChange={(e) => set('final_due_date', e.target.value)} />
         <p className={fieldByKey.final_due_date?.extracted_value ? 'field-hint review-hint' : 'field-hint review-hint is-missing'}>
           {hint('final_due_date')}
         </p>
