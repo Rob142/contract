@@ -12,6 +12,9 @@ Rules (docs 2nd & 3rd):
 
 from __future__ import annotations
 
+import json
+import logging
+import re
 import uuid
 from decimal import Decimal
 from typing import Any
@@ -20,6 +23,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.analysis.llm import (
+    LlmOutputError,
+    LlmProvider,
+    LlmTransientError,
+    LlmUnavailableError,
+    get_provider,
+    provider_status,
+)
 from app.core.clock import now_utc
 from app.core.errors import conflict
 from app.db.models import (
@@ -45,7 +56,178 @@ from app.services.deal_engine import (
     ensure_baseline_scope,
 )
 
+logger = logging.getLogger(__name__)
+
 OUT_OF_SCOPE_HINTS = ("추가", "신규", "연동", "간편결제", "소셜 로그인", "다국어", "관리자 페이지")
+
+_RE_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_RE_PHONE = re.compile(r"\b(?:01[016789]|02|0[3-6][1-5])[-.\s]?\d{3,4}[-.\s]?\d{4}\b")
+_RE_RRN = re.compile(r"\b\d{6}[-\s]?\d{7}\b")
+_RE_BIZ_NO = re.compile(r"\b\d{3}-\d{2}-\d{5}\b")
+_RE_ACCOUNT = re.compile(r"\b\d{3,4}-\d{2,6}-\d{2,6}(?:-\d{1,3})?\b")
+
+_ALLOWED_CLASSES: dict[str, tuple[str, ...]] = {
+    "feedback_scope_triage": ("in_scope_task", "out_of_scope_change"),
+    "inquiry_questions": ("question",),
+    "schedule_status_report": ("status_report",),
+    "billing_readiness_explain": ("billing_note",),
+}
+
+_EVENT_SYSTEM_PROMPTS: dict[str, str] = {
+    "feedback_scope_triage": (
+        "당신은 프리랜서-클라이언트 계약·납품 관리 보조 AI입니다. "
+        "주어진 합의 범위(ScopeVersion)와 고객 피드백/수정 요청을 비교해 각 항목을 "
+        "'in_scope_task'(기존 합의 범위 내 수정·보완) 또는 "
+        "'out_of_scope_change'(신규 기능·범위 외 추가 협의 후보)로 분류하세요. "
+        "금액이나 납기를 임의로 확정하지 말고, 근거를 한국어로 간결하게 작성하세요."
+    ),
+    "inquiry_questions": (
+        "당신은 프리랜서 착수 전 의뢰 검토 보조 AI입니다. "
+        "주어진 의뢰 내용·합의 범위·사전 자료·수정 기준에서 누락되었거나 모호한 항목을 찾아 "
+        "클라이언트에게 보낼 정중하고 구체적인 확인 질문 초안(classification='question')을 작성하세요."
+    ),
+    "schedule_status_report": (
+        "당신은 프리랜서 프로젝트 진행 보고 작성 보조 AI입니다. "
+        "주어진 완료/남은 의무, 사전 자료 상태, 검수 대기 현황을 바탕으로 "
+        "클라이언트에게 전달할 명확하고 정중한 한국어 진행 보고 초안"
+        "(classification='status_report')을 작성하세요. "
+        "사실에 없는 완료나 합의를 지어내지 마세요."
+    ),
+    "billing_readiness_explain": (
+        "당신은 프리랜서 정산·청구 요건 안내 보조 AI입니다. "
+        "현재 청구가 차단된 항목과 차단 사유를 바탕으로, 프리랜서가 어떤 선행 단계를 완료해야 "
+        "청구 가능 상태가 되는지 알기 쉽게 정리한 초안(classification='billing_note')을 작성하세요."
+    ),
+}
+
+
+def mask_pii(text: str) -> str:
+    """외부 LLM 전송 전 이메일·전화번호·식별번호·계좌번호를 마스킹한다."""
+    masked = _RE_EMAIL.sub("[이메일]", text)
+    masked = _RE_RRN.sub("[식별번호]", masked)
+    masked = _RE_BIZ_NO.sub("[사업자번호]", masked)
+    masked = _RE_PHONE.sub("[연락처]", masked)
+    masked = _RE_ACCOUNT.sub("[계좌번호]", masked)
+    return masked
+
+
+def _draft_json_schema(allowed_classes: tuple[str, ...]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string"},
+            "items": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "classification": {"type": "string", "enum": list(allowed_classes)},
+                        "rationale": {"type": "string"},
+                        "source_ref": {"type": "string"},
+                    },
+                    "required": ["title", "classification", "rationale", "source_ref"],
+                },
+            },
+        },
+        "required": ["summary", "items"],
+    }
+
+
+def _resolve_ai_provider(user: User) -> LlmProvider | None:
+    """사용자/서버 설정에서 실제 호출 가능한 LLM 공급자를 찾는다(fake 제외)."""
+    status = provider_status(user)
+    try:
+        if status["commercial"]["available"] and status["commercial"]["provider"] != "fake":
+            return get_provider("commercial", user)
+        if status["local"]["available"] and status["local"]["provider"] != "fake":
+            return get_provider("local", user)
+    except LlmUnavailableError:
+        return None
+    return None
+
+
+def _try_llm_draft(
+    project: Project,
+    user: User,
+    event_kind: str,
+    context_payload: dict[str, Any],
+) -> tuple[str, list[dict[str, Any]]] | None:
+    """외부 AI 동의·예산·공급자가 모두 충족될 때만 실제 LLM을 호출하고 결과를 검증한다."""
+    if not (project.ai_external_enabled and project.ai_calls_used < project.ai_call_budget):
+        return None
+    provider = _resolve_ai_provider(user)
+    if provider is None:
+        return None
+
+    allowed = _ALLOWED_CLASSES.get(event_kind, ("billing_note",))
+    system = _EVENT_SYSTEM_PROMPTS.get(event_kind, _EVENT_SYSTEM_PROMPTS["billing_readiness_explain"])
+    user_prompt = mask_pii(json.dumps(context_payload, ensure_ascii=False, indent=2))
+    schema = _draft_json_schema(allowed)
+
+    try:
+        res = provider.generate_json(
+            system=system,
+            user=f"아래 프로젝트 기록만 근거로 한국어 초안을 JSON으로 작성하세요.\n\n{user_prompt}",
+            schema=schema,
+            max_output_tokens=1600,
+        )
+    except (LlmUnavailableError, LlmTransientError, LlmOutputError) as exc:
+        logger.warning(
+            "ai_assist llm fallback: event=%s project=%s error=%s",
+            event_kind,
+            project.id,
+            type(exc).__name__,
+        )
+        return None
+    except Exception as exc:  # pragma: no cover - defensive fallback for provider SDK errors
+        logger.warning(
+            "ai_assist unexpected llm fallback: event=%s project=%s error=%s",
+            event_kind,
+            project.id,
+            type(exc).__name__,
+        )
+        return None
+
+    raw_summary = str(res.data.get("summary") or "").strip()
+    raw_items = res.data.get("items")
+    if not raw_summary or not isinstance(raw_items, list):
+        return None
+
+    sanitized_items: list[dict[str, Any]] = []
+    for entry in raw_items[:20]:
+        if not isinstance(entry, dict):
+            continue
+        title = str(entry.get("title") or "").strip()[:180]
+        rationale = str(entry.get("rationale") or "").strip()[:2000]
+        cls = str(entry.get("classification") or "").strip()
+        source_ref = str(entry.get("source_ref") or "").strip()[:120]
+        if not title or cls not in allowed:
+            continue
+        sanitized_items.append(
+            dict(
+                id=str(uuid.uuid4()),
+                title=title,
+                classification=cls,
+                rationale=rationale or title,
+                source_ref=source_ref or project.name[:80],
+                selected=True,
+            )
+        )
+
+    if not sanitized_items:
+        return None
+
+    project.ai_calls_used += 1
+    logger.info(
+        "ai_assist llm draft generated: event=%s project=%s model=%s in_tokens=%s out_tokens=%s",
+        event_kind,
+        project.id,
+        res.model_id,
+        res.input_tokens,
+        res.output_tokens,
+    )
+    return raw_summary[:2000], sanitized_items
 
 
 def draft_is_stale(db: Session, project_id: UUID, draft: AiDraft) -> bool:
@@ -108,19 +290,12 @@ def generate_event_draft(
         )
     )
 
-    # Check external consent + budget (external LLM call only when opted-in AND under budget)
-    use_external = bool(
-        project.ai_external_enabled
-        and project.ai_calls_used < project.ai_call_budget
-        and (user.commercial_llm_api_key or user.local_llm_model)
-    )
-    mode = "llm" if use_external else "rule_fallback"
-    if use_external:
-        project.ai_calls_used += 1
-
+    # Deterministic rule-based baseline + citations (always computed as safe fallback & citation anchor)
+    mode = "rule_fallback"
     items: list[dict[str, Any]] = []
     citations: list[dict[str, Any]] = []
     latest_dv_id: UUID | None = None
+    llm_context: dict[str, Any] | None = None
 
     if sv is not None:
         citations.append(
@@ -201,6 +376,15 @@ def generate_event_draft(
             if items
             else "현재 분류할 피드백이나 수정 요청이 없습니다."
         )
+        if review_texts:
+            llm_context = dict(
+                project_name=project.name,
+                scope_summary=sv.scope_summary if sv else "",
+                scope_exclusions=sv.exclusions if sv else "",
+                feedback_items=[
+                    dict(source_ref=lbl, body=body[:500]) for _, lbl, body in review_texts[:15]
+                ],
+            )
 
     elif event_kind == "inquiry_questions":
         # A-01: Identify missing scope/material/acceptance details and generate clarification questions
@@ -248,6 +432,17 @@ def generate_event_draft(
             if items
             else "핵심 범위·자료·수정 기준이 모두 기록되어 있습니다."
         )
+        if items or inq is not None:
+            llm_context = dict(
+                project_name=project.name,
+                inquiry_title=inq.payload.get("title", "") if inq else "",
+                inquiry_scope=str(inq.payload.get("scope", ""))[:1000] if inq else "",
+                scope_summary=sv.scope_summary if sv else "",
+                scope_exclusions=sv.exclusions if sv else "",
+                included_revisions=project.included_revisions,
+                has_material_obligation=any(o.kind == "material" for o in obligations),
+                rule_detected_gaps=[x["title"] for x in items],
+            )
 
     elif event_kind == "schedule_status_report":
         # A-04 / A-07: Draft a client-facing progress & blocker report from verified records
@@ -285,6 +480,15 @@ def generate_event_draft(
             )
         )
         summary = "프로젝트 의무·검수·자료 상태를 기반으로 진행 보고 초안을 작성했습니다."
+        llm_context = dict(
+            project_name=project.name,
+            lifecycle=states["lifecycle"],
+            completed_obligations=done_obs,
+            remaining_obligations=open_obs,
+            materials_missing=bool(states["derived_flags"]["materials_missing"]),
+            awaiting_review=bool(states["derived_flags"]["awaiting_review"]),
+            receivable_outstanding=bool(states["derived_flags"]["receivable_outstanding"]),
+        )
 
     else:
         # A-08: Explain billing eligibility & blocked reasons cleanly
@@ -320,6 +524,20 @@ def generate_event_draft(
             if items
             else "차단된 청구 항목이 없습니다."
         )
+        if items:
+            llm_context = dict(
+                project_name=project.name,
+                blocked_entitlements=[
+                    dict(source_ref=x["source_ref"], title=x["title"], reason=x["rationale"])
+                    for x in items
+                ],
+            )
+
+    if llm_context is not None:
+        llm_result = _try_llm_draft(project, user, event_kind, llm_context)
+        if llm_result is not None:
+            summary, items = llm_result
+            mode = "llm"
 
     draft = AiDraft(
         project_id=project.id,

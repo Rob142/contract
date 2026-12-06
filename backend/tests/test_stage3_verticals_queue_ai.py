@@ -387,3 +387,123 @@ def test_stage3_unified_action_queue_and_hitl_ai_lifecycle(client):
     )
     assert bill_exp.status_code == 201
     assert len(bill_exp.json()["items"]) >= 1
+
+
+def test_stage3_ai_assist_real_llm_pii_masking_and_fallback(client, monkeypatch):
+    from app.analysis.llm import LlmResult, LlmTransientError
+    from app.services import ai_assist
+
+    # 1) PII masking unit check
+    raw = (
+        "연락처 010-1234-5678 / test@client.kr / 주민 900101-1234567 / "
+        "사업자 123-45-67890 / 계좌 110-123-456789"
+    )
+    masked = ai_assist.mask_pii(raw)
+    assert "010-1234-5678" not in masked
+    assert "test@client.kr" not in masked
+    assert "900101-1234567" not in masked
+    assert "123-45-67890" not in masked
+    assert "110-123-456789" not in masked
+
+    f, _, c, _, _, pid = _setup_vertical_project(client, job_type="dev")
+    e = f.post(
+        f"/api/v1/projects/{pid}/engine/obligations",
+        json=dict(kind="deliverable", title="메인 페이지 개발", create_entitlement_amount="1000000"),
+    ).json()
+    ob_id = e["obligations"][0]["id"]
+    att = attachment(f, pid)
+    deliv = post(
+        f,
+        f"/projects/{pid}/deliveries",
+        dict(title="메인 v1", note="초안", attachment_ids=[att], obligation_id=ob_id),
+    )
+    post(
+        c,
+        f"/versions/{deliv['id']}/reviews",
+        dict(kind="changes", body="다국어 지원도 넣어주세요. 담당자 kim@corp.co.kr 010-9876-5432"),
+    )
+
+    # Enable external AI with budget=1
+    assert (
+        f.put(
+            f"/api/v1/projects/{pid}/ai/settings",
+            json=dict(ai_external_enabled=True, ai_call_budget=1),
+        ).status_code
+        == 200
+    )
+
+    # 2) Mock real provider success -> verify PII masked in prompt, mode='llm', ai_calls_used=1
+    captured_prompts: list[str] = []
+
+    class StubProvider:
+        provider = "gemini"
+        model_id = "gemini-2.5-flash"
+
+        def generate_json(self, system, user, schema, max_output_tokens):
+            captured_prompts.append(user)
+            return LlmResult(
+                data=dict(
+                    summary="LLM이 분석한 피드백 분류 요약입니다.",
+                    items=[
+                        dict(
+                            title="다국어 지원 신규 범위 협의",
+                            classification="out_of_scope_change",
+                            rationale="최초 합의 범위에 포함되지 않은 다국어 기능입니다.",
+                            source_ref="메인 v1",
+                        )
+                    ],
+                ),
+                model_id=self.model_id,
+                input_tokens=120,
+                output_tokens=64,
+            )
+
+    monkeypatch.setattr(ai_assist, "_resolve_ai_provider", lambda _user: StubProvider())
+    res_llm = f.post(
+        f"/api/v1/projects/{pid}/ai/drafts/generate",
+        json=dict(event_kind="feedback_scope_triage"),
+    )
+    assert res_llm.status_code == 201, res_llm.text
+    body_llm = res_llm.json()
+    assert body_llm["mode"] == "llm"
+    assert body_llm["summary"] == "LLM이 분석한 피드백 분류 요약입니다."
+    assert body_llm["items"][0]["classification"] == "out_of_scope_change"
+    assert len(captured_prompts) == 1
+    assert "kim@corp.co.kr" not in captured_prompts[0]
+    assert "010-9876-5432" not in captured_prompts[0]
+    assert "[이메일]" in captured_prompts[0]
+    assert "[연락처]" in captured_prompts[0]
+
+    # Budget is now 1/1 -> next call must NOT hit LLM and must fall back cleanly
+    res_budget = f.post(
+        f"/api/v1/projects/{pid}/ai/drafts/generate",
+        json=dict(event_kind="feedback_scope_triage"),
+    )
+    assert res_budget.status_code == 201
+    assert res_budget.json()["mode"] == "rule_fallback"
+    assert len(captured_prompts) == 1
+
+    # 3) Increase budget & simulate transient LLM failure -> graceful rule_fallback, budget not consumed
+    assert (
+        f.put(
+            f"/api/v1/projects/{pid}/ai/settings",
+            json=dict(ai_external_enabled=True, ai_call_budget=5),
+        ).status_code
+        == 200
+    )
+
+    class FailingProvider:
+        provider = "gemini"
+        model_id = "gemini-2.5-flash"
+
+        def generate_json(self, system, user, schema, max_output_tokens):
+            raise LlmTransientError("rate limited", "llm_rate_limited")
+
+    monkeypatch.setattr(ai_assist, "_resolve_ai_provider", lambda _user: FailingProvider())
+    res_fb = f.post(
+        f"/api/v1/projects/{pid}/ai/drafts/generate",
+        json=dict(event_kind="feedback_scope_triage"),
+    )
+    assert res_fb.status_code == 201
+    assert res_fb.json()["mode"] == "rule_fallback"
+    assert f.get(f"/api/v1/projects/{pid}/ai/drafts").json()["ai_calls_used"] == 1
