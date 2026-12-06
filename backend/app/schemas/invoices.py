@@ -245,6 +245,8 @@ class InvoiceItemOut(BaseModel):
     basis_note: str | None
     basis_confirmed_at: datetime | None
     approval_version_id: UUID | None = None
+    entitlement_id: UUID | None = None
+    external_exception_reason: str | None = None
 
 
 class InvoiceSummary(BaseModel):

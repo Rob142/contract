@@ -695,6 +695,8 @@ def build_detail(db: Session, owner_id: UUID, invoice_id: UUID) -> InvoiceDetail
                 basis_note=i.basis_note,
                 basis_confirmed_at=i.basis_confirmed_at,
                 approval_version_id=i.approval_version_id,
+                entitlement_id=i.entitlement_id,
+                external_exception_reason=i.external_exception_reason,
             )
             for i in invoice.items
         ],

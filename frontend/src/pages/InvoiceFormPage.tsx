@@ -26,8 +26,24 @@ import {
   parseWonBigInt,
 } from '../lib/invoiceCalc'
 
-type StagePick = { checked: boolean; amount: string; basisNote: string; basisConfirmed: boolean; approvalVersion: string }
-type ExtraRow = { description: string; detail: string; amount: string; extraQuoteId?: string | null }
+type StagePick = {
+  checked: boolean
+  amount: string
+  basisNote: string
+  basisConfirmed: boolean
+  approvalVersion: string
+  entitlementId: string | null
+  externalExceptionReason: string | null
+}
+type ExtraRow = {
+  description: string
+  detail: string
+  amount: string
+  extraQuoteId?: string | null
+  entitlementId?: string | null
+  externalExceptionReason?: string | null
+  basisNote?: string | null
+}
 
 const defaultDueDate = () => addDaysIso(todayKstIso(), 14)
 
@@ -73,6 +89,8 @@ function InvoiceForm({
             basisNote: existing?.basis_note ?? (t.requirement ? `${t.requirement.replace(/\s*후$/, '')} 확인` : ''),
             basisConfirmed: Boolean(existing?.basis_confirmed_at),
             approvalVersion: existing?.approval_version_id ?? '',
+            entitlementId: existing?.entitlement_id ?? null,
+            externalExceptionReason: existing?.external_exception_reason ?? null,
           },
         ]
       }),
@@ -98,6 +116,9 @@ function InvoiceForm({
           detail: i.detail ?? '',
           amount: i.unit_price,
           extraQuoteId: i.extra_quote_id ?? null,
+          entitlementId: i.entitlement_id ?? null,
+          externalExceptionReason: i.external_exception_reason ?? null,
+          basisNote: i.basis_note ?? null,
         }))
     }
     if (candidates.payment_terms.length === 0 && prefill.prefillAmount) {
@@ -177,17 +198,24 @@ function InvoiceForm({
           basis_note: pick.basisNote.trim() || null,
           basis_confirmed: pick.basisConfirmed,
           approval_version_id: pick.approvalVersion || null,
+          entitlement_id: pick.entitlementId,
+          external_exception_reason: pick.externalExceptionReason,
         }
       }),
-      ...pickedHourly.map((t) => ({
-        kind: 'hourly' as const,
-        description: t.title,
-        quantity: t.hours!,
-        basis_confirmed: false,
-        detail: `확인된 작업 시간 ${t.hours}시간`,
-        unit_price: t.hourly_rate!,
-        task_id: t.task_id,
-      })),
+      ...pickedHourly.map((t) => {
+        const existing = items.find((i) => i.kind === 'hourly' && i.task_id === t.task_id)
+        return {
+          kind: 'hourly' as const,
+          description: t.title,
+          quantity: t.hours!,
+          basis_confirmed: false,
+          detail: `확인된 작업 시간 ${t.hours}시간`,
+          unit_price: t.hourly_rate!,
+          task_id: t.task_id,
+          entitlement_id: existing?.entitlement_id ?? null,
+          external_exception_reason: existing?.external_exception_reason ?? null,
+        }
+      }),
       ...validExtras.map((r) => ({
         kind: 'extra' as const,
         description: r.description.trim(),
@@ -195,7 +223,9 @@ function InvoiceForm({
         detail: r.detail.trim() || null,
         unit_price: r.amount,
         extra_quote_id: r.extraQuoteId ?? null,
-        basis_note: '합의한 추가 작업',
+        entitlement_id: r.entitlementId ?? null,
+        external_exception_reason: r.externalExceptionReason ?? null,
+        basis_note: r.basisNote?.trim() || '합의한 추가 작업',
         basis_confirmed: true,
       })),
     ]
@@ -468,6 +498,11 @@ function InvoiceForm({
                       value={r.amount ? groupDigits(r.amount) : ''}
                       onChange={(e) => setExtra(i, { amount: normalizeAmountDigits(e.target.value) })}
                     />
+                    {r.entitlementId && (
+                      <span className="badge badge-info" title="거래 엔진 청구 권리와 연결되어 발행 시 한도·요건을 자동 검증합니다.">
+                        청구 권리 연결됨
+                      </span>
+                    )}
                     <button type="button" className="icon-button" aria-label="항목 삭제" onClick={() => setExtras((rows) => rows.filter((_, j) => j !== i))}>
                       ×
                     </button>

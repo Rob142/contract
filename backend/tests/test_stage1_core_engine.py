@@ -375,3 +375,56 @@ def test_stage1_subsequent_version_and_split_work_settlement_closure(client):
     assert settled.status_code == 200
     assert settled.json()["states"]["lifecycle"] == "closed"
     assert settled.json()["states"]["settlement_closed_at"] is not None
+
+
+def test_stage1_entitlement_draft_edit_preserves_entitlement_id_and_limit(client):
+    f, _, c, _, _, pid, att = _setup_quote_project(client)
+    eng = f.get(f"/api/v1/projects/{pid}/engine").json()
+    ob1_id = eng["obligations"][1]["id"]
+    m1_id = eng["entitlements"][1]["id"]
+
+    v1 = f.post(
+        P + f"/projects/{pid}/deliveries",
+        json=dict(title="1차 납품", note="v1", attachment_ids=[att], obligation_id=ob1_id),
+    ).json()
+    assert c.post(P + f"/versions/{v1['id']}/reviews", json=dict(kind="approved")).status_code == 200
+
+    draft = f.post(
+        f"/api/v1/projects/{pid}/engine/entitlements/{m1_id}/draft-invoice", json={}
+    ).json()
+    assert draft["items"][0]["entitlement_id"] == m1_id
+
+    # Edit draft preserving entitlement_id (same flow as InvoiceFormPage)
+    edited = f.put(
+        f"/api/v1/invoices/{draft['id']}",
+        json=dict(
+            project_id=pid,
+            title="수정된 1차 청구",
+            due_date=draft["due_date"],
+            items=[
+                dict(
+                    kind="extra",
+                    description=draft["items"][0]["description"],
+                    quantity="1",
+                    unit_price="2500000",  # exceeds 1,800,000 entitlement limit
+                    entitlement_id=draft["items"][0]["entitlement_id"],
+                    basis_note=draft["items"][0]["basis_note"],
+                    basis_confirmed=True,
+                )
+            ],
+            tax_amount="0",
+            withholding_amount="0",
+            version=draft["version"],
+        ),
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["items"][0]["entitlement_id"] == m1_id
+
+    # Over-billing the linked entitlement must still be blocked on issue!
+    over = f.post(
+        f"/api/v1/invoices/{draft['id']}/issue",
+        json={},
+        headers={"Idempotency-Key": "ent-edit-over-0001"},
+    )
+    assert over.status_code == 409
+    assert over.json()["error"]["code"] == "over_billed"

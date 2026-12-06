@@ -4524,6 +4524,10 @@ export interface components {
             basis_confirmed_at: string | null;
             /** Approval Version Id */
             approval_version_id?: string | null;
+            /** Entitlement Id */
+            entitlement_id?: string | null;
+            /** External Exception Reason */
+            external_exception_reason?: string | null;
         };
         /** InvoiceKpis */
         InvoiceKpis: {
