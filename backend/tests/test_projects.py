@@ -212,6 +212,38 @@ def test_writing_project_details_and_template(client: TestClient) -> None:
     assert client.get(f"{API}/settlement/writing-payment-schedule").json() == []
 
 
+def test_marketing_details_schedule_and_ad_budget_separation(client: TestClient) -> None:
+    register(client, email="marketer@example.com")
+    project = make_project(
+        client, job_type="marketing", contract_effective_date="2026-11-01",
+        payment_expected_date="2026-11-25", marketing_type="social", video_deliverables="게시물 8건",
+        ad_included=True, ad_budget="500000", ad_cost_responsibility="client",
+        marketing_kpi="팔로워 1,000명 증가", performance_obligation="none", use_template=True,
+    )
+    assert project["contract_amount"] == "1000000"
+    assert project["ad_budget"] == "500000"
+    saved = client.get(f"{API}/projects/{project['id']}").json()
+    assert saved["marketing_kpi"] == "팔로워 1,000명 증가"
+    assert saved["ad_cost_responsibility"] == "client"
+    titles = [t["title"] for t in client.get(f"{API}/projects/{project['id']}/tasks").json()]
+    assert titles == [
+        "계약 체결", "업무 가이드 확인", "마케팅 전략 수립", "마케팅 실행 및 운영",
+        "성과 분석 및 보고", "대금 정산",
+    ]
+    events = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert ("2026-11-20", "업무 종료일") in {(e["date"], e["label"]) for e in events}
+    assert ("2026-11-25", "대금 지급 예정일") in {(e["date"], e["label"]) for e in events}
+    assert client.get(f"{API}/settlement/marketing-payment-schedule").json()[0]["project_id"] == project["id"]
+    changed = client.patch(
+        f"{API}/projects/{project['id']}", json={"marketing_type": "brand", "ad_budget": "100"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["marketing_type"] == "brand" and changed.json()["contract_amount"] == "1000000"
+    client.cookies.clear()
+    register(client, email="other-marketer@example.com")
+    assert client.get(f"{API}/settlement/marketing-payment-schedule").json() == []
+
+
 def test_other_users_cannot_see_or_use_projects(client: TestClient) -> None:
     register(client, email="a@example.com")
     project = make_project(client)

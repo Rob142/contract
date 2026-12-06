@@ -22,7 +22,10 @@ JOB_TEMPLATES: dict[str, list[str]] = {
     "dev": ["요구사항 정리", "설계", "개발", "테스트·수정", "배포·인수"],
     "design": ["착수·자료 수령", "시안 제작", "수정", "최종 납품"],
     "video": ["기획·콘티", "촬영", "편집", "수정", "최종 납품"],
-    "marketing": ["목표·전략 수립", "콘텐츠 제작", "집행", "성과 보고"],
+    "marketing": [
+        "계약 체결", "업무 가이드 확인", "마케팅 전략 수립", "마케팅 실행 및 운영",
+        "성과 분석 및 보고", "대금 정산",
+    ],
 }
 
 
@@ -57,7 +60,10 @@ def apply_template(
     first = db.execute(
         select(func.coalesce(func.max(Task.position) + 1, 0)).where(Task.project_id == project_id)
     ).scalar_one()
-    dues = [None] * len(titles) if job_type == "writing" else step_due_dates(len(titles), start, due)
+    dues = (
+        [None] * len(titles)
+        if job_type in {"writing", "marketing"} else step_due_dates(len(titles), start, due)
+    )
     for offset, title in enumerate(titles):
         db.add(
             Task(

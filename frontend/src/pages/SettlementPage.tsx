@@ -11,15 +11,15 @@ import { addMonthsYm, currentKstYearMonth, monthLastDay, validateCustomMonthRang
 
 type PeriodPreset = '3m' | '6m' | '12m' | 'year' | 'custom'
 
-function WritingPaymentSchedule() {
+function WritingPaymentSchedule({ job = 'writing' }: { job?: 'writing' | 'marketing' }) {
   const schedule = useQuery({
-    queryKey: ['projects', 'writing-payment-schedule'],
-    queryFn: () => api<components['schemas']['WritingPaymentSchedule'][]>('GET', '/settlement/writing-payment-schedule'),
+    queryKey: ['projects', `${job}-payment-schedule`],
+    queryFn: () => api<components['schemas']['WritingPaymentSchedule'][]>('GET', `/settlement/${job}-payment-schedule`),
   })
   if (!schedule.data?.length) return null
   return (
-    <section className="card" aria-labelledby="writing-payment-schedule">
-      <h2 id="writing-payment-schedule" className="card-title">원고 대금 지급 예정일</h2>
+    <section className="card" aria-labelledby={`${job}-payment-schedule`}>
+      <h2 id={`${job}-payment-schedule`} className="card-title">{job === 'writing' ? '원고' : '마케팅'} 대금 지급 예정일</h2>
       <p className="field-hint">계약에 기록한 예정일이며 실제 입금 내역과는 별도예요.</p>
       <ul className="row-list">
         {schedule.data.map((item) => (
@@ -416,6 +416,7 @@ export function SettlementPage() {
         <div className="stack">
           <MonthlyIncomeCard filter={incomeFilter} periodLabel={periodLabel} />
           <WritingPaymentSchedule />
+          <WritingPaymentSchedule job="marketing" />
           <EvidenceCard fromDate={evFromDate} toDate={evToDate} />
         </div>
       )}

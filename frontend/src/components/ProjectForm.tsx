@@ -33,6 +33,12 @@ type FormState = {
   contractEffectiveDate: string
   videoDeliverables: string
   writingType: '' | 'blog_social' | 'article' | 'copywriting' | 'script' | 'other'
+  marketingType: '' | 'social' | 'performance' | 'content' | 'brand' | 'seo' | 'influencer' | 'other'
+  adIncluded: boolean
+  adBudget: string
+  adCostResponsibility: '' | 'client' | 'reimbursed' | 'included' | 'unknown'
+  marketingKpi: string
+  performanceObligation: 'none' | 'required' | 'unknown'
   collaborationType: '' | 'branded' | 'ppl'
   pplExposureMinutes: string
   paymentExpectedDate: string
@@ -119,6 +125,14 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
       draft_delivery_exempt: form.jobType === 'video' || form.jobType === 'writing' ? form.draftDeliveryExempt : null,
       contract_amount: form.amount || '0',
       included_revisions: form.includedRevisions === '' ? null : Number(form.includedRevisions),
+      ...(form.jobType === 'marketing' ? {
+        marketing_type: form.marketingType || null,
+        ad_included: form.adIncluded,
+        ad_budget: form.adIncluded && form.adBudget ? form.adBudget : null,
+        ad_cost_responsibility: form.adIncluded ? form.adCostResponsibility || null : null,
+        marketing_kpi: form.marketingKpi.trim() || null,
+        performance_obligation: form.performanceObligation,
+      } : {}),
     }
     const clientPart = isNewClient
       ? { new_client_name: form.newClientName.trim() }
@@ -162,7 +176,7 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
   )
 
   return (
-    <Dialog open onClose={onClose} title={title} footer={footer} stickyFooter={form.jobType === 'writing'}>
+    <Dialog open onClose={onClose} title={title} footer={footer} stickyFooter={form.jobType === 'writing' || form.jobType === 'marketing'}>
       <form id="project-form" className="form-grid" onSubmit={onSubmit} noValidate>
         <TextField
           label="프로젝트명"
@@ -272,7 +286,7 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
           <TextField label="시작일" type="date" value={form.startDate} onChange={(e) => set('startDate', e.target.value)} />
         )}
         <TextField
-          label={form.jobType === 'video' ? '최종 업로드일' : form.jobType === 'writing' ? '최종 원고 납품일' : '최종 납기'}
+          label={form.jobType === 'video' ? '최종 업로드일' : form.jobType === 'writing' ? '최종 원고 납품일' : form.jobType === 'marketing' ? '업무 종료일' : '최종 납기'}
           type="date"
           value={form.dueDate}
           min={form.startDate || undefined}
@@ -285,8 +299,41 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
           value={form.amount}
           onChange={(v) => set('amount', v)}
           error={serverErrors.contract_amount ? '금액을 확인해 주세요.' : undefined}
-          fieldClassName={project || form.jobType === 'video' || form.jobType === 'writing' ? undefined : 'span-2'}
+          fieldClassName={project || form.jobType === 'video' || form.jobType === 'writing' || form.jobType === 'marketing' ? undefined : 'span-2'}
         />
+        {form.jobType === 'marketing' && (
+          <>
+            <TextField label="대금 지급 예정일 (선택)" type="date" value={form.paymentExpectedDate}
+              onChange={(e) => set('paymentExpectedDate', e.target.value)} hint="계약에서 정한 지급 예정일을 기록해요." />
+            <SelectField label="마케팅 유형 (선택)" value={form.marketingType} fieldClassName="span-2"
+              onChange={(e) => set('marketingType', e.target.value as FormState['marketingType'])}
+              options={[{ value: '', label: '선택 안 함' }, { value: 'social', label: 'SNS 채널 운영' },
+                { value: 'performance', label: '퍼포먼스 마케팅' }, { value: 'content', label: '콘텐츠 마케팅' },
+                { value: 'brand', label: '브랜드 마케팅' }, { value: 'seo', label: '검색·SEO 마케팅' },
+                { value: 'influencer', label: '인플루언서 마케팅' }, { value: 'other', label: '기타' }]} />
+            <TextField label="업무 범위 및 산출물 (선택)" placeholder="예: 인스타그램 게시물 8건 제작 및 채널 운영"
+              value={form.videoDeliverables} onChange={(e) => set('videoDeliverables', e.target.value)} maxLength={500} fieldClassName="span-2" />
+            <label className="checkbox span-2">
+              <input type="checkbox" checked={form.adIncluded} onChange={(e) => set('adIncluded', e.target.checked)} />
+              <span>광고 집행 업무 포함</span>
+            </label>
+            {form.adIncluded && <>
+              <AmountField label="광고 집행 예산 (선택)" value={form.adBudget} onChange={(v) => set('adBudget', v)} />
+              <SelectField label="광고비 부담 방식 (선택)" value={form.adCostResponsibility}
+                onChange={(e) => set('adCostResponsibility', e.target.value as FormState['adCostResponsibility'])}
+                options={[{ value: '', label: '선택 안 함' }, { value: 'client', label: '거래처 직접 결제' },
+                  { value: 'reimbursed', label: '마케터 선결제 후 거래처 정산' }, { value: 'included', label: '계약 금액에 광고비 포함' },
+                  { value: 'unknown', label: '미확인' }]} />
+              <p className="field-hint span-2">광고 집행 비용과 마케터의 용역비를 구분하여 기록해요.</p>
+            </>}
+            <TextField label="성과 목표(KPI) (선택)" placeholder="예: ROAS 300%, 팔로워 1,000명 증가"
+              value={form.marketingKpi} onChange={(e) => set('marketingKpi', e.target.value)} maxLength={500} fieldClassName="span-2" />
+            <SelectField label="성과 보장 의무" value={form.performanceObligation} fieldClassName="span-2"
+              onChange={(e) => set('performanceObligation', e.target.value as FormState['performanceObligation'])}
+              options={[{ value: 'none', label: '성과 보장 의무 없음' }, { value: 'required', label: '계약상 성과 달성 의무 있음' },
+                { value: 'unknown', label: '미확인 / 계약서 확인 필요' }]} />
+          </>
+        )}
         {form.jobType === 'writing' && (
           <>
             <TextField label="대금 지급 예정일 (선택)" type="date" value={form.paymentExpectedDate}
@@ -398,6 +445,7 @@ export function NewProjectDialog({ defaultJobType, onClose }: { defaultJobType: 
         contractEffectiveDate: '',
         videoDeliverables: '',
         writingType: '',
+        marketingType: '', adIncluded: false, adBudget: '', adCostResponsibility: '', marketingKpi: '', performanceObligation: 'unknown',
         collaborationType: '',
         pplExposureMinutes: '',
         paymentExpectedDate: '',
@@ -429,6 +477,9 @@ export function EditProjectDialog({ project, onClose }: { project: ProjectDetail
         contractEffectiveDate: project.contract_effective_date ?? '',
         videoDeliverables: project.video_deliverables ?? '',
         writingType: project.writing_type ?? '',
+        marketingType: project.marketing_type ?? '', adIncluded: project.ad_included ?? false,
+        adBudget: project.ad_budget ?? '', adCostResponsibility: project.ad_cost_responsibility ?? '',
+        marketingKpi: project.marketing_kpi ?? '', performanceObligation: project.performance_obligation ?? 'unknown',
         collaborationType: project.collaboration_type ?? '',
         pplExposureMinutes: project.ppl_exposure_minutes == null ? '' : String(project.ppl_exposure_minutes),
         paymentExpectedDate: project.payment_expected_date ?? '',

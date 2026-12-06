@@ -688,6 +688,18 @@ export function ProjectDetailPage() {
               {p.video_usage_scope && <p>원고 활용 범위: {p.video_usage_scope}</p>}
             </div>
           )}
+          {p.job_type === 'marketing' && (
+            <div className="page-desc">
+              {p.marketing_type && <p>마케팅 유형: {({ social: 'SNS 채널 운영', performance: '퍼포먼스 마케팅', content: '콘텐츠 마케팅', brand: '브랜드 마케팅', seo: '검색·SEO 마케팅', influencer: '인플루언서 마케팅', other: '기타' } as const)[p.marketing_type]}</p>}
+              {p.video_deliverables && <p>업무 범위 및 산출물: {p.video_deliverables}</p>}
+              {p.payment_expected_date && <p>대금 지급 예정일: {formatFullDate(p.payment_expected_date)}</p>}
+              <p>광고 집행 업무: {p.ad_included == null ? '미확인' : p.ad_included ? '포함' : '포함하지 않음'}</p>
+              {p.ad_included && p.ad_budget != null && <p>광고 집행 예산: {formatWon(p.ad_budget)}</p>}
+              {p.ad_included && p.ad_cost_responsibility && <p>광고비 부담 방식: {({ client: '거래처 직접 결제', reimbursed: '마케터 선결제 후 거래처 정산', included: '계약 금액에 광고비 포함', unknown: '미확인' } as const)[p.ad_cost_responsibility]}</p>}
+              {p.marketing_kpi && <p>성과 목표(KPI): {p.marketing_kpi}</p>}
+              <p>성과 보장 의무: {({ none: '성과 보장 의무 없음', required: '계약상 성과 달성 의무 있음', unknown: '미확인 / 계약서 확인 필요' } as const)[p.performance_obligation ?? 'unknown']}</p>
+            </div>
+          )}
         </div>
         <div className="head-actions">
           {p.contract_id ? (
@@ -717,7 +729,7 @@ export function ProjectDetailPage() {
           </strong>
         </span>
         <span>
-          <span className="muted">{p.job_type === 'writing' ? '최종 원고 납품일' : p.job_type === 'video' && p.draft_delivery_exempt != null ? '최종 업로드일' : '최종 납기'}</span>{' '}
+          <span className="muted">{p.job_type === 'writing' ? '최종 원고 납품일' : p.job_type === 'marketing' ? '업무 종료일' : p.job_type === 'video' && p.draft_delivery_exempt != null ? '최종 업로드일' : '최종 납기'}</span>{' '}
           <strong>{p.due_date ? formatMonthDay(p.due_date) : '미정'}</strong>
         </span>
         <span>

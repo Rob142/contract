@@ -76,7 +76,8 @@ def project_calendar(
             ("start", "프로젝트 시작일", project.start_date),
             ("draft", "초안 전달일", project.draft_delivery_date),
             ("due", "최종 업로드일" if project.job_type == "video" else
-             "최종 원고 납품일" if project.job_type == "writing" else "최종 납기", project.due_date),
+             "최종 원고 납품일" if project.job_type == "writing" else
+             "업무 종료일" if project.job_type == "marketing" else "최종 납기", project.due_date),
             ("payment", "대금 지급 예정일", project.payment_expected_date),
         )
         for kind, label, event_date in dates:
@@ -231,6 +232,12 @@ def create_project(
         contract_effective_date=body.contract_effective_date,
         video_deliverables=body.video_deliverables.strip() or None if body.video_deliverables else None,
         writing_type=body.writing_type,
+        marketing_type=body.marketing_type,
+        ad_included=body.ad_included,
+        ad_budget=body.ad_budget,
+        ad_cost_responsibility=body.ad_cost_responsibility,
+        marketing_kpi=body.marketing_kpi.strip() or None if body.marketing_kpi else None,
+        performance_obligation=body.performance_obligation,
         collaboration_type=body.collaboration_type,
         ppl_exposure_minutes=body.ppl_exposure_minutes,
         payment_expected_date=body.payment_expected_date,

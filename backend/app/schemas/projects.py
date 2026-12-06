@@ -10,6 +10,9 @@ from app.schemas.common import AggregatedWon, Hours, JobType, Won
 ProjectStatus = Literal["active", "completed", "archived"]
 TaskStatus = Literal["todo", "doing", "done"]
 TaskSource = Literal["contract", "estimated", "manual", "template"]
+MarketingType = Literal["social", "performance", "content", "brand", "seo", "influencer", "other"]
+AdCostResponsibility = Literal["client", "reimbursed", "included", "unknown"]
+PerformanceObligation = Literal["none", "required", "unknown"]
 
 
 def _check_dates(start: date | None, due: date | None) -> None:
@@ -67,6 +70,12 @@ class ProjectCreate(BaseModel):
     contract_effective_date: date | None = None
     video_deliverables: str | None = Field(default=None, max_length=500)
     writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
+    marketing_type: MarketingType | None = None
+    ad_included: bool | None = None
+    ad_budget: Won | None = None
+    ad_cost_responsibility: AdCostResponsibility | None = None
+    marketing_kpi: str | None = Field(default=None, max_length=500)
+    performance_obligation: PerformanceObligation | None = None
     collaboration_type: Literal["branded", "ppl"] | None = None
     ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
     payment_expected_date: date | None = None
@@ -103,6 +112,12 @@ class ProjectUpdate(BaseModel):
     contract_effective_date: date | None = None
     video_deliverables: str | None = Field(default=None, max_length=500)
     writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
+    marketing_type: MarketingType | None = None
+    ad_included: bool | None = None
+    ad_budget: Won | None = None
+    ad_cost_responsibility: AdCostResponsibility | None = None
+    marketing_kpi: str | None = Field(default=None, max_length=500)
+    performance_obligation: PerformanceObligation | None = None
     collaboration_type: Literal["branded", "ppl"] | None = None
     ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
     payment_expected_date: date | None = None
@@ -146,6 +161,12 @@ class ProjectSummary(BaseModel):
     contract_effective_date: date | None = None
     video_deliverables: str | None = None
     writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
+    marketing_type: MarketingType | None = None
+    ad_included: bool | None = None
+    ad_budget: Won | None = None
+    ad_cost_responsibility: AdCostResponsibility | None = None
+    marketing_kpi: str | None = None
+    performance_obligation: PerformanceObligation | None = None
     collaboration_type: Literal["branded", "ppl"] | None = None
     ppl_exposure_minutes: int | None = None
     payment_expected_date: date | None = None

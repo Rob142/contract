@@ -53,6 +53,12 @@ def to_summary(row: Any) -> ProjectSummary:
         contract_effective_date=p.contract_effective_date,
         video_deliverables=p.video_deliverables,
         writing_type=p.writing_type,  # type: ignore[arg-type]
+        marketing_type=p.marketing_type,  # type: ignore[arg-type]
+        ad_included=p.ad_included,
+        ad_budget=p.ad_budget,
+        ad_cost_responsibility=p.ad_cost_responsibility,  # type: ignore[arg-type]
+        marketing_kpi=p.marketing_kpi,
+        performance_obligation=p.performance_obligation,  # type: ignore[arg-type]
         collaboration_type=p.collaboration_type,  # type: ignore[arg-type]
         ppl_exposure_minutes=p.ppl_exposure_minutes,
         payment_expected_date=p.payment_expected_date,

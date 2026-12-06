@@ -1432,6 +1432,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settlement/marketing-payment-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Marketing Payment Schedule */
+        get: operations["marketing_payment_schedule_api_v1_settlement_marketing_payment_schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settlement/monthly-income": {
         parameters: {
             query?: never;
@@ -3291,6 +3308,18 @@ export interface components {
             video_deliverables?: string | null;
             /** Writing Type */
             writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: number | string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
             /** Collaboration Type */
             collaboration_type?: ("branded" | "ppl") | null;
             /** Ppl Exposure Minutes */
@@ -3346,6 +3375,18 @@ export interface components {
             video_deliverables?: string | null;
             /** Writing Type */
             writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
             /** Collaboration Type */
             collaboration_type?: ("branded" | "ppl") | null;
             /** Ppl Exposure Minutes */
@@ -3496,6 +3537,18 @@ export interface components {
             video_deliverables?: string | null;
             /** Writing Type */
             writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
             /** Collaboration Type */
             collaboration_type?: ("branded" | "ppl") | null;
             /** Ppl Exposure Minutes */
@@ -3547,6 +3600,18 @@ export interface components {
             video_deliverables?: string | null;
             /** Writing Type */
             writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: number | string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
             /** Collaboration Type */
             collaboration_type?: ("branded" | "ppl") | null;
             /** Ppl Exposure Minutes */
@@ -7514,6 +7579,26 @@ export interface operations {
         };
     };
     writing_payment_schedule_api_v1_settlement_writing_payment_schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingPaymentSchedule"][];
+                };
+            };
+        };
+    };
+    marketing_payment_schedule_api_v1_settlement_marketing_payment_schedule_get: {
         parameters: {
             query?: never;
             header?: never;

@@ -175,6 +175,12 @@ class Project(TimestampMixin, Base):
     contract_effective_date: Mapped[date | None]
     video_deliverables: Mapped[str | None] = mapped_column(Text)
     writing_type: Mapped[str | None] = mapped_column(Text)
+    marketing_type: Mapped[str | None] = mapped_column(Text)
+    ad_included: Mapped[bool | None]
+    ad_budget: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
+    ad_cost_responsibility: Mapped[str | None] = mapped_column(Text)
+    marketing_kpi: Mapped[str | None] = mapped_column(Text)
+    performance_obligation: Mapped[str | None] = mapped_column(Text)
     collaboration_type: Mapped[str | None] = mapped_column(Text)
     ppl_exposure_minutes: Mapped[int | None]
     payment_expected_date: Mapped[date | None]
