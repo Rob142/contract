@@ -607,6 +607,15 @@ export function SettingsPage() {
                 onChange={(e) => set('bank_account_holder', e.target.value)}
                 maxLength={100}
               />
+              {residentProfile && activeSection === 'issuer' && (
+                <ResidentNumberFields
+                  key={`issuer:${residentProfile.id}:${profilesVersion}`}
+                  profile={residentProfile}
+                  readOnly
+                  onChange={() => {}}
+                  onCancel={() => {}}
+                />
+              )}
             </div>
             <p className="field-hint" style={{ margin: '16px 0 0' }}>
               발행된 인보이스에는 발행 시점의 정보가 유지됩니다.
@@ -726,13 +735,15 @@ function ResidentNumberFields({
   draft,
   onChange,
   onCancel,
+  readOnly = false,
 }: {
   profile: ProfileDraft
   draft?: ResidentDraft
   onChange: (draft: ResidentDraft) => void
   onCancel: () => void
+  readOnly?: boolean
 }) {
-  const [editing, setEditing] = useState(Boolean(draft) || !profile.has_resident_number)
+  const [editing, setEditing] = useState(!readOnly && (Boolean(draft) || !profile.has_resident_number))
   const [showLast, setShowLast] = useState(false)
   const [revealedNumber, setRevealedNumber] = useState<string | null>(null)
   const [revealError, setRevealError] = useState('')
@@ -803,11 +814,11 @@ function ResidentNumberFields({
   return (
     <div className="span-2">
       <p className="field-hint" style={{ margin: '0 0 12px' }}>
-        주민등록번호는 모든 프로필에 공통으로 적용돼요.
+        {readOnly ? '주민등록번호는 모든 프로필에 공통으로 적용되며 개인정보 탭에서 등록하거나 변경할 수 있어요.' : '주민등록번호는 모든 프로필에 공통으로 적용돼요.'}
       </p>
       {profile.resident_number_conflict && (
         <p className="field-error" role="alert">
-          여러 프로필에 번호가 저장되어 있어 공통 번호를 정할 수 없어요. 사용할 번호를 다시 입력해 주세요.
+          여러 프로필에 번호가 저장되어 있어 공통 번호를 정할 수 없어요. 개인정보 탭에서 사용할 번호를 다시 입력해 주세요.
         </p>
       )}
       <div className="form-grid">
@@ -831,14 +842,16 @@ function ResidentNumberFields({
             maxLength={7}
             onChange={(e) => changeDraft({ first: draft?.first ?? '', last: e.target.value.replace(/[^0-9]/g, '').slice(0, 7) })}
           />
-          <label className="checkbox" style={{ marginTop: 10 }}>
-            <input type="checkbox" checked={showLast} disabled={loading} onChange={(e) => void toggleLast(e.target.checked)} />
-            <span>{loading ? '불러오는 중…' : '뒷번호 보기'}</span>
-          </label>
+          {(profile.has_resident_number || editing) && (
+            <label className="checkbox" style={{ marginTop: 10 }}>
+              <input type="checkbox" checked={showLast} disabled={loading} onChange={(e) => void toggleLast(e.target.checked)} />
+              <span>{loading ? '불러오는 중…' : '뒷번호 보기'}</span>
+            </label>
+          )}
         </div>
       </div>
       {revealError && <p className="field-error" role="alert">{revealError}</p>}
-      {profile.has_resident_number && !editing && (
+      {!readOnly && profile.has_resident_number && !editing && (
         <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }} onClick={startEditing}>
           주민등록번호 변경
         </button>
