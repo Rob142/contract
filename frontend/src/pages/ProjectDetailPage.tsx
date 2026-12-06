@@ -662,29 +662,51 @@ export function ProjectDetailPage() {
   const project = useProject(projectId)
   const tasks = useTasks(projectId)
   const [searchParams, setSearchParams] = useSearchParams()
-  type SectionTab = 'work' | 'billing' | 'files' | 'share' | 'collaboration'
+  type SectionTab = 'work' | 'deliveries' | 'conversation' | 'billing' | 'professional' | 'members'
   const rawSection = searchParams.get('section')
   const rawTab = searchParams.get('tab')
-  const collaborationTabs = ['schedule', 'deliveries', 'conversation', 'professional', 'members'] as const
-  type CollaborationTab = typeof collaborationTabs[number]
-  const collaborationTab: CollaborationTab = collaborationTabs.find((item) => item === rawTab) ?? 'schedule'
   const section: SectionTab =
-    rawSection === 'billing' || rawSection === 'files' || rawSection === 'share' || rawSection === 'collaboration' ? rawSection : rawTab === 'deliveries' || rawTab === 'conversation' || rawTab === 'professional' || rawTab === 'members' ? 'collaboration' : 'work'
+    rawSection === 'billing'
+      ? 'billing'
+      : rawSection === 'deliveries' || rawSection === 'files' || rawTab === 'deliveries'
+        ? 'deliveries'
+        : rawSection === 'conversation' || rawSection === 'share' || rawTab === 'conversation'
+          ? 'conversation'
+          : rawSection === 'professional' || rawTab === 'professional'
+            ? 'professional'
+            : rawSection === 'members' || rawTab === 'members'
+              ? 'members'
+              : 'work'
+  const commSubTab: 'chat' | 'share' = rawSection === 'share' ? 'share' : 'chat'
   const setSection = (next: SectionTab) => {
     const nextParams = new URLSearchParams(searchParams)
-    if (next === 'work') nextParams.delete('section')
-    else nextParams.set('section', next)
+    if (next === 'work') {
+      nextParams.delete('section')
+      if (rawTab && rawTab !== 'schedule' && rawTab !== 'timeline') nextParams.delete('tab')
+    } else if (next === 'billing') {
+      nextParams.set('section', 'billing')
+      nextParams.delete('tab')
+    } else {
+      nextParams.delete('section')
+      nextParams.set('tab', next)
+    }
+    setSearchParams(nextParams, { replace: true })
+  }
+  const setCommSubTab = (next: 'chat' | 'share') => {
+    const nextParams = new URLSearchParams(searchParams)
+    if (next === 'share') {
+      nextParams.set('section', 'share')
+      nextParams.delete('tab')
+    } else {
+      nextParams.delete('section')
+      nextParams.set('tab', 'conversation')
+    }
     setSearchParams(nextParams, { replace: true })
   }
   const tab: Tab = rawTab === 'schedule' || rawTab === 'timeline' ? rawTab : 'kanban'
-  const setCollaborationTab = (next: CollaborationTab) => {
-    const nextParams = new URLSearchParams(searchParams)
-    nextParams.set('section', 'collaboration')
-    nextParams.set('tab', next)
-    setSearchParams(nextParams, { replace: true })
-  }
   const setTab = (next: Tab) => {
     const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('section')
     if (next === 'kanban') nextParams.delete('tab')
     else nextParams.set('tab', next)
     setSearchParams(nextParams, { replace: true })
@@ -793,18 +815,17 @@ export function ProjectDetailPage() {
 
       <CompleteBanner project={p} />
       <DealEnginePanel projectId={p.id} />
-      <SharedProjectStatus id={p.id} onOpen={(next) => {
-        setCollaborationTab(next === 'deliveries' ? 'deliveries' : 'conversation')
-      }} />
+      <SharedProjectStatus id={p.id} onOpen={(next) => setSection(next)} />
 
       <div className="period-segmented" role="tablist" aria-label="프로젝트 영역 선택" style={{ marginBottom: 20 }}>
         {(
           [
-            { key: 'work', label: '작업 (칸반·일정)' },
+            { key: 'work', label: '작업·일정' },
+            { key: 'deliveries', label: '납품·검수' },
+            { key: 'conversation', label: '대화·공유' },
             { key: 'billing', label: '청구·계약' },
-            { key: 'files', label: '자료·증빙' },
-            { key: 'share', label: '공유·수정' },
-            { key: 'collaboration', label: '고객 협업·업무 도구' },
+            { key: 'professional', label: '업무 도구' },
+            { key: 'members', label: '참여자' },
           ] as const
         ).map((item) => (
           <button
@@ -868,10 +889,11 @@ export function ProjectDetailPage() {
               setAddingTo={setAddingTo}
             />
           ) : tab === 'schedule' ? (
-            <>
+            <div className="stack">
               <ClientProjectView id={p.id} embedded section="schedule" onTaskOpen={setOpenTaskId} />
+              <FreelancerProjectTools id={p.id} section="schedule" />
               <ScheduleList tasks={tasks.data} onOpen={setOpenTaskId} />
-            </>
+            </div>
           ) : (
             <TimelineView
               tasks={tasks.data}
@@ -898,34 +920,50 @@ export function ProjectDetailPage() {
         </>
       )}
 
-      {section === 'files' && (
+      {section === 'deliveries' && (
         <div className="stack">
+          <h2>결과물·증빙</h2>
           <AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} />
+          <ClientProjectView id={p.id} embedded section="deliveries" />
+          <FreelancerProjectTools id={p.id} section="deliveries" />
         </div>
       )}
 
-      {section === 'share' && (
+      {section === 'conversation' && (
         <div className="stack">
-          <ShareCard projectId={p.id} />
-          <DraftBoardCard projectId={p.id} jobType={p.job_type} />
-          <RevisionCard projectId={p.id} included={p.included_revisions ?? null} />
-          {p.job_type === 'photography' && <SelectionCard projectId={p.id} />}
-          <FeedbackCard projectId={p.id} tasks={tasks.data ?? []} />
+          <FilterTabs
+            label="대화 및 공유 보기"
+            items={[
+              { value: 'chat', label: '실시간 대화·자료' },
+              { value: 'share', label: '공유 링크·수정 요청' },
+            ]}
+            value={commSubTab}
+            onChange={setCommSubTab}
+          />
+          {commSubTab === 'chat' ? (
+            <ClientProjectView id={p.id} embedded section="conversation" />
+          ) : (
+            <>
+              <ShareCard projectId={p.id} />
+              <DraftBoardCard projectId={p.id} jobType={p.job_type} />
+              <RevisionCard projectId={p.id} included={p.included_revisions ?? null} />
+              {p.job_type === 'photography' && <SelectionCard projectId={p.id} />}
+              <FeedbackCard projectId={p.id} tasks={tasks.data ?? []} />
+            </>
+          )}
         </div>
       )}
 
-      {section === 'collaboration' && (
+      {section === 'professional' && (
         <div className="stack">
-          <nav className="cs-tabs" aria-label="고객 협업 메뉴">
-            {([['schedule', '일정'], ['deliveries', '결과물·검수'], ['conversation', '대화·자료'], ['professional', '업무 도구'], ['members', '참여자']] as const).map(([key, label]) => (
-              <button key={key} type="button" className={collaborationTab === key ? 'active' : ''} aria-pressed={collaborationTab === key} onClick={() => setCollaborationTab(key)}>{label}</button>
-            ))}
-          </nav>
-          {collaborationTab === 'schedule' && <><ClientProjectView id={p.id} embedded section="schedule" onTaskOpen={setOpenTaskId} /><FreelancerProjectTools id={p.id} section="schedule" /></>}
-          {collaborationTab === 'deliveries' && <><h2>결과물·증빙</h2><AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} /><ClientProjectView id={p.id} embedded section="deliveries" /><FreelancerProjectTools id={p.id} section="deliveries" /></>}
-          {collaborationTab === 'conversation' && <ClientProjectView id={p.id} embedded section="conversation" />}
-          {collaborationTab === 'professional' && <ClientProjectView id={p.id} embedded section="professional" />}
-          {collaborationTab === 'members' && <><ClientProjectView id={p.id} embedded section="members" /><FreelancerProjectTools id={p.id} section="members" /></>}
+          <ClientProjectView id={p.id} embedded section="professional" />
+        </div>
+      )}
+
+      {section === 'members' && (
+        <div className="stack">
+          <ClientProjectView id={p.id} embedded section="members" />
+          <FreelancerProjectTools id={p.id} section="members" />
         </div>
       )}
 

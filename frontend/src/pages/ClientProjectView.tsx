@@ -820,6 +820,13 @@ export function SharedProjectStatus({
   if (!p) return <ErrorNotice error={result.error} />
   const changes = p.deliveries.filter((d) => d.current && d.state === 'changes').length
   const pending = p.deliveries.filter((d) => d.current && d.state === 'pending').length
+  const needsAttention =
+    !p.workspace_id ||
+    Boolean(p.pending_chat) ||
+    (p.owner && p.open_requests > 0) ||
+    (p.owner && changes > 0) ||
+    (!p.owner && pending > 0)
+  if (!needsAttention) return null
   return (
     <section className="cs-note" aria-label="프로젝트 연결 상태">
       <p>

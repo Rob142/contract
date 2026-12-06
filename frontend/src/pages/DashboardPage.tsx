@@ -1,11 +1,9 @@
-import { CollaborationInbox } from '../components/CollaborationInbox'
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 
 import type { User } from '../api/auth'
 import { useCS } from '../api/clientService'
 import { useActionQueue } from '../api/dealEngine'
-import { useInvoices } from '../api/invoices'
 import { useDashboard, type Dashboard } from '../api/projects'
 import { PersonalCalendar } from '../components/PersonalCalendar'
 import { NewProjectDialog } from '../components/ProjectForm'
@@ -47,41 +45,209 @@ const TODO_BADGE: Record<Todo['tone'], string> = {
 }
 const TODO_LABEL: Record<Todo['tone'], string> = { warning: '급해요', action: '할 일', info: '추천' }
 
-function TodoCard({ todos }: { todos: Todo[] }) {
+type InboxRow = {
+  project_id: string
+  project_name: string
+  event_id: string
+  kind: 'conversation' | 'deliveries' | 'schedule' | 'professional' | 'tasks'
+  title: string
+  detail: string
+  bucket: 'mine' | 'waiting'
+  side: 'freelancer' | 'client'
+}
+
+const INBOX_KIND_LABEL: Record<InboxRow['kind'], string> = {
+  conversation: '대화',
+  deliveries: '검수',
+  schedule: '일정',
+  professional: '자료',
+  tasks: '고객 자료',
+}
+
+const inboxTabFor = (kind: InboxRow['kind']) =>
+  kind === 'tasks' ? 'schedule' : kind === 'professional' ? 'professional' : kind
+
+type UnifiedItem = {
+  key: string
+  href: string
+  badgeClass: string
+  badgeLabel: string
+  title: string
+  meta: string
+  priority: number
+}
+
+/** 대시보드 통합 액션 큐: 거래 엔진 큐 + 협업 요청함 + 계약/청구 할 일을 중복 없이 하나로 묶는다 */
+function UnifiedActionCard({ todos }: { todos: Todo[] }) {
+  const queue = useActionQueue()
+  const inbox = useCS<InboxRow[]>('/inbox')
+  const [view, setView] = useState<'mine' | 'waiting'>('mine')
+  const [expanded, setExpanded] = useState(false)
+
+  const queueItems = queue.data ?? []
+  const inboxRows = (inbox.data ?? []).filter((item) => item.side === 'freelancer')
+  const waitingRows = inboxRows.filter((item) => item.bucket === 'waiting')
+
+  const mergedMine: UnifiedItem[] = []
+  const coveredProjectCats = new Set<string>()
+
+  for (const item of queueItems) {
+    if (item.project_id) {
+      coveredProjectCats.add(`${item.project_id}:${item.category}`)
+    }
+    mergedMine.push({
+      key: `aq:${item.key}`,
+      href: item.href,
+      badgeClass: item.is_overdue
+        ? 'badge badge-red'
+        : item.side === 'client'
+          ? 'badge badge-info'
+          : 'badge badge-green',
+      badgeLabel: item.is_overdue ? '기한 경과' : item.side === 'client' ? '의뢰 공간' : '내 차례',
+      title: item.title,
+      meta: [item.project_name, item.detail].filter(Boolean).join(' · '),
+      priority: item.is_overdue ? 200 : 100 + item.priority,
+    })
+  }
+
+  for (const row of inboxRows) {
+    if (row.bucket !== 'mine') continue
+    // 검수·자료는 action-queue와 겹치므로 대화·일정·미포함 항목만 보강한다
+    if (row.kind === 'deliveries' && coveredProjectCats.has(`${row.project_id}:delivery_review`)) continue
+    if (
+      row.kind === 'tasks' &&
+      (coveredProjectCats.has(`${row.project_id}:material_request`) ||
+        coveredProjectCats.has(`${row.project_id}:material_sufficiency`))
+    ) {
+      continue
+    }
+    mergedMine.push({
+      key: `inbox:${row.kind}:${row.event_id}`,
+      href: `/projects/${row.project_id}?tab=${inboxTabFor(row.kind)}`,
+      badgeClass: 'badge badge-info',
+      badgeLabel: INBOX_KIND_LABEL[row.kind],
+      title: row.title,
+      meta: [row.project_name, row.detail].filter(Boolean).join(' · '),
+      priority: 120,
+    })
+  }
+
+  for (const t of todos) {
+    if (
+      (t.kind === 'client_revision' || t.kind === 'client_feedback') &&
+      coveredProjectCats.has(`${t.target_id}:delivery_review`)
+    ) {
+      continue
+    }
+    mergedMine.push({
+      key: `todo:${t.kind}:${t.target_id}:${t.title}`,
+      href: todoPath(t),
+      badgeClass: TODO_BADGE[t.tone],
+      badgeLabel: TODO_LABEL[t.tone],
+      title: t.title,
+      meta: `${t.detail}${t.due_date ? ` · ${formatShortDate(t.due_date)}` : ''}`,
+      priority: t.tone === 'warning' ? 180 : t.tone === 'action' ? 90 : 50,
+    })
+  }
+
+  mergedMine.sort((a, b) => b.priority - a.priority)
+
+  const activeItems: UnifiedItem[] =
+    view === 'mine'
+      ? mergedMine
+      : waitingRows.map((row) => ({
+          key: `wait:${row.kind}:${row.event_id}`,
+          href: `/projects/${row.project_id}?tab=${inboxTabFor(row.kind)}`,
+          badgeClass: 'badge badge-gray',
+          badgeLabel: INBOX_KIND_LABEL[row.kind],
+          title: row.title,
+          meta: [row.project_name, row.detail].filter(Boolean).join(' · '),
+          priority: 0,
+        }))
+
+  const visible = expanded ? activeItems : activeItems.slice(0, 6)
+  const hasMore = activeItems.length > 6
+
   return (
-    <section className="card todo-card" aria-labelledby="todo-title">
+    <section id="workflow-inbox" className="card todo-card" aria-labelledby="todo-title">
       <div className="card-head">
-        <h2 id="todo-title" className="card-title">
-          지금 할 일
-        </h2>
-        {todos.length > 0 && <span className="muted small">{todos.length}건</span>}
+        <div>
+          <h2 id="todo-title" className="card-title">
+            오늘 내가 처리할 일
+          </h2>
+          <p className="muted small" style={{ margin: '4px 0 0' }}>
+            계약·청구·검수·자료·일정 요청을 한곳에 모았습니다. 실제 처리를 마치면 자동으로 정리됩니다.
+          </p>
+        </div>
+        <div className="head-actions" role="group" aria-label="할 일 보기 전환">
+          <button
+            type="button"
+            className={view === 'mine' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            aria-pressed={view === 'mine'}
+            onClick={() => {
+              setView('mine')
+              setExpanded(false)
+            }}
+          >
+            내 차례 {mergedMine.length}
+          </button>
+          <button
+            type="button"
+            className={view === 'waiting' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
+            aria-pressed={view === 'waiting'}
+            onClick={() => {
+              setView('waiting')
+              setExpanded(false)
+            }}
+          >
+            상대방 대기 {waitingRows.length}
+          </button>
+        </div>
       </div>
-      {todos.length === 0 ? (
-        <EmptyState title="밀린 일이 없어요.">
-          <Link to="/contracts" className="btn btn-secondary">
-            새 계약서 올리기
-          </Link>
-        </EmptyState>
+
+      {queue.error && <LoadError error={queue.error} onRetry={() => void queue.refetch()} />}
+      {inbox.error && <LoadError error={inbox.error} onRetry={() => void inbox.refetch()} />}
+
+      {visible.length === 0 ? (
+        view === 'mine' ? (
+          <EmptyState title="지금 밀린 일이 없어요.">
+            <Link to="/contracts" className="btn btn-secondary">
+              새 계약서 올리기
+            </Link>
+          </EmptyState>
+        ) : (
+          <EmptyState title="상대방 응답을 기다리는 요청이 없어요." />
+        )
       ) : (
-        <ul className="row-list">
-          {todos.map((t) => (
-            <li key={`${t.kind}-${t.target_id}-${t.title}`}>
-              <Link to={todoPath(t)} className="todo-row">
-                <span className={TODO_BADGE[t.tone]}>{TODO_LABEL[t.tone]}</span>
-                <div>
-                  <strong>{t.title}</strong>
-                  <span className="muted">
-                    {t.detail}
-                    {t.due_date && ` · ${formatShortDate(t.due_date)}`}
+        <>
+          <ul className="row-list">
+            {visible.map((item) => (
+              <li key={item.key}>
+                <Link to={item.href} className="todo-row">
+                  <span className={item.badgeClass}>{item.badgeLabel}</span>
+                  <div>
+                    <strong>{item.title}</strong>
+                    <span className="muted">{item.meta}</span>
+                  </div>
+                  <span className="todo-arrow" aria-hidden="true">
+                    →
                   </span>
-                </div>
-                <span className="todo-arrow" aria-hidden="true">
-                  →
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {hasMore && (
+            <div style={{ marginTop: 12, textAlign: 'center' }}>
+              <button
+                type="button"
+                className="link-button small"
+                onClick={() => setExpanded((prev) => !prev)}
+              >
+                {expanded ? '접기 ▴' : `나머지 ${activeItems.length - 6}건 더 보기 ▾`}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </section>
   )
@@ -100,58 +266,6 @@ function Kpi({ label, value, sub, to }: { label: string; value: string; sub: str
       <p className="kpi-value">{value}</p>
       <p className="kpi-sub">{sub}</p>
     </Link>
-  )
-}
-
-function ActionQueueCard() {
-  const queue = useActionQueue()
-  const items = queue.data ?? []
-  if (queue.isPending || queue.error || items.length === 0) return null
-  return (
-    <section className="card de-queue-card" aria-label="오늘 내가 처리할 일">
-      <div className="card-head">
-        <h2 className="card-title">오늘 내가 처리할 일 (통합 큐)</h2>
-        <span className="de-pill de-pill-ok">{items.length}건</span>
-      </div>
-      <ul className="row-list">
-        {items.slice(0, 6).map((item) => (
-          <li key={item.key}>
-            <Link to={item.href} className="todo-row">
-              <span className={item.is_overdue ? 'badge badge-red' : item.side === 'client' ? 'badge badge-info' : 'badge badge-green'}>
-                {item.is_overdue ? '기한 경과' : item.side === 'client' ? '의뢰 공간' : '내 차례'}
-              </span>
-              <div>
-                <strong>{item.title}</strong>
-                <span className="muted">
-                  {item.project_name} · {item.detail}
-                </span>
-              </div>
-              <span className="todo-arrow" aria-hidden="true">→</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-function WorkflowOverview() {
-  const inbox = useCS<{ project_id: string; kind: string; bucket: string; side: string; title: string }[]>('/inbox')
-  const drafts = useInvoices('draft', '')
-  const mine = (inbox.data ?? []).filter((item) => item.side === 'freelancer' && item.bucket === 'mine')
-  const revisions = (inbox.data ?? []).filter((item) => item.side === 'freelancer' && item.kind === 'schedule' && item.title === '일정 변경안 확인')
-  const invoiceDrafts = drafts.data?.items ?? []
-  return (
-    <section className="card" aria-label="업무 흐름 현황">
-      <div className="card-head"><h2 className="card-title">업무 흐름 현황</h2><span className="muted small">숫자를 누르면 원본 기록으로 이동합니다.</span></div>
-      {inbox.error && <LoadError error={inbox.error} onRetry={() => void inbox.refetch()} />}
-      {drafts.error && <LoadError error={drafts.error} onRetry={() => void drafts.refetch()} />}
-      <div className="kpi-grid">
-        <Kpi label="내 차례 요청" value={inbox.isPending ? '…' : `${mine.length}건`} sub="검수·자료·일정·대화" to="/dashboard#workflow-inbox" />
-        <Kpi label="고객 확인 중인 일정 변경안" value={inbox.isPending ? '…' : `${revisions.length}건`} sub="기존 확정 일정은 유지" to={revisions[0] ? `/projects/${revisions[0].project_id}?tab=schedule` : '/projects'} />
-        <Kpi label="청구 초안" value={drafts.isPending ? '…' : `${invoiceDrafts.length}건`} sub="발행 전 금액·근거 확인" to="/invoices?group=draft" />
-      </div>
-    </section>
   )
 }
 
@@ -257,10 +371,7 @@ export function DashboardPage() {
         </section>
       )}
 
-      <ActionQueueCard />
-      <CollaborationInbox />
-      <WorkflowOverview />
-      <TodoCard todos={d.todos} />
+      <UnifiedActionCard todos={d.todos} />
 
       <div className="kpi-grid">
         <Kpi
