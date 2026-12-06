@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 
 import { ApiError } from '../api/client'
@@ -200,6 +200,21 @@ function TaskBlock({
 /** 가입 없이 열리는 클라이언트용 진행 현황 페이지 (/share/:token) */
 type PendingPin = { key: string; x: number; y: number; body: string }
 
+function savedPins(key: string): PendingPin[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    if (!Array.isArray(value)) return []
+    return value.slice(0, 20).filter((pin): pin is PendingPin =>
+      typeof pin === 'object' && pin !== null &&
+      typeof pin.key === 'string' && typeof pin.body === 'string' &&
+      typeof pin.x === 'number' && pin.x >= 0 && pin.x <= 100 &&
+      typeof pin.y === 'number' && pin.y >= 0 && pin.y <= 100,
+    )
+  } catch {
+    return []
+  }
+}
+
 /** 시안 하나: 고르기("이 시안으로 진행")와 이미지 위 핀 피드백 */
 function DraftCard({
   token,
@@ -220,13 +235,23 @@ function DraftCard({
 }) {
   const actions = usePublicActions(token)
   const [confirmChoose, setConfirmChoose] = useState(false)
-  const [pinning, setPinning] = useState(false)
-  const [pending, setPending] = useState<PendingPin[]>([])
+  const draftKey = `fh-pins:${draft.id}:${token.slice(0, 10)}`
+  const [pending, setPending] = useState<PendingPin[]>(() => savedPins(draftKey))
+  const [pinning, setPinning] = useState(pending.length > 0)
   const [active, setActive] = useState<string | null>(null)
   const [overOk, setOverOk] = useState(false)
   const [sent, setSent] = useState(false)
   const src = `/api/v1/public/p/${token}/attachments/${draft.id}/file?preview=true`
   const ready = pending.length > 0 && pending.every((p) => p.body.trim()) && (!overLimit || overOk)
+
+  useEffect(() => {
+    try {
+      if (pending.length) localStorage.setItem(draftKey, JSON.stringify(pending))
+      else localStorage.removeItem(draftKey)
+    } catch {
+      // Storage can be unavailable in private browsing; submission still works.
+    }
+  }, [draftKey, pending])
 
   const choose = () => {
     if (!confirmChoose) return setConfirmChoose(true)
@@ -317,7 +342,7 @@ function DraftCard({
                 setSent(false)
               }}
             >
-              핀으로 의견 남기기
+              {pending.length ? '작성 중인 핀 계속하기' : '핀으로 의견 남기기'}
             </button>
           )}
         </div>
@@ -325,7 +350,7 @@ function DraftCard({
 
       {pinning && (
         <form className="stack-sm" onSubmit={sendPins}>
-          <p className="muted small">고칠 곳을 이미지에서 눌러 핀을 꽂고, 아래에 내용을 적어 주세요. (최대 20개)</p>
+          <p className="muted small">고칠 곳을 이미지에서 눌러 핀을 꽂고, 아래에 내용을 적어 주세요. 작성 중인 의견은 이 브라우저에 임시 저장됩니다. (최대 20개)</p>
           {pending.length > 0 && (
             <ol className="pin-list">
               {pending.map((p, i) => (

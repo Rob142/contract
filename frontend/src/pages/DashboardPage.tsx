@@ -3,6 +3,9 @@ import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 
 import type { User } from '../api/auth'
+import { useCS } from '../api/clientService'
+import { useActionQueue } from '../api/dealEngine'
+import { useInvoices } from '../api/invoices'
 import { useDashboard, type Dashboard } from '../api/projects'
 import { PersonalCalendar } from '../components/PersonalCalendar'
 import { NewProjectDialog } from '../components/ProjectForm'
@@ -97,6 +100,58 @@ function Kpi({ label, value, sub, to }: { label: string; value: string; sub: str
       <p className="kpi-value">{value}</p>
       <p className="kpi-sub">{sub}</p>
     </Link>
+  )
+}
+
+function ActionQueueCard() {
+  const queue = useActionQueue()
+  const items = queue.data ?? []
+  if (queue.isPending || queue.error || items.length === 0) return null
+  return (
+    <section className="card de-queue-card" aria-label="오늘 내가 처리할 일">
+      <div className="card-head">
+        <h2 className="card-title">오늘 내가 처리할 일 (통합 큐)</h2>
+        <span className="de-pill de-pill-ok">{items.length}건</span>
+      </div>
+      <ul className="row-list">
+        {items.slice(0, 6).map((item) => (
+          <li key={item.key}>
+            <Link to={item.href} className="todo-row">
+              <span className={item.is_overdue ? 'badge badge-red' : item.side === 'client' ? 'badge badge-info' : 'badge badge-green'}>
+                {item.is_overdue ? '기한 경과' : item.side === 'client' ? '의뢰 공간' : '내 차례'}
+              </span>
+              <div>
+                <strong>{item.title}</strong>
+                <span className="muted">
+                  {item.project_name} · {item.detail}
+                </span>
+              </div>
+              <span className="todo-arrow" aria-hidden="true">→</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function WorkflowOverview() {
+  const inbox = useCS<{ project_id: string; kind: string; bucket: string; side: string; title: string }[]>('/inbox')
+  const drafts = useInvoices('draft', '')
+  const mine = (inbox.data ?? []).filter((item) => item.side === 'freelancer' && item.bucket === 'mine')
+  const revisions = (inbox.data ?? []).filter((item) => item.side === 'freelancer' && item.kind === 'schedule' && item.title === '일정 변경안 확인')
+  const invoiceDrafts = drafts.data?.items ?? []
+  return (
+    <section className="card" aria-label="업무 흐름 현황">
+      <div className="card-head"><h2 className="card-title">업무 흐름 현황</h2><span className="muted small">숫자를 누르면 원본 기록으로 이동합니다.</span></div>
+      {inbox.error && <LoadError error={inbox.error} onRetry={() => void inbox.refetch()} />}
+      {drafts.error && <LoadError error={drafts.error} onRetry={() => void drafts.refetch()} />}
+      <div className="kpi-grid">
+        <Kpi label="내 차례 요청" value={inbox.isPending ? '…' : `${mine.length}건`} sub="검수·자료·일정·대화" to="/dashboard#workflow-inbox" />
+        <Kpi label="고객 확인 중인 일정 변경안" value={inbox.isPending ? '…' : `${revisions.length}건`} sub="기존 확정 일정은 유지" to={revisions[0] ? `/projects/${revisions[0].project_id}?tab=schedule` : '/projects'} />
+        <Kpi label="청구 초안" value={drafts.isPending ? '…' : `${invoiceDrafts.length}건`} sub="발행 전 금액·근거 확인" to="/invoices?group=draft" />
+      </div>
+    </section>
   )
 }
 
@@ -202,7 +257,9 @@ export function DashboardPage() {
         </section>
       )}
 
+      <ActionQueueCard />
       <CollaborationInbox />
+      <WorkflowOverview />
       <TodoCard todos={d.todos} />
 
       <div className="kpi-grid">

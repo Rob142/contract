@@ -22,6 +22,7 @@ import { ProjectDetailPage } from './pages/ProjectDetailPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { VerifyEmailPage } from './pages/VerifyEmailPage'
 
 export function App() {
   return (
@@ -57,6 +58,7 @@ export function App() {
         <Route path="settlement" element={<SettlementPage />} />
         <Route path="portfolio" element={<PortfolioPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="verify-email" element={<VerifyEmailPage />} />
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

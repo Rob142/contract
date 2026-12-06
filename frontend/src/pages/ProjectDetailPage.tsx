@@ -7,6 +7,7 @@ import {
   ShareCard,
 } from '../components/ProjectSharePanels'
 import { ClientProjectView, FreelancerProjectTools, SharedProjectStatus } from './ClientProjectView'
+import { DealEnginePanel } from '../components/DealEnginePanel'
 import { useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
 
@@ -791,6 +792,7 @@ export function ProjectDetailPage() {
       </div>
 
       <CompleteBanner project={p} />
+      <DealEnginePanel projectId={p.id} />
       <SharedProjectStatus id={p.id} onOpen={(next) => {
         setCollaborationTab(next === 'deliveries' ? 'deliveries' : 'conversation')
       }} />

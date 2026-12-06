@@ -122,6 +122,7 @@ export function useUpdateTask(projectId: string) {
     mutationFn: ({ id, ...body }: TaskUpdate & { id: string }) => api<Task>('PATCH', `/tasks/${id}`, body),
     onSuccess: (task) => {
       qc.setQueryData<Task[]>(keys.tasks(projectId), (old) => old?.map((t) => (t.id === task.id ? task : t)))
+      void qc.invalidateQueries({ queryKey: keys.tasks(projectId) })
       invalidateProjectViews(qc)
     },
   })

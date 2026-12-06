@@ -9,7 +9,7 @@ export const useCS = <T>(path: string, enabled = true) =>
     queryFn: () => cs<T>('GET', path),
     enabled,
     retry: false,
-    refetchInterval: path === '/inbox' || /\/(projects|inquiries)(\/|\?|$)/.test(path) ? 10_000 : false,
+    refetchInterval: path === '/inbox' || path === '/inquiry-actions' || /\/(projects|inquiries)(\/|\?|$)/.test(path) ? 10_000 : false,
   })
 export type Workspace = { id: string; name: string; role: string }
 export type Member = { id: string; name: string; email: string; role: string }
@@ -57,6 +57,8 @@ export type Review = {
   kind: string
   body: string
   target_screen: string | null
+  target_page: number | null
+  target_seconds: number | null
   device: string | null
   browser: string | null
   attachment_id: string | null
@@ -88,12 +90,14 @@ export type Delivery = {
       revision: number
       payload: Record<string, string>
     }[]
+    tasks?: { id: string; title: string; status: string; due_date: string | null }[]
   }
   events: Review[]
 }
 export type ClientTask = {
   id: string
   title: string
+  depends_on_task_id: string | null
   due_date: string | null
   status: 'todo' | 'doing' | 'done'
   client_visible: boolean
@@ -159,6 +163,31 @@ export type QuotePayload = {
   rights: string
   originals: string
 }
+export type QuotePreparation = {
+  state: 'contracted' | 'superseded' | 'ready' | 'requested' | 'required'
+  job_type: string | null
+  source: 'user_default' | 'accepted_snapshot' | 'unknown'
+  readiness_revision: string
+  requested_at: string | null
+  confirmed_at: string | null
+  confirmed_job_type: string | null
+  can_request: boolean
+  can_confirm: boolean
+  can_accept: boolean
+  profile_job_type_hint?: string | null
+}
+export type InquiryAction = {
+  inquiry_id: string
+  quote_id: string
+  quote_seq: number
+  title: string
+  counterparty_name: string
+  workspace_id: string
+  side: 'freelancer' | 'client'
+  preparation_state: 'requested' | 'ready'
+  next_action: string
+  view_url: string
+}
 export type Inquiry = {
   id: string
   workspace_id: string
@@ -168,6 +197,8 @@ export type Inquiry = {
   client_name: string
   status: string
   project_id: string | null
+  latest_quote_id?: string | null
+  view_url?: string | null
   payload: {
     title: string
     purpose: string
@@ -182,6 +213,8 @@ export type Inquiry = {
     seq: number
     payload: QuotePayload
     accepted_at: string | null
+    accepted_by?: string | null
+    preparation?: QuotePreparation
   }[]
   messages: {
     id: string

@@ -40,7 +40,19 @@ export function PinnedImage({
   }
 
   return (
-    <div className={onPick ? 'pin-image is-picking' : 'pin-image'} onClick={pick}>
+    <div
+      className={onPick ? 'pin-image is-picking' : 'pin-image'}
+      onClick={pick}
+      role={onPick ? 'group' : undefined}
+      tabIndex={onPick ? 0 : undefined}
+      aria-label={onPick ? `${alt}에 핀 추가` : undefined}
+      onKeyDown={(event) => {
+        if (onPick && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault()
+          onPick(50, 50)
+        }
+      }}
+    >
       <img src={src} alt={alt} draggable={false} />
       {pins.map((p) => (
         <button

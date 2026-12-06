@@ -136,6 +136,8 @@ it('routes a dashboard chat request directly to the freelancer response section'
         project_name: '공동 프로젝트',
         event_id: 'request',
         kind: 'conversation',
+        bucket: 'mine',
+        side: 'freelancer',
         title: '고객의 실시간 대화 요청',
         detail: '수정 방향 상담',
       },

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#131210" />
+    <meta name="theme-color" content="#FFFFFF" />
     <meta name="description" content="의뢰부터 결과물 확인까지, 클라이언트와 프리랜서가 함께 쓰는 프로젝트 워크스페이스" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -23,9 +23,9 @@
       ;(function () {
         try {
           var t = localStorage.getItem('fh-theme')
-          document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark'
+          document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light'
         } catch (e) {
-          document.documentElement.dataset.theme = 'dark'
+          document.documentElement.dataset.theme = 'light'
         }
       })()
     </script>

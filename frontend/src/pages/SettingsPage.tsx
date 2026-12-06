@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { useLocation, useOutletContext } from 'react-router'
+import { Link, useLocation, useOutletContext } from 'react-router'
 
 import { useLlmStatus, useTestLlm } from '../api/analysis'
+import { useEmailVerificationStatus, useRequestEmailVerification } from '../api/dealEngine'
 import {
   useActivateLlmModel,
   useAddLlmModel,
@@ -531,6 +532,57 @@ function AiModelManagerSection({ user }: { user: User }) {
   )
 }
 
+function EmailVerificationCard() {
+  const status = useEmailVerificationStatus()
+  const request = useRequestEmailVerification()
+  const [issuedPath, setIssuedPath] = useState('')
+
+  return (
+    <section className="card settings-section" aria-label="이메일 인증" style={{ marginTop: 24 }}>
+      <div className="card-head">
+        <h2 className="card-title">이메일 소유권 확인</h2>
+        <span className={status.data?.email_verified ? 'de-pill de-pill-ok' : 'de-pill de-pill-warn'}>
+          {status.data?.email_verified ? '인증 완료' : '미인증'}
+        </span>
+      </div>
+      <p className="muted small" style={{ marginBottom: 14 }}>
+        현재 계정 이메일(<strong>{status.data?.email ?? '확인 중'}</strong>)의 소유권을 확인하면 초대 수락과 프로젝트
+        권한 부여를 더 안전하게 보호할 수 있습니다.
+      </p>
+      {!status.data?.email_verified && (
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={request.isPending}
+            onClick={() =>
+              request.mutate(undefined, {
+                onSuccess: (res) => {
+                  if (res.verification_path) setIssuedPath(res.verification_path)
+                },
+              })
+            }
+          >
+            {request.isPending ? '요청 중…' : '이메일 인증 요청'}
+          </button>
+          <Link to="/verify-email" className="btn btn-secondary">
+            토큰 직접 입력
+          </Link>
+        </div>
+      )}
+      {request.error && <p className="alert alert-error" style={{ marginTop: 10 }}>{messageOf(request.error)}</p>}
+      {issuedPath && (
+        <p className="de-banner de-banner-ok" style={{ marginTop: 12 }}>
+          인증 링크가 발급되었습니다.{' '}
+          <Link to={issuedPath} className="link-strong">
+            여기를 눌러 인증 완료하기 →
+          </Link>
+        </p>
+      )}
+    </section>
+  )
+}
+
 /** 설정의 "보안": 비밀번호 변경. 바꾸면 다른 기기의 세션은 로그아웃된다. */
 function SecuritySection() {
   const change = useChangePassword()
@@ -565,7 +617,9 @@ function SecuritySection() {
   }
 
   return (
-    <section id="security" className="card settings-section" aria-labelledby="security-title" style={{ marginTop: 24 }}>
+    <>
+      <EmailVerificationCard />
+      <section id="security" className="card settings-section" aria-labelledby="security-title" style={{ marginTop: 24 }}>
       <h2 id="security-title" className="card-title">
         보안
       </h2>
@@ -621,5 +675,6 @@ function SecuritySection() {
         비밀번호를 바꾸면 다른 브라우저·기기에서는 다시 로그인해야 해요.
       </p>
     </section>
+    </>
   )
 }

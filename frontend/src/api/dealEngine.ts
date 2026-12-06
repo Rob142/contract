@@ -1,0 +1,519 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from './client'
+import { cs } from './clientService'
+
+export interface BlockReason {
+  code: string
+  message: string
+  actor_side: 'client' | 'freelancer' | 'both'
+  target_id: string | null
+}
+
+export interface ScopeVersionItem {
+  id: string
+  seq: number
+  source_kind: string
+  source_id: string | null
+  status: string
+  total_amount: string | null
+  included_revisions: number | null
+  due_date: string | null
+  client_due_date: string | null
+  scope_summary: string
+  exclusions: string
+  payment_summary: string
+  rate_plan: Record<string, unknown>
+  external_source_ref: string | null
+  accepted_by: string | null
+  accepted_at: string | null
+  created_at: string
+}
+
+export interface ObligationItem {
+  id: string
+  seq: number
+  kind: 'deliverable' | 'material' | 'session' | 'handover' | string
+  title: string
+  acceptance_criteria: string
+  due_date: string | null
+  status: string
+  material_note: string
+  submitted_at: string | null
+  decided_at: string | null
+  approved_delivery_version_id: string | null
+}
+
+export interface ChangeProposalItem {
+  id: string
+  seq: number
+  base_scope_version_id: string
+  title: string
+  reason: string
+  before_scope: string
+  after_scope: string
+  amount_delta: string | null
+  due_date_delta_days: number
+  counts_as_revision: boolean
+  work_started_before_agreement: boolean
+  source_kind: string
+  source_id: string | null
+  extra_quote_id: string | null
+  status: 'proposed' | 'accepted' | 'rejected' | 'withdrawn' | string
+  proposed_by: string
+  decided_by: string | null
+  decided_at: string | null
+  applied_scope_version_id: string | null
+  applied_at: string | null
+  created_at: string
+}
+
+export interface EntitlementItem {
+  id: string
+  seq: number
+  kind: string
+  label: string
+  amount: string
+  due_date: string | null
+  obligation_id: string | null
+  payment_term_id: string | null
+  extra_quote_id: string | null
+  change_proposal_id: string | null
+  professional_record_id: string | null
+  conflict_status: string
+  conflict_note: string
+  external_conflict_amount: string | null
+  billed_amount: string
+  drafted_amount: string
+  remaining_amount: string
+  eligibility_status: 'eligible' | 'blocked' | 'partially_billed' | 'exhausted'
+  block_reasons: BlockReason[]
+  created_at: string
+}
+
+export interface EngineMemberItem {
+  user_id: string
+  name: string
+  email: string
+  workspace_role: string
+  approver: boolean
+  can_comment: boolean
+  can_review: boolean
+  can_terms: boolean
+  can_finance: boolean
+}
+
+export interface AdvisoryLedger {
+  allowance_sessions: number
+  used_sessions: number
+  remaining_sessions: number
+  overage_sessions: number
+  allowance_minutes: number
+  used_minutes: number
+  remaining_minutes: number
+}
+
+export interface DealEngineSummary {
+  project_id: string
+  project_name: string
+  job_type: string
+  specialty: string | null
+  advisory_ledger?: AdvisoryLedger | null
+  viewer_permissions: {
+    is_owner: boolean
+    can_review: boolean
+    can_terms: boolean
+    can_finance: boolean
+  }
+  active_scope_version_id: string | null
+  scope_versions: ScopeVersionItem[]
+  obligations: ObligationItem[]
+  change_proposals: ChangeProposalItem[]
+  entitlements: EntitlementItem[]
+  states: {
+    lifecycle: string
+    work_closed_at: string | null
+    settlement_closed_at: string | null
+    closure_reason: string | null
+    closure_note: string
+    derived_flags: {
+      materials_missing: boolean
+      awaiting_review: boolean
+      pending_changes: boolean
+      external_conflict: boolean
+      unbilled: boolean
+      receivable_outstanding: boolean
+      overdue_review: boolean
+    }
+    money_summary: {
+      contract_total: string
+      eligible_to_bill_total: string
+      blocked_total: string
+      paid_total: string
+      receivable_total: string
+    } | null
+  }
+  members: EngineMemberItem[]
+}
+
+export interface ActionQueueItem {
+  key: string
+  side: 'freelancer' | 'client'
+  category: string
+  priority: number
+  project_id: string | null
+  project_name: string
+  counterparty_name: string
+  title: string
+  detail: string
+  target_id: string
+  version_ref: string
+  required_action: string
+  is_overdue: boolean
+  href: string
+}
+
+export interface AiDraftItem {
+  id: string
+  title: string
+  classification: string
+  rationale: string
+  source_ref: string
+  selected: boolean
+}
+
+export interface AiCitation {
+  source_type: string
+  source_id: string
+  label: string
+  excerpt: string
+}
+
+export interface AiDraftRecord {
+  id: string
+  project_id: string
+  event_kind: string
+  source_scope_version_id: string | null
+  source_delivery_version_id: string | null
+  status: 'suggested' | 'edited' | 'applied' | 'dismissed' | 'stale'
+  mode: 'llm' | 'rule_fallback'
+  summary: string
+  items: AiDraftItem[]
+  citations: AiCitation[]
+  created_at: string
+}
+
+export interface AiDraftListResponse {
+  ai_external_enabled: boolean
+  ai_call_budget: number
+  ai_calls_used: number
+  drafts: AiDraftRecord[]
+}
+
+export interface InvitePreviewResponse {
+  status: 'pending' | 'already_accepted'
+  invite_kind: string
+  role?: string
+  inviter_name?: string
+  target_workspace_id?: string | null
+  target_workspace_name?: string | null
+  target_project_id?: string | null
+  target_project_name?: string | null
+  workspace_id?: string | null
+  project_id?: string | null
+  expires_at?: string
+  email_matches: boolean
+  requires_email_verification: boolean
+  preview_revision?: string
+  eligible_workspaces?: { id: string; name: string; role: string }[]
+}
+
+export interface EmailVerificationStatus {
+  email: string
+  email_verified: boolean
+  email_verified_at: string | null
+  verified_email: string | null
+  require_for_new_grants: boolean
+}
+
+export interface WorkspaceRecoveryResponse {
+  projects: { project_id: string; project_name: string; vacant: boolean; active_member_count: number }[]
+  requests: {
+    id: string
+    project_id: string
+    project_name: string
+    requested_by_name: string
+    proposed_manager_id: string
+    proposed_manager_name: string
+    reason: string
+    status: string
+    created_at: string
+  }[]
+}
+
+export function useDealEngine(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['deal-engine', projectId],
+    queryFn: () => api<DealEngineSummary>('GET', `/projects/${projectId}/engine`),
+    enabled: Boolean(projectId) && enabled,
+  })
+}
+
+export function useActionQueue(enabled = true) {
+  return useQuery({
+    queryKey: ['action-queue'],
+    queryFn: () => cs<ActionQueueItem[]>('GET', '/action-queue'),
+    enabled,
+    staleTime: 15_000,
+  })
+}
+
+export function useCreateObligation(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: {
+      kind: 'deliverable' | 'material' | 'session' | 'handover'
+      title: string
+      acceptance_criteria?: string
+      due_date?: string | null
+      create_entitlement_amount?: string | null
+      entitlement_kind?: 'deposit' | 'milestone_approval' | 'extra_change' | 'overtime_verified' | 'manual'
+    }) => api<DealEngineSummary>('POST', `/projects/${projectId}/engine/obligations`, body),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useSubmitMaterial(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ obligationId, note }: { obligationId: string; note: string }) =>
+      api<DealEngineSummary>('POST', `/projects/${projectId}/engine/obligations/${obligationId}/submit-material`, {
+        note,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useConfirmMaterial(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      obligationId,
+      decision,
+      note,
+    }: {
+      obligationId: string
+      decision: 'sufficient' | 'needs_more'
+      note: string
+    }) =>
+      api<DealEngineSummary>('POST', `/projects/${projectId}/engine/obligations/${obligationId}/confirm-material`, {
+        decision,
+        note,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useCreateChangeProposal(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: {
+      title: string
+      reason: string
+      before_scope: string
+      after_scope: string
+      amount_delta: string
+      due_date_delta_days: number
+    }) => api<DealEngineSummary>('POST', `/projects/${projectId}/engine/change-proposals`, body),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useDecideChangeProposal(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ proposalId, decision }: { proposalId: string; decision: 'accepted' | 'rejected' | 'withdrawn' }) =>
+      api<DealEngineSummary>('POST', `/projects/${projectId}/engine/change-proposals/${proposalId}/decide`, {
+        decision,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] })
+    },
+  })
+}
+
+export function useDraftEntitlementInvoice(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (entitlementId: string) =>
+      api<{ id: string }>('POST', `/projects/${projectId}/engine/entitlements/${entitlementId}/draft-invoice`, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['deal-engine', projectId] })
+      void qc.invalidateQueries({ queryKey: ['invoices'] })
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useCloseWork(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { reason: 'normal' | 'cancelled' | 'disputed'; note: string }) =>
+      api<DealEngineSummary>('POST', `/projects/${projectId}/engine/close-work`, body),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+    },
+  })
+}
+
+export function useCloseSettlement(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { reason: 'normal' | 'cancelled' | 'disputed'; note: string }) =>
+      api<DealEngineSummary>('POST', `/projects/${projectId}/engine/close-settlement`, body),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+    },
+  })
+}
+
+export function useUpdateMemberPermissions(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      userId,
+      can_finance,
+      can_review,
+      can_terms,
+      approver,
+    }: {
+      userId: string
+      can_finance: boolean
+      can_review: boolean
+      can_terms: boolean
+      approver: boolean
+    }) =>
+      api<DealEngineSummary>('PATCH', `/projects/${projectId}/engine/members/${userId}/permissions`, {
+        can_finance,
+        can_review,
+        can_terms,
+        approver,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+    },
+  })
+}
+
+export function useAiDrafts(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['ai-drafts', projectId],
+    queryFn: () => api<AiDraftListResponse>('GET', `/projects/${projectId}/ai/drafts`),
+    enabled: Boolean(projectId) && enabled,
+  })
+}
+
+export function useUpdateAiSettings(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { ai_external_enabled: boolean; ai_call_budget: number }) =>
+      api('PUT', `/projects/${projectId}/ai/settings`, body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
+  })
+}
+
+export function useGenerateAiDraft(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (event_kind: 'inquiry_questions' | 'feedback_scope_triage' | 'schedule_status_report' | 'billing_readiness_explain') =>
+      api<AiDraftRecord>('POST', `/projects/${projectId}/ai/drafts/generate`, { event_kind }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
+  })
+}
+
+export function useUpdateAiDraft(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ draftId, status }: { draftId: string; status: 'edited' | 'dismissed' }) =>
+      api<AiDraftRecord>('PATCH', `/projects/${projectId}/ai/drafts/${draftId}`, { status }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
+  })
+}
+
+export function useApplyAiDraft(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ draftId, selected_item_ids }: { draftId: string; selected_item_ids?: string[] }) =>
+      api('POST', `/projects/${projectId}/ai/drafts/${draftId}/apply`, { selected_item_ids }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] })
+      void qc.invalidateQueries({ queryKey: ['deal-engine', projectId] })
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useInvitePreview(token: string) {
+  return useQuery({
+    queryKey: ['invite-preview', token],
+    queryFn: () => cs<InvitePreviewResponse>('POST', '/invitations/preview', { token }),
+    enabled: token.length >= 8,
+    retry: false,
+  })
+}
+
+export function useEmailVerificationStatus(enabled = true) {
+  return useQuery({
+    queryKey: ['email-verification-status'],
+    queryFn: () => api<EmailVerificationStatus>('GET', '/auth/email-verification/status'),
+    enabled,
+  })
+}
+
+export function useRequestEmailVerification() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      api<{
+        challenge_id?: string
+        email: string
+        already_verified?: boolean
+        verification_token?: string
+        verification_path?: string
+      }>('POST', '/auth/email-verification/requests'),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['email-verification-status'] }),
+  })
+}
+
+export function useConfirmEmailVerification() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (token: string) =>
+      api<{ email: string; email_verified: boolean }>('POST', '/auth/email-verification/confirm', { token }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['email-verification-status'] })
+      void qc.invalidateQueries({ queryKey: ['auth', 'me'] })
+    },
+  })
+}
+
+export function useWorkspaceRecovery(workspaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['workspace-recovery', workspaceId],
+    queryFn: () => cs<WorkspaceRecoveryResponse>('GET', `/workspaces/${workspaceId}/manager-recovery`),
+    enabled: Boolean(workspaceId) && enabled,
+  })
+}

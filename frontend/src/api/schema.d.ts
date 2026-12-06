@@ -72,6 +72,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/email-verification/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Email Verification Status
+         * @description E1: Return current account email verification status (never cached).
+         */
+        get: operations["email_verification_status_api_v1_auth_email_verification_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/email-verification/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Email Verification
+         * @description E1: Issue a login-bound, single-use email verification challenge.
+         */
+        post: operations["request_email_verification_api_v1_auth_email_verification_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/email-verification/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Email Verification
+         * @description E1: POST-only, login-bound consumption of an email verification challenge.
+         */
+        post: operations["confirm_email_verification_api_v1_auth_email_verification_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me": {
         parameters: {
             query?: never;
@@ -1844,6 +1904,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-service/invitations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Invite
+         * @description E2: Authenticated pre-accept invite preview with minimal safe metadata & anti-enumeration.
+         */
+        post: operations["preview_invite_api_v1_client_service_invitations_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/client-service/invitations/accept": {
         parameters: {
             query?: never;
@@ -1958,6 +2038,57 @@ export interface paths {
         put?: never;
         /** Submit Delivery */
         post: operations["submit_delivery_api_v1_client_service_projects__pid__deliveries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/projects/{pid}/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Drafts */
+        get: operations["project_drafts_api_v1_client_service_projects__pid__drafts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/projects/{pid}/drafts/{aid}/choose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose Project Draft */
+        post: operations["choose_project_draft_api_v1_client_service_projects__pid__drafts__aid__choose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/projects/{pid}/drafts/{aid}/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Project Pins */
+        post: operations["submit_project_pins_api_v1_client_service_projects__pid__drafts__aid__pins_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2084,6 +2215,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-service/inquiries/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Inquiry */
+        get: operations["read_inquiry_api_v1_client_service_inquiries__iid__get"];
+        /** Edit Draft */
+        put: operations["edit_draft_api_v1_client_service_inquiries__iid__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/inquiry-actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inquiry Actions */
+        get: operations["inquiry_actions_api_v1_client_service_inquiry_actions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/client-service/workspaces/{wid}/inquiries": {
         parameters: {
             query?: never;
@@ -2152,6 +2318,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-service/quotes/{qid}/job-type-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Quote Job Type */
+        post: operations["request_quote_job_type_api_v1_client_service_quotes__qid__job_type_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/quotes/{qid}/job-type-confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Quote Job Type */
+        post: operations["confirm_quote_job_type_api_v1_client_service_quotes__qid__job_type_confirmation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/client-service/quotes/{qid}/accept": {
         parameters: {
             query?: never;
@@ -2203,16 +2403,19 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/client-service/inquiries/{iid}": {
+    "/api/v1/client-service/action-queue": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        /** Edit Draft */
-        put: operations["edit_draft_api_v1_client_service_inquiries__iid__put"];
+        /**
+         * Action Queue
+         * @description Stage 3: Unified 'My Turn' action queue across all inquiries and projects.
+         */
+        get: operations["action_queue_api_v1_client_service_action_queue_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2228,12 +2431,127 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Freelancer Inbox
-         * @description Counterparty actions requiring a freelancer response; no fabricated unread state.
+         * Collaboration Inbox
+         * @description Derive actionable and counterpart-waiting rows from the original project records.
          */
-        get: operations["freelancer_inbox_api_v1_client_service_inbox_get"];
+        get: operations["collaboration_inbox_api_v1_client_service_inbox_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/notification-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification Settings */
+        get: operations["notification_settings_api_v1_client_service_notification_settings_get"];
+        /** Update Notification Settings */
+        put: operations["update_notification_settings_api_v1_client_service_notification_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/notification-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification History */
+        get: operations["notification_history_api_v1_client_service_notification_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/workspaces/{wid}/manager-recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Workspace Manager Recovery
+         * @description D1: Content-separated metadata view for workspace owners/admins to recover vacant managers.
+         */
+        get: operations["list_workspace_manager_recovery_api_v1_client_service_workspaces__wid__manager_recovery_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/workspaces/{wid}/projects/{pid}/manager-recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Manager Recovery
+         * @description D1: Workspace owner/admin nominates a replacement project manager without accessing content.
+         */
+        post: operations["request_manager_recovery_api_v1_client_service_workspaces__wid__projects__pid__manager_recovery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/projects/{pid}/manager-recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Manager Recovery
+         * @description D1: Freelancer (project owner) lists pending/past manager recovery requests for their project.
+         */
+        get: operations["list_project_manager_recovery_api_v1_client_service_projects__pid__manager_recovery_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/projects/{pid}/manager-recovery/{rid}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Manager Recovery
+         * @description D1: Freelancer approves/rejects a manager recovery request; approval grants member + approver.
+         */
+        post: operations["decide_manager_recovery_api_v1_client_service_projects__pid__manager_recovery__rid__decide_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2464,6 +2782,402 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/engine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Engine */
+        get: operations["read_engine_api_v1_projects__pid__engine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/rate-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Rate Plan */
+        put: operations["update_rate_plan_api_v1_projects__pid__engine_rate_plan_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/obligations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Obligation */
+        post: operations["create_obligation_api_v1_projects__pid__engine_obligations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/obligations/{oid}/submit-material": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Material
+         * @description R2: Client submits requested material; does NOT mark sufficiency automatically.
+         */
+        post: operations["submit_material_api_v1_projects__pid__engine_obligations__oid__submit_material_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/obligations/{oid}/confirm-material": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Material
+         * @description R2: Freelancer explicitly judges submitted material as sufficient or needs_more.
+         */
+        post: operations["confirm_material_api_v1_projects__pid__engine_obligations__oid__confirm_material_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/external-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record External Conflict
+         * @description A2: Record external PO/PDF mismatch blocking ONLY the conflicting entitlement.
+         */
+        post: operations["record_external_conflict_api_v1_projects__pid__engine_external_conflicts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/entitlements/{eid}/resolve-conflict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve External Conflict
+         * @description A2: Resolve an external PO conflict by keeping current amount or adopting external amount.
+         */
+        post: operations["resolve_external_conflict_api_v1_projects__pid__engine_entitlements__eid__resolve_conflict_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/change-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Change Proposal
+         * @description R5: Create a unified Change Order anchored to the current active ScopeVersion.
+         */
+        post: operations["create_change_proposal_api_v1_projects__pid__engine_change_proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/change-proposals/{cpid}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Change Proposal
+         * @description R5: Decide on a ChangeProposal. Acceptance requires client `terms` permission (never self-accept).
+         */
+        post: operations["decide_change_proposal_api_v1_projects__pid__engine_change_proposals__cpid__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/entitlements/{eid}/draft-invoice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Invoice From Entitlement
+         * @description R9: Create a draft invoice directly from an eligible BillingEntitlement in 1 click.
+         */
+        post: operations["draft_invoice_from_entitlement_api_v1_projects__pid__engine_entitlements__eid__draft_invoice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/close-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Work
+         * @description R11: Close project work independently of settlement (normal closure checks all blockers).
+         */
+        post: operations["close_work_api_v1_projects__pid__engine_close_work_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/close-settlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Settlement
+         * @description R11: Close settlement once receivable balance is zero (or explicitly cancelled/disputed).
+         */
+        post: operations["close_settlement_api_v1_projects__pid__engine_close_settlement_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/reviews/{event_id}/classify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Classify Review Event
+         * @description Stage 2 (Dev R4/R5): Turn a delivery bug/comment into an in-scope Task or ChangeProposal.
+         */
+        post: operations["classify_review_event_api_v1_projects__pid__engine_reviews__event_id__classify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/revisions/{rev_id}/propose-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Change From Revision
+         * @description Stage 3 (Design): Convert a consolidated RevisionRequest / ImagePin batch into a ChangeProposal.
+         */
+        post: operations["propose_change_from_revision_api_v1_projects__pid__engine_revisions__rev_id__propose_change_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/photo-selections/{sel_id}/propose-overage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Photo Overage
+         * @description Stage 3 (Photo): Convert over-limit PhotoSelection into a ChangeProposal using agreed unit price.
+         */
+        post: operations["propose_photo_overage_api_v1_projects__pid__engine_photo_selections__sel_id__propose_overage_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/engine/members/{uid}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Member Permissions
+         * @description B2/C2: Update 4-permission split (review / terms / finance / approver) on a project member.
+         */
+        patch: operations["update_member_permissions_api_v1_projects__pid__engine_members__uid__permissions_patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/ai/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Ai Drafts */
+        get: operations["list_ai_drafts_api_v1_projects__pid__ai_drafts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/ai/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Ai Settings */
+        put: operations["update_ai_settings_api_v1_projects__pid__ai_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/ai/drafts/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Draft */
+        post: operations["generate_draft_api_v1_projects__pid__ai_drafts_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/ai/drafts/{did}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Draft */
+        patch: operations["update_draft_api_v1_projects__pid__ai_drafts__did__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{pid}/ai/drafts/{did}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Draft Endpoint */
+        post: operations["apply_draft_endpoint_api_v1_projects__pid__ai_drafts__did__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2479,6 +3193,40 @@ export interface components {
         AckIn: {
             /** Viewer Name */
             viewer_name?: string | null;
+        };
+        /** AiDraftApplyIn */
+        AiDraftApplyIn: {
+            /** Selected Item Ids */
+            selected_item_ids?: string[] | null;
+        };
+        /** AiDraftUpdateIn */
+        AiDraftUpdateIn: {
+            /** Status */
+            status?: ("edited" | "dismissed") | null;
+            /** Summary */
+            summary?: string | null;
+            /** Items */
+            items?: {
+                [key: string]: unknown;
+            }[] | null;
+        };
+        /** AiGenerateIn */
+        AiGenerateIn: {
+            /**
+             * Event Kind
+             * @enum {string}
+             */
+            event_kind: "inquiry_questions" | "feedback_scope_triage" | "schedule_status_report" | "billing_readiness_explain";
+        };
+        /** AiSettingsIn */
+        AiSettingsIn: {
+            /** Ai External Enabled */
+            ai_external_enabled: boolean;
+            /**
+             * Ai Call Budget
+             * @default 20
+             */
+            ai_call_budget: number;
         };
         /** AnalysisCounts */
         AnalysisCounts: {
@@ -2655,6 +3403,8 @@ export interface components {
             tasks: components["schemas"]["TaskCandidate"][];
             /** Extra Quotes */
             extra_quotes?: components["schemas"]["ExtraQuoteCandidate"][];
+            /** Entitlements */
+            entitlements?: components["schemas"]["EntitlementCandidate"][];
         };
         /** BlockOut */
         BlockOut: {
@@ -2732,6 +3482,63 @@ export interface components {
             from_term_id: string;
             /** To Key */
             to_key: string;
+        };
+        /** ChangeDecisionIn */
+        ChangeDecisionIn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accepted" | "rejected" | "withdrawn";
+            /** Base Scope Version Id */
+            base_scope_version_id?: string | null;
+        };
+        /** ChangeProposalIn */
+        ChangeProposalIn: {
+            /** Title */
+            title: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Before Scope
+             * @default
+             */
+            before_scope: string;
+            /** After Scope */
+            after_scope: string;
+            /**
+             * Amount Delta
+             * @default 0
+             */
+            amount_delta: number | string;
+            /**
+             * Due Date Delta Days
+             * @default 0
+             */
+            due_date_delta_days: number;
+            /**
+             * Counts As Revision
+             * @default false
+             */
+            counts_as_revision: boolean;
+            /**
+             * Work Started Before Agreement
+             * @default false
+             */
+            work_started_before_agreement: boolean;
+            /**
+             * Source Kind
+             * @default manual
+             * @enum {string}
+             */
+            source_kind: "manual" | "revision_request" | "delivery_review" | "interpreter_overtime" | "photo_overage" | "advisory_overage";
+            /** Source Id */
+            source_id?: string | null;
+            /** Base Scope Version Id */
+            base_scope_version_id?: string | null;
         };
         /** ChatActionIn */
         ChatActionIn: {
@@ -2820,6 +3627,47 @@ export interface components {
             contact_phone?: string | null;
             /** Memo */
             memo?: string | null;
+        };
+        /** CloseSettlementIn */
+        CloseSettlementIn: {
+            /**
+             * Reason
+             * @default normal
+             * @enum {string}
+             */
+            reason: "normal" | "cancelled" | "disputed";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** CloseWorkIn */
+        CloseWorkIn: {
+            /**
+             * Reason
+             * @default normal
+             * @enum {string}
+             */
+            reason: "normal" | "cancelled" | "disputed";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** ConflictResolveIn */
+        ConflictResolveIn: {
+            /**
+             * Resolution
+             * @enum {string}
+             */
+            resolution: "keep_current" | "adopt_external";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** ContractCounts */
         ContractCounts: {
@@ -3037,10 +3885,14 @@ export interface components {
             attachment_ids: string[];
             /** Professional Record Ids */
             professional_record_ids?: string[];
+            /** Task Ids */
+            task_ids?: string[];
             /** Due Date */
             due_date?: string | null;
             /** Delivery Id */
             delivery_id?: string | null;
+            /** Obligation Id */
+            obligation_id?: string | null;
         };
         /** DraftBoard */
         DraftBoard: {
@@ -3081,6 +3933,26 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** DraftEntitlementInvoiceIn */
+        DraftEntitlementInvoiceIn: {
+            /** Due Date */
+            due_date?: string | null;
+            /**
+             * Tax Amount
+             * @default 0
+             */
+            tax_amount: number | string;
+            /**
+             * Withholding Amount
+             * @default 0
+             */
+            withholding_amount: number | string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+        };
         /** DraftOut */
         DraftOut: {
             /**
@@ -3108,6 +3980,48 @@ export interface components {
             created_at: string;
             /** Pins */
             pins: components["schemas"]["PinOut"][];
+        };
+        /** EmailVerifyConfirmIn */
+        EmailVerifyConfirmIn: {
+            /** Token */
+            token: string;
+        };
+        /** EntitlementCandidate */
+        EntitlementCandidate: {
+            /**
+             * Entitlement Id
+             * Format: uuid
+             */
+            entitlement_id: string;
+            /** Seq */
+            seq: number;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Amount */
+            amount: string;
+            /**
+             * Billed Amount
+             * @default 0
+             */
+            billed_amount: string;
+            /**
+             * Drafted Amount
+             * @default 0
+             */
+            drafted_amount: string;
+            /**
+             * Remaining Amount
+             * @default 0
+             */
+            remaining_amount: string;
+            /** Eligibility Status */
+            eligibility_status: string;
+            /** Block Reasons */
+            block_reasons?: {
+                [key: string]: unknown;
+            }[];
         };
         /** EventUpdate */
         EventUpdate: {
@@ -3181,6 +4095,23 @@ export interface components {
             /** Valid */
             valid: boolean;
         };
+        /** ExternalConflictIn */
+        ExternalConflictIn: {
+            /** External Source Ref */
+            external_source_ref: string;
+            /**
+             * Entitlement Id
+             * Format: uuid
+             */
+            entitlement_id: string;
+            /** External Amount */
+            external_amount: number | string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** ExtraQuoteCandidate */
         ExtraQuoteCandidate: {
             /**
@@ -3204,6 +4135,11 @@ export interface components {
              * @default 0
              */
             drafted_amount: string;
+            /**
+             * Accepted
+             * @default false
+             */
+            accepted: boolean;
             /**
              * Created At
              * Format: date-time
@@ -3387,6 +4323,11 @@ export interface components {
              */
             send_email: boolean;
         };
+        /** InvitePreviewIn */
+        InvitePreviewIn: {
+            /** Token */
+            token: string;
+        };
         /** InvoiceCounts */
         InvoiceCounts: {
             /** All */
@@ -3542,6 +4483,10 @@ export interface components {
             basis_confirmed: boolean;
             /** Approval Version Id */
             approval_version_id?: string | null;
+            /** Entitlement Id */
+            entitlement_id?: string | null;
+            /** External Exception Reason */
+            external_exception_reason?: string | null;
         };
         /** InvoiceItemOut */
         InvoiceItemOut: {
@@ -3846,6 +4791,45 @@ export interface components {
              */
             remember: boolean;
         };
+        /** ManagerRecoveryDecisionIn */
+        ManagerRecoveryDecisionIn: {
+            /** Decision */
+            decision: string;
+        };
+        /** ManagerRecoveryIn */
+        ManagerRecoveryIn: {
+            /**
+             * Proposed Manager Id
+             * Format: uuid
+             */
+            proposed_manager_id: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** MaterialConfirmIn */
+        MaterialConfirmIn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "sufficient" | "needs_more";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** MaterialSubmitIn */
+        MaterialSubmitIn: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** MemberIn */
         MemberIn: {
             /**
@@ -3853,6 +4837,20 @@ export interface components {
              * @enum {string}
              */
             role: "owner" | "admin" | "member" | "viewer";
+        };
+        /** MemberPermissionsIn */
+        MemberPermissionsIn: {
+            /** Can Finance */
+            can_finance: boolean;
+            /** Can Review */
+            can_review: boolean;
+            /** Can Terms */
+            can_terms: boolean;
+            /**
+             * Approver
+             * @default false
+             */
+            approver: boolean;
         };
         /** MessageIn */
         MessageIn: {
@@ -3946,6 +4944,36 @@ export interface components {
             due_date?: string | null;
             /** Key */
             key: string;
+        };
+        /** NotificationSettingIn */
+        NotificationSettingIn: {
+            /** Email Enabled */
+            email_enabled: boolean;
+        };
+        /** ObligationCreateIn */
+        ObligationCreateIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "deliverable" | "material" | "session" | "handover";
+            /** Title */
+            title: string;
+            /**
+             * Acceptance Criteria
+             * @default
+             */
+            acceptance_criteria: string;
+            /** Due Date */
+            due_date?: string | null;
+            /** Create Entitlement Amount */
+            create_entitlement_amount?: number | string | null;
+            /**
+             * Entitlement Kind
+             * @default milestone_approval
+             * @enum {string}
+             */
+            entitlement_kind: "deposit" | "milestone_approval" | "extra_change" | "overtime_verified" | "manual";
         };
         /** OldTerm */
         OldTerm: {
@@ -4189,6 +5217,21 @@ export interface components {
         PhotoCatalogOut: {
             /** Files */
             files: components["schemas"]["PhotoSourceOut"][];
+        };
+        /** PhotoOverageIn */
+        PhotoOverageIn: {
+            /** Unit Price */
+            unit_price?: number | string | null;
+            /**
+             * Due Date Delta Days
+             * @default 0
+             */
+            due_date_delta_days: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** PhotoSourceOut */
         PhotoSourceOut: {
@@ -4716,6 +5759,16 @@ export interface components {
              */
             can_finance: boolean;
             /**
+             * Can Review
+             * @default false
+             */
+            can_review: boolean;
+            /**
+             * Can Terms
+             * @default false
+             */
+            can_terms: boolean;
+            /**
              * Approver
              * @default false
              */
@@ -4950,6 +6003,11 @@ export interface components {
             /** Task Ids */
             task_ids: string[];
         };
+        /** QuoteAcceptIn */
+        QuoteAcceptIn: {
+            /** Readiness Revision */
+            readiness_revision?: string | null;
+        };
         /** QuoteCandidate */
         QuoteCandidate: {
             /**
@@ -4961,6 +6019,16 @@ export interface components {
             quote: string;
             /** Author Name */
             author_name: string;
+        };
+        /** QuoteJobTypeConfirmIn */
+        QuoteJobTypeConfirmIn: {
+            /**
+             * Job Type
+             * @enum {string}
+             */
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Observed Job Type */
+            observed_job_type: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
         };
         /** QuoteOut */
         QuoteOut: {
@@ -4982,7 +6050,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "submit" | "accept" | "reject" | "received";
+            action: "submit" | "accept" | "reject" | "received" | "verify_fact";
             /** Expected Revision */
             expected_revision: number;
             /**
@@ -5077,6 +6145,31 @@ export interface components {
              */
             validation_status: "pending" | "passed" | "failed";
         };
+        /** ReviewClassifyIn */
+        ReviewClassifyIn: {
+            /**
+             * Classification
+             * @enum {string}
+             */
+            classification: "in_scope_bug" | "out_of_scope_change";
+            /** Title */
+            title: string;
+            /**
+             * Amount Delta
+             * @default 0
+             */
+            amount_delta: number | string;
+            /**
+             * Due Date Delta Days
+             * @default 0
+             */
+            due_date_delta_days: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** ReviewIn */
         ReviewIn: {
             /**
@@ -5091,12 +6184,36 @@ export interface components {
             body: string;
             /** Target Screen */
             target_screen?: string | null;
+            /** Target Page */
+            target_page?: number | null;
+            /** Target Seconds */
+            target_seconds?: number | null;
             /** Device */
             device?: string | null;
             /** Browser */
             browser?: string | null;
             /** Attachment Id */
             attachment_id?: string | null;
+        };
+        /** RevisionChangeIn */
+        RevisionChangeIn: {
+            /** Title */
+            title: string;
+            /**
+             * Amount Delta
+             * @default 0
+             */
+            amount_delta: number | string;
+            /**
+             * Due Date Delta Days
+             * @default 0
+             */
+            due_date_delta_days: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** RevisionCounter */
         RevisionCounter: {
@@ -5231,6 +6348,13 @@ export interface components {
             requests: components["schemas"]["RevisionRequestOut"][];
             /** Quotes */
             quotes: components["schemas"]["ExtraQuoteOut"][];
+        };
+        /** ScopeRatePlanIn */
+        ScopeRatePlanIn: {
+            /** Rate Plan */
+            rate_plan?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * SelectionIn
@@ -5432,6 +6556,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Depends On Task Id */
+            depends_on_task_id?: string | null;
             /** Title */
             title: string;
             /** Memo */
@@ -5486,6 +6612,13 @@ export interface components {
             hourly_rate?: number | string | null;
             /** Shoot Offset Days */
             shoot_offset_days?: number | null;
+            /** Depends On Task Id */
+            depends_on_task_id?: string | null;
+            /**
+             * Shift Dependents
+             * @default false
+             */
+            shift_dependents: boolean;
             /** Version */
             version?: string | null;
         };
@@ -5638,6 +6771,13 @@ export interface components {
             bank_name: string | null;
             /** Bank Account */
             bank_account: string | null;
+            /**
+             * Email Verified
+             * @default false
+             */
+            email_verified: boolean;
+            /** Email Verified At */
+            email_verified_at?: string | null;
         };
         /**
          * UserUpdate
@@ -5824,6 +6964,8 @@ export interface components {
              * @enum {string}
              */
             visibility: "private" | "shared";
+            /** Source Task Id */
+            source_task_id?: string | null;
         };
         /** EventOut */
         app__api__routes__project_calendar__EventOut: {
@@ -5871,6 +7013,12 @@ export interface components {
             responded_at: string | null;
             /** Supersedes Event Id */
             supersedes_event_id: string | null;
+            /** Source Task Id */
+            source_task_id: string | null;
+            /** Source Task Title */
+            source_task_title: string | null;
+            /** Source Task Due Date */
+            source_task_due_date: string | null;
             /**
              * Created At
              * Format: date-time
@@ -6038,6 +7186,85 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    email_verification_status_api_v1_auth_email_verification_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    request_email_verification_api_v1_auth_email_verification_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    confirm_email_verification_api_v1_auth_email_verification_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerifyConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -9952,6 +11179,41 @@ export interface operations {
             };
         };
     };
+    preview_invite_api_v1_client_service_invitations_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitePreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     accept_invite_api_v1_client_service_invitations_accept_post: {
         parameters: {
             query?: never;
@@ -10231,6 +11493,111 @@ export interface operations {
             };
         };
     };
+    project_drafts_api_v1_client_service_projects__pid__drafts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_project_draft_api_v1_client_service_projects__pid__drafts__aid__choose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                aid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftChooseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftChoiceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_project_pins_api_v1_client_service_projects__pid__drafts__aid__pins_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                pid: string;
+                aid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionRequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     review_api_v1_client_service_versions__vid__reviews_post: {
         parameters: {
             query?: never;
@@ -10270,7 +11637,9 @@ export interface operations {
     };
     client_file_api_v1_client_service_projects__pid__attachments__aid__file_get: {
         parameters: {
-            query?: never;
+            query?: {
+                preview?: boolean;
+            };
             header?: never;
             path: {
                 pid: string;
@@ -10490,6 +11859,98 @@ export interface operations {
             };
         };
     };
+    read_inquiry_api_v1_client_service_inquiries__iid__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_draft_api_v1_client_service_inquiries__iid__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InquiryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inquiry_actions_api_v1_client_service_inquiry_actions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
     create_inquiry_api_v1_client_service_workspaces__wid__inquiries_post: {
         parameters: {
             query?: never;
@@ -10634,7 +12095,7 @@ export interface operations {
             };
         };
     };
-    accept_quote_api_v1_client_service_quotes__qid__accept_post: {
+    request_quote_job_type_api_v1_client_service_quotes__qid__job_type_requests_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -10644,6 +12105,78 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_quote_job_type_api_v1_client_service_quotes__qid__job_type_confirmation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                qid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteJobTypeConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_quote_api_v1_client_service_quotes__qid__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                qid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["QuoteAcceptIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -10734,20 +12267,139 @@ export interface operations {
             };
         };
     };
-    edit_draft_api_v1_client_service_inquiries__iid__put: {
+    action_queue_api_v1_client_service_action_queue_get: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                iid: string;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
             };
+        };
+    };
+    collaboration_inbox_api_v1_client_service_inbox_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    notification_settings_api_v1_client_service_notification_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+        };
+    };
+    update_notification_settings_api_v1_client_service_notification_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InquiryIn"];
+                "application/json": components["schemas"]["NotificationSettingIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notification_history_api_v1_client_service_notification_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    list_workspace_manager_recovery_api_v1_client_service_workspaces__wid__manager_recovery_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -10771,11 +12423,51 @@ export interface operations {
             };
         };
     };
-    freelancer_inbox_api_v1_client_service_inbox_get: {
+    request_manager_recovery_api_v1_client_service_workspaces__wid__projects__pid__manager_recovery_post: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                wid: string;
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagerRecoveryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_manager_recovery_api_v1_client_service_projects__pid__manager_recovery_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -10789,6 +12481,53 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_manager_recovery_api_v1_client_service_projects__pid__manager_recovery__rid__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                rid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagerRecoveryDecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -11328,6 +13067,784 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RecordAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_engine_api_v1_projects__pid__engine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_rate_plan_api_v1_projects__pid__engine_rate_plan_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeRatePlanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_obligation_api_v1_projects__pid__engine_obligations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObligationCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_material_api_v1_projects__pid__engine_obligations__oid__submit_material_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                oid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaterialSubmitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_material_api_v1_projects__pid__engine_obligations__oid__confirm_material_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                oid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaterialConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_external_conflict_api_v1_projects__pid__engine_external_conflicts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalConflictIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_external_conflict_api_v1_projects__pid__engine_entitlements__eid__resolve_conflict_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                eid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConflictResolveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_change_proposal_api_v1_projects__pid__engine_change_proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeProposalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_change_proposal_api_v1_projects__pid__engine_change_proposals__cpid__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                cpid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeDecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_invoice_from_entitlement_api_v1_projects__pid__engine_entitlements__eid__draft_invoice_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                eid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftEntitlementInvoiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_work_api_v1_projects__pid__engine_close_work_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseWorkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_settlement_api_v1_projects__pid__engine_close_settlement_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseSettlementIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    classify_review_event_api_v1_projects__pid__engine_reviews__event_id__classify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewClassifyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_change_from_revision_api_v1_projects__pid__engine_revisions__rev_id__propose_change_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                rev_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_photo_overage_api_v1_projects__pid__engine_photo_selections__sel_id__propose_overage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                sel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoOverageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_member_permissions_api_v1_projects__pid__engine_members__uid__permissions_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberPermissionsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_ai_drafts_api_v1_projects__pid__ai_drafts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_ai_settings_api_v1_projects__pid__ai_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_draft_api_v1_projects__pid__ai_drafts_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiGenerateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_draft_api_v1_projects__pid__ai_drafts__did__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                did: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiDraftUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_draft_endpoint_api_v1_projects__pid__ai_drafts__did__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                did: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiDraftApplyIn"];
             };
         };
         responses: {

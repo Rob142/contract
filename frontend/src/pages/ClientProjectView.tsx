@@ -1,5 +1,7 @@
 import { ProfessionalWorkflows } from '../components/ProfessionalWorkflows'
 import { ProjectConversation } from '../components/ProjectConversation'
+import { ClientDraftBoard } from '../components/ClientDraftBoard'
+import { DealEnginePanel } from '../components/DealEnginePanel'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
@@ -22,7 +24,7 @@ import { QuoteDetails } from './InquiriesView'
 import { projectCalendarDays } from '../lib/calendar'
 
 const todayKey = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
-type ProjectEvent = { id: string; project_id: string; title: string; notes: string; starts_at: string; ends_at: string; visibility: 'private' | 'shared'; state: 'accepted' | 'pending' | 'declined' | 'cancelled'; client_name: string; supersedes_event_id: string | null }
+type ProjectEvent = { id: string; project_id: string; title: string; notes: string; starts_at: string; ends_at: string; visibility: 'private' | 'shared'; state: 'accepted' | 'pending' | 'declined' | 'cancelled'; client_name: string; supersedes_event_id: string | null; source_task_id: string | null; source_task_title: string | null; source_task_due_date: string | null }
 export function ClientProjectView({
   id,
   section,
@@ -129,6 +131,7 @@ export function ClientProjectView({
       {tab === 'professional' && <ProfessionalWorkflows id={id} />}
       {tab === 'overview' && (
         <>
+          <DealEnginePanel projectId={id} />
           <div className="cs-kpis">
             <div>
               <strong>
@@ -190,7 +193,7 @@ export function ClientProjectView({
                 id: e.id,
                 title: e.title,
                 ...projectCalendarDays(e.starts_at, e.ends_at),
-                subtitle: `${e.visibility === 'private' ? '나만 보기' : '고객 공유'} · ${e.state === 'pending' ? '확인 대기' : e.state === 'accepted' ? '확정' : '거절'}`,
+                subtitle: `${e.visibility === 'private' ? '나만 보기' : '고객 공유'} · ${e.state === 'pending' ? '확인 대기' : e.state === 'accepted' ? '확정' : '거절'}${e.source_task_title ? ` · ${e.source_task_title} 연결` : ''}`,
               })),
               ...(professional.data?.records ?? [])
                 .filter((r) => professional.data?.enabled_features.includes(r.kind))
@@ -272,7 +275,7 @@ export function ClientProjectView({
                 const startsAt = new Date(`${date}T${str(d, 'start_time')}:00+09:00`)
                 const endsAt = new Date(`${date}T${str(d, 'end_time')}:00+09:00`)
                 await api('POST', revisionOf ? `/projects/${id}/calendar-events/${revisionOf.id}/revision` : `/projects/${id}/calendar-events`, {
-                  title: str(d, 'title'), notes: str(d, 'notes'), starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), visibility: str(d, 'visibility'),
+                  title: str(d, 'title'), notes: str(d, 'notes'), starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), visibility: str(d, 'visibility'), source_task_id: str(d, 'source_task_id') || null,
                 })
                 await qc.invalidateQueries({ queryKey: ['project-calendar'] })
                 setMonth(date.slice(0, 7))
@@ -285,6 +288,8 @@ export function ClientProjectView({
                 <Input label="시작" name="start_time" type="time" value={revisionOf ? new Date(revisionOf.starts_at).toLocaleTimeString('sv-SE', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }) : '10:00'} required />
                 <Input label="종료" name="end_time" type="time" value={revisionOf ? new Date(revisionOf.ends_at).toLocaleTimeString('sv-SE', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }) : '11:00'} required />
                 {revisionOf ? <><input type="hidden" name="visibility" value="shared" /><p>고객 공유 · 다시 확인 필요</p></> : <Select label="공개 범위" name="visibility" options={[["private", "나만 보기"], ["shared", `고객 공유 · ${events.data?.[0]?.client_name ?? '연결된 고객'}`]]} />}
+                <Select label="연결할 원본 작업 (선택)" name="source_task_id" value={revisionOf?.source_task_id ?? ''} options={[["", "연결하지 않음"], ...p.tasks.map((task) => [task.id, `${task.title}${task.due_date ? ` · 마감 ${task.due_date}` : ''}${task.client_visible || task.due_date ? '' : ' · 내부 작업'}`] as [string, string])]} />
+                <p className="field-hint">내부 작업은 고객 공유 일정에 연결할 수 없습니다. 작업 마감이 바뀌어도 이미 확정된 고객 일정은 그대로 두고 변경 제안을 보내야 합니다.</p>
                 <Area label="메모" name="notes" value={revisionOf?.notes} />
               </ActionForm>
             </Dialog>
@@ -295,6 +300,8 @@ export function ClientProjectView({
               <p>{new Date(selectedEvent.starts_at).toLocaleString('ko-KR')} ~ {new Date(selectedEvent.ends_at).toLocaleTimeString('ko-KR')}</p>
               <p>{selectedEvent.notes || '메모 없음'}</p>
               <p>{selectedEvent.visibility === 'private' ? '나만 보기' : `고객 공유 · ${selectedEvent.state === 'pending' ? '확인 대기' : selectedEvent.state === 'accepted' ? '확정' : '거절'}`}</p>
+              {selectedEvent.source_task_title && <p>연결 작업: {selectedEvent.source_task_title}{selectedEvent.source_task_due_date && ` · 현재 마감 ${selectedEvent.source_task_due_date}`}</p>}
+              {selectedEvent.source_task_due_date && projectCalendarDays(selectedEvent.starts_at, selectedEvent.ends_at).dueDate !== selectedEvent.source_task_due_date && <p className="alert">작업 마감과 이 일정의 날짜가 다릅니다. 고객 공유 일정은 변경 제안을 수락받아야 바뀝니다.</p>}
               {selectedEvent.supersedes_event_id && <p>기존 확정 일정을 바꾸는 제안입니다. 수락 전까지 기존 일정이 유지됩니다.</p>}
               {p.owner && p.status !== 'archived' && selectedEvent.state === 'accepted' && selectedEvent.visibility === 'shared' && <button type="button" className="btn btn-secondary" onClick={() => { setRevisionOf(selectedEvent); setAddingDate(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date(selectedEvent.starts_at))); setSelectedEvent(null) }}>변경 제안</button>}
               {p.owner && selectedEvent.state === 'pending' && <button type="button" className="btn btn-secondary" onClick={async () => { try { await api('POST', `/projects/${id}/calendar-events/${selectedEvent.id}/cancel`); await qc.invalidateQueries({ queryKey: ['project-calendar'] }); setSelectedEvent(null) } catch (error) { setDecisionError(error) } }}>제안 취소</button>}
@@ -324,6 +331,7 @@ export function ClientProjectView({
                 </strong>
                 {p.owner && !t.client_visible && <small>프리랜서 내부 작업</small>}
                 <small>{t.due_date ? `${t.due_date}까지` : '기한 없음'}</small>
+                {t.depends_on_task_id && <small>선행 작업: {p.tasks.find((item) => item.id === t.depends_on_task_id)?.title ?? '내부 작업'}</small>}
               </div>
               {p.can_write && t.label === '고객 자료' && t.status !== 'done' && (
                 <ActionForm
@@ -341,6 +349,7 @@ export function ClientProjectView({
       )}
       {tab === 'deliveries' && (
         <>
+          {!p.owner && <ClientDraftBoard projectId={p.id} canApprove={p.can_approve} />}
           <p className="cs-note">
             댓글·확인은 수정 횟수에 포함되지 않습니다. 최종 승인자가 의견을 취합해 ‘수정 요청 제출’을 할 때
             1회로 기록됩니다.
@@ -369,6 +378,13 @@ export function ClientProjectView({
                 </div>
               </div>
               <p className="cs-pre">{d.payload.note}</p>
+              {!!d.payload.tasks?.length && <div className="stack-sm">
+                <h4>이 버전에 포함된 작업</h4>
+                <ul className="cs-files">{d.payload.tasks.map((task) => <li key={task.id}>
+                  {task.title} · 제출 시 {task.status === 'done' ? '완료' : task.status === 'doing' ? '진행 중' : '예정'}
+                  {task.due_date && ` · ${task.due_date} 마감`}
+                </li>)}</ul>
+              </div>}
               <ul className="cs-files">
                 {d.payload.attachments.map((a) => (
                   <li key={a.id}>
@@ -409,7 +425,7 @@ export function ClientProjectView({
                     <small>{new Date(e.created_at).toLocaleString('ko-KR')}</small>
                     <State value={e.kind} />
                     {e.body && <p className="cs-pre">{e.body}</p>}
-                    {(e.target_screen || e.device || e.browser) && <p className="field-hint">{[e.target_screen && `화면 ${e.target_screen}`, e.device && `기기 ${e.device}`, e.browser && `브라우저 ${e.browser}`].filter(Boolean).join(' · ')}</p>}
+                    {(e.target_screen || e.target_page || e.target_seconds != null || e.device || e.browser) && <p className="field-hint">{[e.target_screen && `화면 ${e.target_screen}`, e.target_page && `PDF ${e.target_page}페이지`, e.target_seconds != null && `영상 ${e.target_seconds}초`, e.device && `기기 ${e.device}`, e.browser && `브라우저 ${e.browser}`].filter(Boolean).join(' · ')}</p>}
                     {e.attachment_id && <a href={`/api/v1/client-service/projects/${p.id}/attachments/${e.attachment_id}/file`}>의견 첨부 다운로드</a>}
                   </div>
                 ))}
@@ -423,6 +439,8 @@ export function ClientProjectView({
                       kind: 'comment',
                       body: str(data, 'body'),
                       target_screen: str(data, 'target_screen') || null,
+                      target_page: str(data, 'target_page') ? Number(str(data, 'target_page')) : null,
+                      target_seconds: str(data, 'target_seconds') ? Number(str(data, 'target_seconds')) : null,
                       device: str(data, 'device') || null,
                       browser: str(data, 'browser') || null,
                       attachment_id: str(data, 'attachment_id') || null,
@@ -431,9 +449,11 @@ export function ClientProjectView({
                 >
                   <Area label="의견 (수정 횟수 차감 없음)" name="body" required />
                   <Input label="대상 화면·경로" name="target_screen" />
+                  <Input label="PDF 페이지" name="target_page" type="number" min="1" max="10000" />
+                  <Input label="영상 시점 (초)" name="target_seconds" type="number" min="0" max="86400" />
                   <Input label="기기·운영체제" name="device" />
                   <Input label="브라우저" name="browser" />
-                  <Select label="대화에서 공유한 첨부" name="attachment_id" options={[["", "첨부 없음"], ...reviewAttachments.map((file) => [file.id, file.title] as [string, string])]} />
+                  <Select label="의견 대상 파일" name="attachment_id" options={[["", "파일 없음"], ...d.payload.attachments.map((file) => [file.id, file.title] as [string, string]), ...reviewAttachments.filter((file) => !d.payload.attachments.some((attachment) => attachment.id === file.id)).map((file) => [file.id, file.title] as [string, string])]} />
                 </ActionForm>
               )}
               {p.can_write && !p.owner && (
@@ -455,6 +475,8 @@ export function ClientProjectView({
                         kind: 'changes',
                         body: str(data, 'body'),
                         target_screen: str(data, 'target_screen') || null,
+                        target_page: str(data, 'target_page') ? Number(str(data, 'target_page')) : null,
+                        target_seconds: str(data, 'target_seconds') ? Number(str(data, 'target_seconds')) : null,
                         device: str(data, 'device') || null,
                         browser: str(data, 'browser') || null,
                         attachment_id: str(data, 'attachment_id') || null,
@@ -463,9 +485,11 @@ export function ClientProjectView({
                   >
                     <Area label="팀 의견을 취합한 수정 사항" name="body" required />
                     <Input label="대상 화면·경로" name="target_screen" />
+                    <Input label="PDF 페이지" name="target_page" type="number" min="1" max="10000" />
+                    <Input label="영상 시점 (초)" name="target_seconds" type="number" min="0" max="86400" />
                     <Input label="기기·운영체제" name="device" />
                     <Input label="브라우저" name="browser" />
-                    <Select label="대화에서 공유한 첨부" name="attachment_id" options={[["", "첨부 없음"], ...reviewAttachments.map((file) => [file.id, file.title] as [string, string])]} />
+                    <Select label="의견 대상 파일" name="attachment_id" options={[["", "파일 없음"], ...d.payload.attachments.map((file) => [file.id, file.title] as [string, string]), ...reviewAttachments.filter((file) => !d.payload.attachments.some((attachment) => attachment.id === file.id)).map((file) => [file.id, file.title] as [string, string])]} />
                   </ActionForm>
                   <ActionForm
                     title="최종 승인"
@@ -729,6 +753,7 @@ export function FreelancerProjectTools({
               note: str(d, 'note'),
               attachment_ids: d.getAll('attachments'),
               professional_record_ids: d.getAll('professional_records'),
+              task_ids: d.getAll('tasks'),
               due_date: str(d, 'due_date') || null,
               delivery_id: str(d, 'delivery_id') || null,
             })
@@ -767,6 +792,12 @@ export function FreelancerProjectTools({
               <Check key={record.id} name="professional_records" value={record.id} label={`${record.title} · 기록 v${record.revision}`} />
             ))}
             {!records.data?.records.some((record) => record.kind === 'requirement' || record.kind === 'developer_preview') && <p className="field-hint">업무 도구에 등록한 요구사항이나 개발 미리보기를 납품 버전에 함께 묶을 수 있습니다.</p>}
+          </fieldset>
+          <fieldset>
+            <legend>이번 납품에 포함할 작업</legend>
+            <p className="field-hint">선택한 작업의 제목·진행 상태·마감일이 제출 당시 값으로 고객에게 공개됩니다. 내부 메모와 단가는 포함되지 않습니다.</p>
+            {data.tasks.map((task) => <Check key={task.id} name="tasks" value={task.id} label={`${task.title} · ${task.status === 'done' ? '완료' : task.status === 'doing' ? '진행 중' : '예정'}`} />)}
+            {!data.tasks.length && <p className="field-hint">연결할 작업이 없습니다. 프로젝트 작업을 먼저 추가해 주세요.</p>}
           </fieldset>
           <p className="cs-note">
             제출된 버전의 파일은 이력 보존을 위해 삭제할 수 없습니다. 새 버전으로 변경하세요.

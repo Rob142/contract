@@ -2,15 +2,25 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 
+const DOMAIN_ERROR_TEXT: Record<string, string> = {
+  provider_job_type_required:
+    '전문가의 기본 업무 종류가 설정되지 않아 프로젝트를 만들지 못했습니다. 견적은 아직 수락되지 않았습니다.',
+  quote_superseded: '새 견적 버전이 있습니다. 최신 견적을 다시 확인해 주세요.',
+  quote_recheck_required: '견적 준비 상태가 변경되었습니다. 최신 조건을 다시 확인한 뒤 수락해 주세요.',
+  provider_job_type_changed: '현재 기본 업무 종류가 달라졌습니다. 페이지를 새로 불러와 현재 값을 확인해 주세요.',
+}
+
 export function ErrorNotice({ error }: { error: unknown }) {
   if (!error) return null
   const text =
     error instanceof ApiError
-      ? error.status === 404
-        ? '찾을 수 없거나 접근 권한이 없습니다.'
-        : error.status === 422
-          ? '입력 내용을 확인하세요. 필수 항목·금액·날짜·공개 동의를 확인해 주세요.'
-          : error.message
+      ? error.code in DOMAIN_ERROR_TEXT
+        ? DOMAIN_ERROR_TEXT[error.code]
+        : error.status === 404
+          ? '찾을 수 없거나 접근 권한이 없습니다.'
+          : error.status === 422
+            ? '입력 내용을 확인하세요. 필수 항목·금액·날짜·공개 동의를 확인해 주세요.'
+            : error.message
       : error instanceof Error
         ? error.message
         : '요청을 처리하지 못했습니다. 다시 시도해 주세요.'
@@ -143,16 +153,21 @@ export function Select({
   name,
   options,
   value,
+  required = false,
 }: {
   label: string
   name: string
   options: [string, string][]
   value?: string
+  required?: boolean
 }) {
   return (
     <label className="cs-field">
-      <span>{label}</span>
-      <select className="input" name={name} defaultValue={value}>
+      <span>
+        {label}
+        {required && ' *'}
+      </span>
+      <select className="input" name={name} defaultValue={value} required={required}>
         {options.map(([v, l]) => (
           <option key={v} value={v}>
             {l}

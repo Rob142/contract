@@ -7,6 +7,7 @@ import {
   useDeleteTask,
   useMoveTask,
   useProject,
+  useTasks,
   useToggleChecklistItem,
   useUpdateTask,
   type Task,
@@ -36,6 +37,19 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
   const [memo, setMemo] = useState(task.memo ?? '')
   const [label, setLabel] = useState(task.label ?? '')
   const [dueDate, setDueDate] = useState(task.due_date ?? '')
+  const [predecessor, setPredecessor] = useState(task.depends_on_task_id ?? '')
+  const [shiftDependents, setShiftDependents] = useState(false)
+  const tasks = useTasks(projectId)
+  const allTasks = tasks.data ?? []
+  const descendants = new Set<string>()
+  let frontier = [task.id]
+  while (frontier.length) {
+    const next = allTasks.filter((item) => item.depends_on_task_id && frontier.includes(item.depends_on_task_id))
+    frontier = next.map((item) => item.id).filter((id) => !descendants.has(id))
+    frontier.forEach((id) => descendants.add(id))
+  }
+  const dueShift = task.due_date && dueDate ? Math.round((Date.parse(dueDate) - Date.parse(task.due_date)) / 86_400_000) : 0
+  const hasShootBasedDependent = allTasks.some((item) => descendants.has(item.id) && item.shoot_offset_days !== null)
   // 사진 프로젝트: 마감일을 촬영일 + N일로 정한다 (빈 값이면 직접 정한 마감일)
   const project = useProject(projectId)
   const isPhoto = project.data?.job_type === 'photography'
@@ -52,7 +66,8 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
     memo.trim() !== (task.memo ?? '') ||
     label.trim() !== (task.label ?? '') ||
     dueDate !== (task.due_date ?? '') ||
-    offset !== initialOffset
+    offset !== initialOffset ||
+    predecessor !== (task.depends_on_task_id ?? '')
   // 저장 안 한 제목·분류·마감일 또는 아직 추가하지 않은 체크리스트 입력이 있으면 닫기 전에 묻는다
   const close = () => {
     if (update.isPending || move.isPending || remove.isPending || addItem.isPending || toggleItem.isPending || deleteItem.isPending) return
@@ -70,6 +85,8 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
         memo: memo.trim() || null,
         label: label.trim() || null,
         ...(useShoot ? { shoot_offset_days: Number(offset) } : { due_date: dueDate || null }),
+        depends_on_task_id: predecessor || null,
+        shift_dependents: Boolean(shiftDependents && dueShift && !hasShootBasedDependent),
         version: task.version,
       },
       { onSuccess: onClose },
@@ -140,6 +157,25 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
             }
           />
         )}
+        <SelectField
+          label="선행 작업"
+          value={predecessor}
+          onChange={(e) => setPredecessor(e.target.value)}
+          options={[{ value: '', label: '연결 안 함' }, ...allTasks
+            .filter((item) => item.id !== task.id && !descendants.has(item.id))
+            .map((item) => ({ value: item.id, label: item.title }))]}
+          hint="선행 작업이 밀릴 때 이 작업에 미치는 영향을 확인할 수 있어요."
+          fieldClassName="span-2"
+        />
+        {dueShift !== 0 && descendants.size > 0 && <div className="span-2 alert" role="status">
+          <strong>마감 변경 영향: {dueShift > 0 ? `+${dueShift}` : dueShift}일</strong>
+          <ul>{allTasks.filter((item) => descendants.has(item.id)).map((item) => <li key={item.id}>
+            {item.title}: {item.due_date ?? '마감 없음'} → {item.due_date ? addDaysIso(item.due_date, dueShift) : '마감 없음'}
+          </li>)}</ul>
+          <label className="checkbox"><input type="checkbox" checked={shiftDependents && !hasShootBasedDependent} disabled={hasShootBasedDependent} onChange={(e) => setShiftDependents(e.target.checked)} /> 후속 작업 마감도 함께 이동</label>
+          {hasShootBasedDependent && <p className="field-hint">촬영일 기준 작업이 있어 함께 이동할 수 없습니다. 해당 작업은 촬영일에서 조정해 주세요.</p>}
+          <p className="field-hint">고객과 확정한 공유 일정은 자동으로 바뀌지 않습니다. 프로젝트 일정에서 변경안을 보내 고객에게 다시 확인받으세요.</p>
+        </div>}
         <SelectField
           label="상태"
           options={STATUS_OPTIONS}
