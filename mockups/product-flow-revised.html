@@ -1,0 +1,3049 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Freelance Hub</title>
+<style>
+/* ==========================================================================
+   Bright Notion-Clean × Crisp 05 Earthy Minimal Design System
+   Pure #FFFFFF Canvas · #F8F6EE Warm Linen Sidebar · Crisp #2E3A2F / #6B7F5B / #C96F4F
+   ========================================================================== */
+:root {
+  /* Core Earthy Minimal Palette (Lifted onto Pure White for Crisp Clarity) */
+  --palette-primary: #2e3a2f;
+  --palette-secondary: #6b7f5b;
+  --palette-tertiary: #d9c9b2;
+  --palette-accent: #c96f4f;
+  --palette-bg: #f8f6ee;
+
+  --bg-page: #ffffff;
+  --bg-sidebar: #f8f6ee;
+  --bg-subtle: #faf9f5;
+  --bg-hover: rgba(46, 58, 47, 0.042);
+  --bg-active: rgba(46, 58, 47, 0.08);
+  --bg-elevated: #ffffff;
+  --bg-overlay: rgba(20, 26, 21, 0.42);
+
+  --border-hairline: rgba(46, 58, 47, 0.085);
+  --border-default: rgba(46, 58, 47, 0.15);
+  --border-strong: rgba(46, 58, 47, 0.28);
+  --border-sand: #e5dac8;
+
+  --text-primary: #222b23;
+  --text-secondary: rgba(34, 43, 35, 0.74);
+  --text-muted: rgba(34, 43, 35, 0.54);
+  --text-faint: rgba(34, 43, 35, 0.36);
+
+  /* Crisp Forest Primary & Lively Terracotta Accent */
+  --ink-btn-bg: #2e3a2f;
+  --ink-btn-hover: #212b22;
+  --ink-btn-text: #ffffff;
+  --accent: #d46a44;
+  --accent-hover: #bf5a36;
+  --sage: #5c8454;
+
+  /* Airy High-Lightness Semantic Tags (Zero Muddy Beige) */
+  --tag-gray-bg: #f3f4f2;
+  --tag-gray-text: #4a544c;
+
+  --tag-green-bg: #ebf5e9;
+  --tag-green-text: #2c6434;
+
+  --tag-blue-bg: #eaf4fa;
+  --tag-blue-text: #1c5e82;
+
+  --tag-amber-bg: #fef0e8;
+  --tag-amber-text: #b34d26;
+
+  --tag-red-bg: #fdecec;
+  --tag-red-text: #b8322e;
+
+  --tag-stone-bg: #f6f2e8;
+  --tag-stone-text: #66553e;
+
+  /* Fresh Pipeline Bar Colors */
+  --bar-green: #5c8a56;
+  --bar-amber: #d96b43;
+  --bar-blue: #2e3a2f;
+  --bar-gray: #ece7dc;
+
+  --shadow-popover: 0 8px 24px rgba(34, 43, 35, 0.09), 0 0 0 1px rgba(34, 43, 35, 0.07);
+  --shadow-modal: 0 18px 44px rgba(34, 43, 35, 0.14), 0 0 0 1px rgba(34, 43, 35, 0.08);
+  --shadow-card-hover: 0 6px 20px rgba(46, 58, 47, 0.07);
+
+  --radius-xs: 5px;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --sidebar-w: 244px;
+  --header-h: 48px;
+  --review-bar-h: 40px;
+
+  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg-page: #141815;
+  --bg-sidebar: #1a1f1b;
+  --bg-subtle: #1f2520;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --bg-active: rgba(255, 255, 255, 0.095);
+  --bg-elevated: #1e241f;
+  --bg-overlay: rgba(8, 10, 8, 0.72);
+
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-default: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.28);
+  --border-sand: rgba(217, 201, 178, 0.28);
+
+  --text-primary: #f6f5f0;
+  --text-secondary: rgba(246, 245, 240, 0.76);
+  --text-muted: rgba(246, 245, 240, 0.54);
+  --text-faint: rgba(246, 245, 240, 0.34);
+
+  --ink-btn-bg: #f3efe4;
+  --ink-btn-hover: #ffffff;
+  --ink-btn-text: #161c17;
+  --accent: #e6825c;
+  --accent-hover: #f0926e;
+  --sage: #7bb074;
+
+  --tag-gray-bg: #272e28;
+  --tag-gray-text: #c8cbc7;
+
+  --tag-green-bg: #1e3322;
+  --tag-green-text: #8ed18b;
+
+  --tag-blue-bg: #1c2e38;
+  --tag-blue-text: #7dc3e6;
+
+  --tag-amber-bg: #3b251c;
+  --tag-amber-text: #f09d7a;
+
+  --tag-red-bg: #3d2122;
+  --tag-red-text: #f08e8b;
+
+  --tag-stone-bg: #2e2921;
+  --tag-stone-text: #dfd1bc;
+
+  --bar-green: #7bb074;
+  --bar-amber: #e6825c;
+  --bar-blue: #dfd1bc;
+  --bar-gray: #2d342e;
+
+  --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.10);
+  --shadow-modal: 0 20px 52px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.12);
+  --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+@keyframes fadeLift {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modalSpring {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes drawerSlide {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; padding: 0; }
+body {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+svg.ic { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+svg.ic-sm { width: 13px; height: 13px; }
+
+/* ==========================================================================
+   Notion App Shell
+   ========================================================================== */
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) 1fr;
+  min-height: 100vh;
+  padding-bottom: var(--review-bar-h);
+}
+.app-shell.review-collapsed { padding-bottom: 0; }
+
+/* Sidebar (Warm Stone, Flat, Minimal) */
+.sidebar {
+  position: sticky; top: 0; height: 100vh;
+  display: flex; flex-direction: column;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-hairline);
+  padding: 10px 8px 50px;
+  overflow-y: auto; z-index: 20;
+}
+.app-shell.review-collapsed .sidebar { padding-bottom: 10px; }
+
+.ws-wrap { position: relative; margin-bottom: 10px; }
+.ws-btn {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border: 0; background: transparent;
+  border-radius: var(--radius-sm); text-align: left;
+  transition: background 0.1s;
+}
+.ws-btn:hover { background: var(--bg-hover); }
+.ws-mark {
+  width: 22px; height: 22px; border-radius: 5px;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 11.5px; flex-shrink: 0;
+  background: var(--ink-btn-bg); color: var(--ink-btn-text);
+}
+.ws-mark.client { background: var(--tag-blue-bg); color: var(--tag-blue-text); }
+.ws-title { font-weight: 600; font-size: 13.5px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+
+.ws-dropdown {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+  background: var(--bg-elevated); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover); padding: 6px; z-index: 60;
+  animation: fadeLift 0.16s var(--ease-spring) both;
+}
+.ws-dd-head { font-size: 11px; color: var(--text-muted); padding: 4px 8px 6px; }
+.ws-dd-item {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border: 0; background: transparent;
+  border-radius: var(--radius-xs); text-align: left; font-size: 13px;
+}
+.ws-dd-item:hover { background: var(--bg-hover); }
+.ws-dd-item.active { background: var(--bg-active); font-weight: 600; }
+.ws-dd-sep { height: 1px; background: var(--border-hairline); margin: 5px 0; }
+.ws-dd-foot { font-size: 11px; color: var(--text-muted); padding: 5px 8px; line-height: 1.4; }
+
+.nav-grp { margin-bottom: 16px; }
+.nav-lbl { font-size: 11px; font-weight: 600; color: var(--text-muted); padding: 0 8px 5px; }
+.nav-item {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  padding: 5px 8px; border: 0; background: transparent;
+  border-radius: var(--radius-xs); color: var(--text-secondary);
+  font-size: 13px; font-weight: 500; text-align: left; margin-bottom: 1px;
+  transition: background 0.1s, color 0.1s;
+}
+.nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.nav-item.active { background: var(--bg-active); color: var(--text-primary); font-weight: 600; }
+.nav-badge {
+  margin-left: auto; font-size: 11px; font-weight: 600;
+  color: var(--text-muted); padding: 0 5px;
+}
+.nav-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bar-green); flex-shrink: 0; margin: 0 4px; }
+.nav-dot.amber { background: var(--bar-amber); }
+.nav-dot.locked { background: var(--text-faint); }
+
+.sidebar-foot {
+  margin-top: auto; padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+.user-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+  border-radius: var(--radius-xs);
+}
+.user-av {
+  width: 24px; height: 24px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; flex-shrink: 0;
+  background: var(--tag-gray-bg); color: var(--text-primary);
+}
+.user-av.client { background: var(--tag-blue-bg); color: var(--tag-blue-text); }
+.user-av.staff { background: var(--tag-amber-bg); color: var(--tag-amber-text); }
+
+/* Main Column & Minimal Top Bar */
+.main-col { display: flex; flex-direction: column; min-width: 0; background: var(--bg-page); }
+.topbar {
+  position: sticky; top: 0; height: var(--header-h);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 28px;
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--border-hairline);
+  z-index: 15;
+}
+.crumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); min-width: 0; }
+.crumb strong { color: var(--text-primary); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.page {
+  width: 100%; max-width: 1020px;
+  margin: 0 auto; padding: 32px 44px 56px;
+}
+
+/* ==========================================================================
+   Notion Typography, Buttons, Tags, Properties & Tables
+   ========================================================================== */
+.p-head {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 16px; margin-bottom: 24px; flex-wrap: wrap;
+}
+.p-title {
+  margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.03em;
+  line-height: 1.25; color: var(--text-primary);
+}
+.p-sub { margin: 4px 0 0; font-size: 13px; color: var(--text-muted); }
+.p-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* Buttons — Notion Flat Restraint with Tactile Spring Micro-Motion */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 31px; padding: 0 11px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background: transparent; color: var(--text-primary);
+  font-size: 12.5px; font-weight: 500; white-space: nowrap;
+  transition: background 0.14s var(--ease-spring), border-color 0.14s var(--ease-spring), color 0.14s var(--ease-spring), transform 0.12s var(--ease-spring);
+}
+.btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border-strong); }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn-primary {
+  background: var(--ink-btn-bg); border-color: var(--ink-btn-bg); color: var(--ink-btn-text);
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) { background: var(--ink-btn-hover); border-color: var(--ink-btn-hover); }
+.btn-accent {
+  background: var(--accent); border-color: var(--accent); color: #fffdf8; font-weight: 600;
+}
+.btn-accent:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-danger {
+  background: var(--tag-red-bg); border-color: transparent; color: var(--tag-red-text); font-weight: 600;
+}
+.btn-danger:hover:not(:disabled) { filter: brightness(0.95); }
+.btn-ghost { border-color: transparent; color: var(--text-secondary); }
+.btn-ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.btn-sm { height: 27px; padding: 0 9px; font-size: 12px; }
+.btn-xs { height: 24px; padding: 0 7px; font-size: 11.5px; }
+
+/* Notion Muted Tags (Flat, No Borders, Low Saturation) */
+.tag {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 21px; padding: 0 7px;
+  border-radius: var(--radius-xs);
+  font-size: 11.5px; font-weight: 500; white-space: nowrap;
+  background: var(--tag-gray-bg); color: var(--tag-gray-text);
+}
+.tag.green { background: var(--tag-green-bg); color: var(--tag-green-text); }
+.tag.blue { background: var(--tag-blue-bg); color: var(--tag-blue-text); }
+.tag.amber { background: var(--tag-amber-bg); color: var(--tag-amber-text); }
+.tag.red { background: var(--tag-red-bg); color: var(--tag-red-text); }
+.tag.stone { background: var(--tag-stone-bg); color: var(--tag-stone-text); }
+.sdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+
+/* Sections — Open Editorial Paper Rhythm (NO heavy box shadows!) */
+.sec { margin-bottom: 30px; }
+.sec-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 10px; padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.sec-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
+
+/* Horizontal Metric Strip (Hairline Dividers instead of 4 Floating Boxes) */
+.stat-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 14px 0; margin-bottom: 24px;
+}
+.stat-cell { padding: 0 18px; border-right: 1px solid var(--border-hairline); }
+.stat-cell:first-child { padding-left: 0; }
+.stat-cell:last-child { border-right: 0; padding-right: 0; }
+.stat-lbl { font-size: 11.5px; color: var(--text-muted); margin-bottom: 4px; }
+.stat-val { font-size: 22px; font-weight: 700; letter-spacing: -0.025em; }
+.stat-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+
+/* Stacked Settlement Pipeline Bar */
+.pipe-wrap { margin-bottom: 28px; }
+.pipe-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+.pipe-bar {
+  height: 7px; width: 100%; border-radius: 99px;
+  background: var(--bar-gray); overflow: hidden; display: flex; gap: 2px;
+}
+.pipe-seg { height: 100%; transition: width 0.42s var(--ease-spring); }
+.pipe-legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
+.pipe-leg-item { display: inline-flex; align-items: center; gap: 6px; }
+.pipe-swatch { width: 8px; height: 8px; border-radius: 2px; }
+
+/* Notion Property List (Key-Value Metadata at top of a page) */
+.prop-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 28px; padding: 12px 0 18px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 16px; font-size: 13px;
+}
+.prop-row { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.prop-key { color: var(--text-muted); font-size: 12.5px; }
+.prop-val { color: var(--text-primary); font-weight: 500; }
+
+/* Tabs (Minimal Underline) */
+.tabs {
+  display: flex; align-items: center; gap: 2px;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 22px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tab-btn {
+  position: relative; padding: 8px 11px; border: 0; background: transparent;
+  color: var(--text-muted); font-size: 13px; font-weight: 500; white-space: nowrap;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+}
+.tab-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.tab-btn.active { color: var(--text-primary); font-weight: 600; }
+.tab-btn.active::after {
+  content: ''; position: absolute; left: 8px; right: 8px; bottom: 0;
+  height: 2px; background: var(--text-primary);
+}
+
+/* Notion Database Table & Flat Rows */
+.db-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.db-table th {
+  text-align: left; font-size: 11.5px; font-weight: 500; color: var(--text-muted);
+  padding: 7px 8px; border-bottom: 1px solid var(--border-hairline); white-space: nowrap;
+}
+.db-table td {
+  padding: 9px 8px; border-bottom: 1px solid var(--border-hairline); vertical-align: middle;
+}
+.db-table tr:hover td { background: var(--bg-hover); }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.flat-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 9px 8px; border-bottom: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs); transition: background 0.1s;
+}
+.flat-row:hover { background: var(--bg-hover); }
+.flat-row-main { min-width: 0; flex: 1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.flat-row-title { font-weight: 500; color: var(--text-primary); }
+.flat-row-meta { font-size: 12px; color: var(--text-muted); }
+
+/* Subtle Surface Block (Only when grouping form/diff/callout) */
+.block {
+  background: var(--bg-subtle); border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 14px;
+}
+.block.white {
+  background: var(--bg-elevated); border-color: var(--border-default);
+  transition: border-color 0.16s var(--ease-spring), box-shadow 0.2s var(--ease-spring);
+}
+.block.white:hover { border-color: var(--border-strong); box-shadow: var(--shadow-card-hover); }
+.block.warn { background: var(--tag-amber-bg); border-color: transparent; color: var(--tag-amber-text); }
+.block.danger { background: var(--tag-red-bg); border-color: transparent; color: var(--tag-red-text); }
+.block.ok { background: var(--tag-green-bg); border-color: transparent; color: var(--tag-green-text); }
+
+/* Quiet Inline Assist (Un-slopped Notion-style AI — warm sand border, zero purple glow!) */
+.assist-bar {
+  background: var(--bg-elevated); border: 1px solid var(--border-sand);
+  border-left: 3px solid var(--sage);
+  border-radius: var(--radius-md); padding: 12px 14px; margin-bottom: 16px;
+}
+.assist-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 8px; font-size: 12.5px; font-weight: 600;
+}
+.assist-scope { font-size: 11.5px; color: var(--text-muted); margin-bottom: 10px; }
+.assist-item {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 7px 0; border-top: 1px solid var(--border-hairline);
+}
+.assist-item input[type="checkbox"] { margin-top: 4px; accent-color: var(--text-primary); }
+
+/* Forms */
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 11px; }
+.field label { font-size: 11.5px; font-weight: 500; color: var(--text-muted); }
+.input, .select, .textarea {
+  width: 100%; padding: 7px 10px;
+  background: var(--bg-elevated); border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs); color: var(--text-primary); font-size: 13px;
+  transition: border-color 0.14s var(--ease-spring), box-shadow 0.14s var(--ease-spring);
+}
+.input:focus, .select:focus, .textarea:focus {
+  outline: none; border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(201, 111, 79, 0.18);
+}
+.textarea { min-height: 64px; resize: vertical; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.split-dash { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+
+/* Diff Pair */
+.diff-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.diff-side { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-page); border: 1px solid var(--border-hairline); font-size: 12.5px; }
+.diff-side.new { border-color: var(--border-strong); }
+
+/* Toggle Switch (Springy Sage Thumb) */
+.switch {
+  position: relative; width: 32px; height: 18px; border-radius: 99px;
+  background: var(--border-strong); border: 0; padding: 0; flex-shrink: 0;
+  transition: background 0.18s var(--ease-spring);
+}
+.switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 14px; height: 14px; border-radius: 50%; background: #fffdf8;
+  box-shadow: 0 1px 2px rgba(46, 58, 47, 0.2);
+  transition: transform 0.22s var(--ease-snappy);
+}
+.switch.on { background: var(--sage); }
+.switch.on::after { transform: translateX(14px); }
+
+/* Permission Chips */
+.perm-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.perm-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: var(--radius-xs);
+  font-size: 11.5px; font-weight: 500;
+  border: 1px solid var(--border-hairline); background: transparent; color: var(--text-faint);
+}
+.perm-pill.on { background: var(--tag-green-bg); border-color: transparent; color: var(--tag-green-text); }
+
+/* Popover & Modals & Receipt Sheet */
+.popover-wrap { position: relative; }
+.popover {
+  position: absolute; top: calc(100% + 6px); right: 0;
+  width: 340px; max-height: 400px; overflow-y: auto;
+  background: var(--bg-elevated); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover); padding: 10px; z-index: 80;
+  animation: fadeLift 0.18s var(--ease-spring) both;
+}
+.modal-bg {
+  position: fixed; inset: 0; background: var(--bg-overlay);
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px; z-index: 100;
+  animation: fadeIn 0.16s ease-out both;
+}
+.modal {
+  width: 100%; max-width: 520px; max-height: 86vh; overflow-y: auto;
+  background: var(--bg-elevated); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal); padding: 20px 22px;
+  animation: modalSpring 0.22s var(--ease-spring) both;
+}
+.modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.modal-title { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+.receipt-line {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 8px 0; border-bottom: 1px solid var(--border-hairline); font-size: 13px;
+}
+.receipt-total {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 12px 0; font-size: 16px; font-weight: 700;
+}
+
+/* Toast (Capped at 3, Solid Paper) */
+.toast-stack {
+  position: fixed; right: 18px; bottom: 52px;
+  display: flex; flex-direction: column; gap: 6px; z-index: 120; max-width: 380px;
+}
+.toast-stack.shifted { right: 438px; }
+.toast {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 13px; border-radius: var(--radius-sm);
+  background: var(--bg-elevated); box-shadow: var(--shadow-popover);
+  font-size: 12.5px; border-left: 3px solid var(--text-primary);
+  animation: fadeLift 0.2s var(--ease-spring) both;
+}
+.toast.error { border-left-color: var(--tag-red-text); color: var(--tag-red-text); }
+.toast.warn { border-left-color: var(--accent); color: var(--tag-amber-text); }
+.toast.success { border-left-color: var(--bar-green); }
+
+/* ==========================================================================
+   Separate Slim Review Toolbar & Inspector Drawer (Outside Product UI)
+   ========================================================================== */
+.review-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; height: var(--review-bar-h);
+  background: #1e261f; color: #ddd7c8; border-top: 1px solid rgba(217, 201, 178, 0.16);
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 0 12px; z-index: 90; font-size: 11.5px;
+}
+.rv-grp { display: flex; align-items: center; gap: 5px; overflow-x: auto; }
+.rv-lbl { font-size: 10.5px; font-weight: 600; color: #b5ae9e; padding: 2px 6px; border-radius: 4px; background: #29332a; white-space: nowrap; }
+.rv-btn {
+  height: 25px; padding: 0 8px; border-radius: 4px;
+  border: 1px solid rgba(217, 201, 178, 0.20); background: #263027; color: #e2dcd0;
+  font-size: 11.5px; font-weight: 500; white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+.rv-btn:hover { background: #334034; color: #f8f6ee; }
+.rv-btn.active { background: #f8f6ee; border-color: #f8f6ee; color: #2e3a2f; font-weight: 600; }
+.rv-sel {
+  height: 25px; padding: 0 7px; border-radius: 4px;
+  border: 1px solid rgba(217, 201, 178, 0.22); background: #263027; color: #f8f6ee; font-size: 11.5px;
+}
+.rv-fab {
+  position: fixed; right: 16px; bottom: 16px; z-index: 90;
+  height: 30px; padding: 0 11px; border-radius: 99px;
+  background: #2e3a2f; color: #f8f6ee; border: 1px solid rgba(217, 201, 178, 0.28);
+  font-size: 11.5px; font-weight: 500;
+}
+.inspector {
+  position: fixed; top: 0; right: 0; bottom: var(--review-bar-h);
+  width: 416px; max-width: 92vw;
+  background: var(--bg-elevated); border-left: 1px solid var(--border-default);
+  box-shadow: var(--shadow-modal); z-index: 95;
+  display: flex; flex-direction: column;
+  animation: drawerSlide 0.22s var(--ease-spring) both;
+}
+.app-shell.review-collapsed ~ .inspector { bottom: 0; }
+.insp-head { padding: 14px 16px; border-bottom: 1px solid var(--border-hairline); display: flex; align-items: center; justify-content: space-between; }
+.insp-body { padding: 14px 16px; overflow-y: auto; flex: 1; font-size: 12px; }
+.insp-sec { margin-bottom: 16px; }
+.insp-sec h4 { margin: 0 0 7px; font-size: 12px; font-weight: 600; }
+.insp-item { padding: 7px 9px; border-radius: var(--radius-xs); background: var(--bg-subtle); margin-bottom: 5px; line-height: 1.45; }
+.audit-item { padding: 6px 8px; border-left: 2px solid var(--bar-green); background: var(--bg-subtle); margin-bottom: 5px; font-size: 11.5px; }
+.audit-item.blocked { border-left-color: var(--tag-red-text); }
+
+@media (max-width: 960px) {
+  .page { padding: 24px 20px 44px; }
+  .stat-strip { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .stat-cell { border-right: 0; padding: 0; }
+  .split-dash, .grid-2, .grid-3, .prop-list, .diff-pair { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+/* ==========================================================================
+   Crisp 1.5px Monochrome SVG Icons (Lucide-style, Zero Emoji Slop)
+   ========================================================================== */
+const IC = {
+  home: `<svg class="ic" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>`,
+  mail: `<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>`,
+  folder: `<svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`,
+  ledger: `<svg class="ic" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>`,
+  settings: `<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+  sliders: `<svg class="ic" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>`,
+  users: `<svg class="ic" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+  lock: `<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  check: `<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>`,
+  clock: `<svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  doc: `<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>`,
+  chev: `<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>`,
+  plus: `<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
+  sun: `<svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`,
+  moon: `<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+  bell: `<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
+  assist: `<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.22 6.22l2.12 2.12M17.66 17.66l2.12 2.12M3 12h3M18 12h3M4.22 17.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>`,
+};
+
+const fmtKRW = (n) => '₩' + Math.round(Number(n || 0)).toLocaleString('ko-KR');
+const nowTime = () => {
+  const d = new Date();
+  const p = (x) => String(x).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+
+const MODULE_META = {
+  web_preview: { id: 'web_preview', name: '웹 빌드 미리보기', desc: '빌드 ID · 배포 URL · 기기 맥락' },
+  handover: { id: 'handover', name: '배포 인수인계', desc: '저장소 · 계정 · 문서 인수 체크' },
+  interpreter_calc: { id: 'interpreter_calc', name: '통역 회차·시간 계산기', desc: '실제 시간 · 휴게 · 연장 상한 계산' },
+  materials: { id: 'materials', name: '사전 자료 확인', desc: '제출과 충분성 확인 분리' },
+  revision_counter: { id: 'revision_counter', name: '수정 회차 카운터', desc: '거래별 포함 횟수 · 공식 라운드 집계' },
+};
+
+const PERM_LABELS = {
+  comment: '의견 작성',
+  review: '품질 검수·사실 확인',
+  terms: '조건·비용 합의',
+  finance: '재무·청구 열람',
+};
+
+const JOB_LABELS = {
+  dev: '웹·앱 개발',
+  interpretation: '통역',
+  design: '디자인·일러스트',
+  photo: '사진 촬영·보정',
+  education: '교육·강의',
+  consulting: '자문·컨설팅',
+};
+
+const USERS = {
+  u_seoyeon: {
+    id: 'u_seoyeon', name: '김서연', email: 'seoyeon@studio.kr', shortRole: '프리랜서', avatarClass: '',
+    defaultJobType: 'dev', publicProfileJobType: 'design', publicProfilePublished: true,
+    workspaces: [
+      { id: 'ws_my', kind: 'provider', name: '내 프리랜서 업무', role: '소유자', subtitle: '수주 · 견적 · 청구' },
+      { id: 'ws_mono', kind: 'client', name: '모노 스튜디오', role: '참여자', subtitle: '의뢰 공간' },
+      { id: 'ws_forum', kind: 'client', name: '글로벌포럼', role: '읽기 전용', subtitle: '의뢰 공간' },
+      { id: 'ws_personal', kind: 'client', name: '개인 의뢰', role: '관리자', subtitle: '내가 맡기는 의뢰' },
+    ],
+  },
+  u_jihoon: {
+    id: 'u_jihoon', name: '박지훈', email: 'jihoon@monostudio.kr', shortRole: '고객 · 비용/재무 승인자', avatarClass: 'client',
+    defaultJobType: null, publicProfileJobType: null, publicProfilePublished: false,
+    workspaces: [
+      { id: 'ws_mono', kind: 'client', name: '모노 스튜디오', role: '관리자', subtitle: '의뢰 공간' },
+      { id: 'ws_forum', kind: 'client', name: '글로벌포럼', role: '관리자', subtitle: '의뢰 공간' },
+      { id: 'ws_my', kind: 'provider', name: '내 프리랜서 업무', role: '소유자', subtitle: '수주 업무 없음' },
+    ],
+  },
+  u_sujin: {
+    id: 'u_sujin', name: '이수진', email: 'sujin@monostudio.kr', shortRole: '고객 · 현장 실무 검수자', avatarClass: 'staff',
+    defaultJobType: null, publicProfileJobType: null, publicProfilePublished: false,
+    workspaces: [
+      { id: 'ws_mono', kind: 'client', name: '모노 스튜디오', role: '참여자', subtitle: '의뢰 공간' },
+      { id: 'ws_forum', kind: 'client', name: '글로벌포럼', role: '참여자', subtitle: '의뢰 공간' },
+    ],
+  },
+  u_minwoo: {
+    id: 'u_minwoo', name: '최민우', email: 'minwoo@dailybrief.kr', shortRole: '고객 · 개인 단건 의뢰자', avatarClass: 'client',
+    defaultJobType: null, publicProfileJobType: null, publicProfilePublished: false,
+    workspaces: [
+      { id: 'ws_personal_minwoo', kind: 'client', name: '데일리브리프', role: '소유자', subtitle: '개인 의뢰 공간' },
+    ],
+  },
+};
+
+function createInitialState() {
+  return {
+    theme: 'light',
+    activeUserId: 'u_seoyeon',
+    activeWorkspaceId: 'ws_my',
+    route: { page: 'home', projectId: null, projectTab: 'overview', inquiryId: null },
+    wsMenuOpen: false,
+    actionInboxOpen: false,
+    modal: null, // null | 'create_workspace' | 'modules' | 'permissions' | 'signup_demo' | 'invite_demo' | { type: 'confirm_approve', projectId, delId } | { type: 'confirm_invoice', projectId, selectedIds }
+    reviewBarCollapsed: false,
+    inspectorOpen: false,
+    faultMode: 'none',
+    toasts: [],
+    auditLog: [
+      { at: '09:10:00', actor: '박지훈', text: '커머스 결제 리뉴얼 조건 v1 합의 (선금 40% 즉시 청구 가능)', blocked: false },
+      { at: '10:05:00', actor: '박지훈', text: '기후테크 서밋 통역 단가·상한 60분 조건 v1 합의', blocked: false },
+    ],
+    legacyProviderJobType: null,
+    legacyProfileJobType: 'design',
+    emailVerified: { u_seoyeon: true, u_jihoon: true, u_sujin: true, u_minwoo: true },
+    verificationMailSent: {},
+    invitePreviewState: { verified: false, mailSent: false },
+    extraWorkspaces: [],
+
+    inquiries: [
+      {
+        id: 'inq_new_normal',
+        title: '모바일 멤버십 쿠폰함 화면 개편',
+        clientWorkspaceId: 'ws_mono', clientWorkspaceName: '모노 스튜디오',
+        clientUserId: 'u_jihoon', clientName: '박지훈',
+        providerUserId: 'u_seoyeon', providerName: '김서연',
+        status: 'open', linkedProjectId: null,
+        summary: '쿠폰함 화면 정리 및 만료 임박 알림 배지 추가. 12월 말 오픈 목표, 디자인 시안 내부 제공 예정.',
+        attachments: ['현재_쿠폰함_캡처.png'],
+        messages: [
+          { at: '10:30', actor: '박지훈', text: '쿠폰함 화면 개편 견적 부탁드립니다. 디자인 파일은 다음 주 초에 드릴 수 있어요.' },
+        ],
+        quoteDraft: { jobType: '', amount: '1800000', dueDate: '2026-12-28', paymentRule: '', reviewBasis: '', revisionQuota: '2' },
+        quote: null, aiDraft: null, draftMsg: '',
+      },
+      {
+        id: 'inq_legacy_missing_job',
+        isLegacyException: true,
+        title: '연말 행사 리플렛 편집 디자인 (기존 견적)',
+        clientWorkspaceId: 'ws_mono', clientWorkspaceName: '모노 스튜디오',
+        clientUserId: 'u_jihoon', clientName: '박지훈',
+        providerUserId: 'u_seoyeon', providerName: '김서연',
+        status: 'quoted', linkedProjectId: null,
+        summary: '사전 검증 도입 이전에 발송되어 기본 업무 분류가 비어 있는 기존 견적 건입니다.',
+        attachments: ['행사_리플렛_원고.docx'],
+        messages: [
+          { at: '12-03', actor: '박지훈', text: '3단 접지 리플렛 편집 견적 요청드립니다.' },
+          { at: '12-03', actor: '김서연', text: '견적 v1 전달드렸습니다.' },
+        ],
+        quote: {
+          version: 1, amount: 650000, dueDate: '2026-12-19',
+          paymentRule: '인쇄용 시안 승인 후 전액 청구', revisionQuota: 2,
+          contractMode: '간편 견적 합의', handoverRequired: false,
+          readinessRevision: 1, prepState: 'required',
+          requestedAt: null, confirmedAt: null, acceptedJobType: null,
+        },
+        draftMsg: '',
+      },
+      {
+        id: 'inq_case_c',
+        title: '뉴스레터 대표 일러스트 1종 제작',
+        clientWorkspaceId: 'ws_personal_minwoo', clientWorkspaceName: '데일리브리프',
+        clientUserId: 'u_minwoo', clientName: '최민우',
+        providerUserId: 'u_seoyeon', providerName: '김서연',
+        status: 'contracted', linkedProjectId: 'proj_c',
+        summary: '주간 경제 뉴스레터 상단 대표 일러스트 1종(1600×900 PNG, 웹 사용권).',
+        attachments: ['브랜드_컬러가이드.pdf'],
+        messages: [
+          { at: '어제', actor: '최민우', text: '계약서·인수인계 없이 간편하게 단건 진행 부탁드려요.' },
+          { at: '어제', actor: '김서연', text: '수정 3회 포함, 최종 승인 후 일괄 청구 조건으로 견적 v1 발송했습니다.' },
+        ],
+        quote: {
+          version: 1, jobType: 'design', amount: 450000, dueDate: '2026-12-14',
+          paymentRule: '최종 시안 승인 후 100%', revisionQuota: 3,
+          contractMode: '간편 견적 (계약서 생략)', handoverRequired: false, acceptedAt: '어제 16:10',
+        },
+        aiDraft: null, draftMsg: '',
+      },
+    ],
+
+    projects: {
+      proj_a: {
+        id: 'proj_a', code: 'WEB-24', title: '커머스 결제 리뉴얼 웹 개발',
+        clientWorkspaceId: 'ws_mono', clientWorkspaceName: '모노 스튜디오',
+        providerUserId: 'u_seoyeon', providerName: '김서연',
+        jobType: 'dev', lifecycle: 'active', settlementStatus: 'in_progress',
+        contractStyle: '견적 조건 + 발주서 참고',
+        paymentStyle: '선금 40% · 1차 30% · 2차 30%',
+        revisionPolicy: '수락 기준 버그 무상 · 신규 기능 변경 합의',
+        handoverRequired: true, termsVersion: 1, baseAmount: 6000000, dueDate: '2026-12-22',
+        aiConsent: true, aiCallsUsed: 0, aiCallLimit: 10, managerVacant: false, externalConflict: null,
+        modules: { web_preview: true, handover: true, interpreter_calc: false, materials: true, revision_counter: false },
+        members: [
+          { userId: 'u_jihoon', name: '박지훈', title: '프로덕트 리드', workspaceRole: '관리자', perms: { comment: true, review: true, terms: true, finance: true } },
+          { userId: 'u_sujin', name: '이수진', title: 'QA 실무자', workspaceRole: '참여자', perms: { comment: true, review: true, terms: false, finance: false } },
+        ],
+        scopeItems: [
+          { id: 'sc_a1', title: '1차: 장바구니·카드 결제 UI 및 PG 연동', dueDate: '2026-12-12', status: 'in_review', source: 'v1' },
+          { id: 'sc_a2', title: '2차: 주문 완료·영수증 발급 및 반응형 마감', dueDate: '2026-12-20', status: 'in_progress', source: 'v1' },
+        ],
+        materials: [
+          { id: 'mat_a1', title: 'PG 테스트 키 및 결제 API 명세서', dueDate: '12.07', state: 'sufficient', fileName: 'pg_sandbox_spec_v2.pdf', note: '확인 완료' },
+          { id: 'mat_a2', title: '브랜드 영수증 로고 및 법적 고지 문구', dueDate: '12.09', state: 'submitted', fileName: 'receipt_copy_draft.docx', note: '제출됨 · 충분성 확인 대기' },
+        ],
+        deliveries: [
+          {
+            id: 'del_a1', scopeId: 'sc_a1', title: '1차 납품: 장바구니·카드 결제 UI',
+            version: 'v1.2', buildId: 'build-2408-rc2', previewUrl: 'https://preview.monostudio.kr/checkout-rc2',
+            accessNote: '테스트 계정 qa-tester',
+            criteria: ['카드 승인·실패 분기', '쿠폰 원 단위 일치', '모바일 버튼 하단 고정'],
+            reviewDue: '2026-12-05', reviewOverdue: true, reminderCount: 0,
+            state: 'submitted', approvedBy: null, approvedAt: null,
+            comments: [
+              { id: 'C-101', author: '이수진', env: 'iOS Safari', text: '결제 버튼이 키보드와 겹칩니다.', kind: 'bug' },
+              { id: 'C-102', author: '박지훈', env: 'Chrome', text: '모바일 하단 바 겹침 확인 부탁드려요.', kind: 'bug' },
+              { id: 'C-103', author: '이수진', env: 'Chrome', text: '카카오페이 간편결제 버튼도 같이 넣을 수 있을까요?', kind: 'scope_question' },
+            ],
+            draftCommentText: '', draftCommentEnv: '',
+          },
+          {
+            id: 'del_a2', scopeId: 'sc_a2', title: '2차 납품: 영수증·반응형 마감',
+            version: 'v1.0', buildId: 'build-2411-beta', previewUrl: 'https://preview.monostudio.kr/receipt-beta',
+            accessNote: '샘플 #ORD-9912',
+            criteria: ['영수증 PDF 출력', '반응형 360px~1440px'],
+            state: 'draft', approvedBy: null, approvedAt: null, comments: [],
+            draftCommentText: '', draftCommentEnv: '',
+          },
+        ],
+        handoverItems: [
+          { id: 'ho_1', title: 'Git 메인 브랜치 및 릴리스 태그(v1.0.0) 이관', done: false, confirmedBy: null },
+          { id: 'ho_2', title: '환경 변수 목록 및 운영 매뉴얼 전달', done: false, confirmedBy: null },
+        ],
+        changeOrders: [
+          {
+            id: 'co_a1', title: '카카오페이 간편결제 추가 연동', baseTermsVersion: 1,
+            beforeScope: '신용/체크카드 일반 결제 1종 (v1)',
+            afterScope: '카드 일반 결제 + 카카오페이 API 및 취소 웹훅 추가',
+            reason: '의견 C-103 신규 결제 수단 요청',
+            amountDelta: 900000, scheduleDelta: '+3일 (12.25)',
+            status: 'draft', acceptedBy: null, acceptedAt: null,
+          },
+        ],
+        entitlements: [
+          { id: 'ent_a1', title: '계약 선금 (40%)', type: 'deposit', amount: 2400000, billed: 0, source: 'v1', requirement: '합의 즉시 청구' },
+          { id: 'ent_a2', title: '1차 중도금 (30%)', type: 'milestone', amount: 1800000, billed: 0, source: 'v1', requirement: '1차 납품 승인', deliveryId: 'del_a1' },
+          { id: 'ent_a3', title: '2차 잔금 (30%)', type: 'milestone', amount: 1800000, billed: 0, source: 'v1', requirement: '2차 납품·인수인계', deliveryId: 'del_a2', requireHandover: true },
+        ],
+        invoices: [], aiDrafts: { change: null, review: null, billing: null },
+      },
+
+      proj_b: {
+        id: 'proj_b', code: 'INT-08', title: '2026 기후테크 서밋 회차별 통역',
+        clientWorkspaceId: 'ws_forum', clientWorkspaceName: '글로벌포럼',
+        providerUserId: 'u_seoyeon', providerName: '김서연',
+        jobType: 'interpretation', lifecycle: 'active', settlementStatus: 'in_progress',
+        contractStyle: '회차별 단가·연장 상한 약정',
+        paymentStyle: '회차별 또는 합산 후불',
+        revisionPolicy: '실제 수행 시간 기반 정산',
+        handoverRequired: false, termsVersion: 1, baseAmount: 1400000, dueDate: '2026-12-10',
+        aiConsent: true, aiCallsUsed: 0, aiCallLimit: 10, managerVacant: false, externalConflict: null,
+        ratePolicy: { baseMinutes: 120, baseFee: 700000, overtimeUnitMin: 30, overtimeUnitFee: 150000, preAgreedCapMin: 60, preAgreedCapFee: 300000 },
+        modules: { web_preview: false, handover: false, interpreter_calc: true, materials: true, revision_counter: false },
+        members: [
+          { userId: 'u_jihoon', name: '박지훈', title: '예산 승인자', workspaceRole: '관리자', perms: { comment: true, review: true, terms: true, finance: true } },
+          { userId: 'u_sujin', name: '이수진', title: '현장 매니저', workspaceRole: '참여자', perms: { comment: true, review: true, terms: false, finance: false } },
+        ],
+        scopeItems: [
+          { id: 'sc_b1', title: '1회차: 개막 기조연설 동시통역 (기본 120분)', dueDate: '2026-12-06', status: 'in_review', source: 'v1' },
+          { id: 'sc_b2', title: '2회차: 오후 패널 토론 순차통역 (기본 120분)', dueDate: '2026-12-06', status: 'in_progress', source: 'v1' },
+        ],
+        materials: [
+          { id: 'mat_b1', title: '발표 슬라이드 및 전문 용어집', dueDate: '12.04', state: 'sufficient', fileName: 'climate_glossary.pdf', note: '확인 완료' },
+        ],
+        sessions: [
+          {
+            id: 'ses_b1', title: '1회차 · 개막 기조연설 동시통역', date: '12.06',
+            scheduledStart: '10:00', scheduledEnd: '12:00', actualStart: '10:00', actualEnd: '12:42', breakMin: 10,
+            venue: '코엑스 A홀', note: '질의응답 42분 연장',
+            submitted: true, factVerifiedBy: null, factVerifiedAt: null, overCapApprovedBy: null, overCapApprovedAt: null, billed: false,
+          },
+          {
+            id: 'ses_b2', title: '2회차 · 글로벌 투자 패널 순차통역', date: '12.06',
+            scheduledStart: '14:00', scheduledEnd: '16:00', actualStart: '14:00', actualEnd: '17:25', breakMin: 10,
+            venue: '컨퍼런스룸 301호', note: '연사 추가 토론 (상한 60분 초과)',
+            submitted: true, factVerifiedBy: null, factVerifiedAt: null, overCapApprovedBy: null, overCapApprovedAt: null, billed: false,
+          },
+        ],
+        deliveries: [], handoverItems: [], changeOrders: [], entitlements: [], invoices: [], aiDrafts: { change: null, review: null, billing: null },
+      },
+
+      proj_c: {
+        id: 'proj_c', code: 'DES-19', title: '뉴스레터 대표 일러스트 1종',
+        clientWorkspaceId: 'ws_personal_minwoo', clientWorkspaceName: '데일리브리프',
+        providerUserId: 'u_seoyeon', providerName: '김서연',
+        jobType: 'design', lifecycle: 'active', settlementStatus: 'in_progress',
+        contractStyle: '간편 견적 (계약서 생략)',
+        paymentStyle: '최종 승인 후 100%',
+        revisionPolicy: '포함 수정 3회',
+        revisionQuota: 3, revisionUsed: 0, handoverRequired: false,
+        termsVersion: 1, baseAmount: 450000, dueDate: '2026-12-14',
+        aiConsent: true, aiCallsUsed: 0, aiCallLimit: 10, managerVacant: false, externalConflict: null,
+        modules: { web_preview: false, handover: false, interpreter_calc: false, materials: false, revision_counter: true },
+        members: [
+          { userId: 'u_minwoo', name: '최민우', title: '발행인', workspaceRole: '소유자', perms: { comment: true, review: true, terms: true, finance: true } },
+        ],
+        scopeItems: [{ id: 'sc_c1', title: '대표 일러스트 1종 (1600×900 PNG)', dueDate: '2026-12-14', status: 'in_review', source: 'v1' }],
+        materials: [],
+        deliveries: [
+          {
+            id: 'del_c1', scopeId: 'sc_c1', title: '대표 일러스트 시안', version: 'v1',
+            fileSummary: 'newsletter_hero_v1.png (1600×900)',
+            criteria: ['브랜드 컬러 조화', '모바일 크롭 유지'],
+            state: 'submitted', approvedBy: null, approvedAt: null,
+            comments: [
+              { id: 'D-01', author: '최민우', env: 'v1', text: '배경 톤을 조금 더 밝게 조정해 주세요.', kind: 'revision' },
+              { id: 'D-02', author: '최민우', env: 'v1', text: '배경 명도가 어두워서 텍스트가 덜 보입니다.', kind: 'revision' },
+              { id: 'D-03', author: '최민우', env: 'v1', text: 'SNS 정사각형 배너 3종도 추가로 가능할까요?', kind: 'scope_question' },
+            ],
+            draftCommentText: '', draftCommentEnv: '',
+          },
+        ],
+        handoverItems: [], changeOrders: [],
+        entitlements: [{ id: 'ent_c1', title: '일러스트 제작 정산 (100%)', type: 'milestone', amount: 450000, billed: 0, source: 'v1', requirement: '최종 시안 승인', deliveryId: 'del_c1' }],
+        invoices: [], aiDrafts: { change: null, review: null, billing: null },
+      },
+
+      proj_internal_unassigned: {
+        id: 'proj_internal_unassigned', code: 'MKT-03', title: '2027 브랜드 리브랜딩 비밀 전략 자문',
+        clientWorkspaceId: 'ws_mono', clientWorkspaceName: '모노 스튜디오',
+        providerUserId: 'u_external_consultant', providerName: '정다혜',
+        jobType: 'consulting', lifecycle: 'active', settlementStatus: 'in_progress',
+        contractStyle: '월간 자문', paymentStyle: '월말 정산', revisionPolicy: '회차 차감',
+        handoverRequired: false, termsVersion: 1, baseAmount: 3200000, dueDate: '2027-01-15',
+        aiConsent: false, aiCallsUsed: 0, aiCallLimit: 10, managerVacant: true, externalConflict: null,
+        modules: { web_preview: false, handover: false, interpreter_calc: false, materials: false, revision_counter: false },
+        members: [],
+        scopeItems: [{ id: 'sc_x1', title: '브랜드 포지셔닝 진단 보고서', dueDate: '2027-01-10', status: 'in_progress', source: 'v1' }],
+        materials: [], deliveries: [], handoverItems: [], changeOrders: [], entitlements: [], invoices: [], aiDrafts: {},
+      },
+
+      proj_seoyeon_hiring: {
+        id: 'proj_seoyeon_hiring', code: 'VID-02', title: '포트폴리오 30초 모션 영상 의뢰',
+        clientWorkspaceId: 'ws_personal', clientWorkspaceName: '개인 의뢰',
+        providerUserId: 'u_external_video', providerName: '한도윤',
+        jobType: 'design', lifecycle: 'active', settlementStatus: 'in_progress',
+        contractStyle: '간편 견적', paymentStyle: '최종 승인 후 100%', revisionPolicy: '수정 2회',
+        revisionQuota: 2, revisionUsed: 0, handoverRequired: false, termsVersion: 1, baseAmount: 550000, dueDate: '2026-12-18',
+        aiConsent: true, aiCallsUsed: 0, aiCallLimit: 10, managerVacant: false, externalConflict: null,
+        modules: { web_preview: false, handover: false, interpreter_calc: false, materials: false, revision_counter: true },
+        members: [{ userId: 'u_seoyeon', name: '김서연', title: '의뢰자', workspaceRole: '관리자', perms: { comment: true, review: true, terms: true, finance: true } }],
+        scopeItems: [{ id: 'sc_sh1', title: '30초 모션 그래픽 (1080p)', dueDate: '2026-12-18', status: 'in_review', source: 'v1' }],
+        materials: [],
+        deliveries: [{ id: 'del_sh1', scopeId: 'sc_sh1', title: '30초 모션 1차 컷', version: 'v1', fileSummary: 'portfolio_reel_v1.mp4', criteria: ['초반 5초 로고 속도'], state: 'submitted', approvedBy: null, approvedAt: null, comments: [], draftCommentText: '', draftCommentEnv: '' }],
+        handoverItems: [], changeOrders: [],
+        entitlements: [{ id: 'ent_sh1', title: '최종본 정산', type: 'milestone', amount: 550000, billed: 0, source: 'v1', requirement: '1차 컷 승인', deliveryId: 'del_sh1' }],
+        invoices: [], aiDrafts: {},
+      },
+    },
+  };
+}
+
+let state = createInitialState();
+
+/* ==========================================================================
+   Domain Calculators & Rules (100% Deterministic)
+   ========================================================================== */
+const getUser = (id = state.activeUserId) => USERS[id];
+const getUserWorkspaces = (uid = state.activeUserId) => [...USERS[uid].workspaces, ...state.extraWorkspaces.filter((w) => w.ownerUserId === uid)];
+const getCurrentWorkspace = () => getUserWorkspaces().find((w) => w.id === state.activeWorkspaceId) || getUserWorkspaces()[0];
+
+function getProjectRole(p, uid = state.activeUserId) {
+  if (!p) return { access: false, isProvider: false, member: null, perms: {} };
+  if (p.providerUserId === uid) return { access: true, isProvider: true, member: null, perms: { comment: true, review: false, terms: false, finance: true } };
+  const member = p.members.find((m) => m.userId === uid);
+  return member ? { access: true, isProvider: false, member, perms: member.perms } : { access: false, isProvider: false, member: null, perms: {} };
+}
+
+function getVisibleProjectsInWorkspace(ws = getCurrentWorkspace(), uid = state.activeUserId) {
+  const all = Object.values(state.projects);
+  return ws.kind === 'provider' ? all.filter((p) => p.providerUserId === uid) : all.filter((p) => p.clientWorkspaceId === ws.id);
+}
+
+function calcSession(ses, pol) {
+  const toMin = (s) => { const [h, m] = (s || '00:00').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+  let st = toMin(ses.actualStart), en = toMin(ses.actualEnd);
+  if (en < st) en += 1440;
+  const actualMin = Math.max(0, en - st - Number(ses.breakMin || 0));
+  const overtimeMin = Math.max(0, actualMin - pol.baseMinutes);
+  const overtimeUnits = overtimeMin > 0 ? Math.ceil(overtimeMin / pol.overtimeUnitMin) : 0;
+  const overtimeFee = overtimeUnits * pol.overtimeUnitFee;
+  const withinCapFee = Math.min(overtimeFee, pol.preAgreedCapFee);
+  const overCapFee = Math.max(0, overtimeFee - pol.preAgreedCapFee);
+  return { actualMin, overtimeMin, overtimeUnits, overtimeFee, withinCapFee, overCapFee, totalFee: pol.baseFee + overtimeFee, exceedsCap: overCapFee > 0 };
+}
+
+const deliveryStateLabel = (st) => ({ draft: '작성 중', submitted: '검수 대기', changes_requested: '수정 요청', approved: '승인 완료' }[st] || st);
+
+function getBillingCandidates(p) {
+  const list = [];
+  if (p.jobType === 'interpretation' && p.sessions) {
+    p.sessions.forEach((ses) => {
+      const c = calcSession(ses, p.ratePolicy);
+      const billed = ses.billed ? c.totalFee : 0;
+      const remaining = Math.max(0, c.totalFee - billed);
+      let status = 'eligible', blockReason = null, blockTab = 'work';
+      if (remaining === 0) status = 'exhausted';
+      else if (!ses.factVerifiedBy) { status = 'blocked'; blockReason = '현장 시간 사실 확인 대기'; }
+      else if (c.exceedsCap && !ses.overCapApprovedBy) { status = 'blocked'; blockReason = `상한 초과 ${fmtKRW(c.overCapFee)} 비용 승인 대기`; }
+      list.push({
+        id: 'cand_' + ses.id, sessionId: ses.id,
+        title: `${ses.title} (연장 ${fmtKRW(c.overtimeFee)})`,
+        source: c.exceedsCap ? '단가 v1 + 초과 합의' : '사전 단가 v1',
+        amount: c.totalFee, billed, remaining, status, blockReason, blockTab,
+        evidenceText: ses.factVerifiedBy ? `시간 확인: ${ses.factVerifiedBy}${c.exceedsCap && ses.overCapApprovedBy ? ` · 초과 승인: ${ses.overCapApprovedBy}` : ''}` : '미확인',
+      });
+    });
+    return list;
+  }
+  (p.entitlements || []).forEach((ent) => {
+    const remaining = Math.max(0, ent.amount - ent.billed);
+    let status = 'eligible', blockReason = null, blockTab = 'review', evidenceText = `${ent.source} 합의`;
+    if (remaining === 0) { status = 'exhausted'; evidenceText = '발행 완료'; }
+    else if (p.externalConflict && !p.externalConflict.resolved && p.externalConflict.targetEntId === ent.id) {
+      status = 'blocked'; blockReason = `외부 발주서 금액 충돌 (${fmtKRW(p.externalConflict.externalAmount)})`; blockTab = 'terms'; evidenceText = '충돌 확인 대기';
+    } else if (ent.type === 'deposit') {
+      status = 'eligible'; evidenceText = '합의 즉시 가능';
+    } else if (ent.type === 'milestone') {
+      const del = (p.deliveries || []).find((d) => d.id === ent.deliveryId);
+      const hoPending = ent.requireHandover && p.modules.handover && (p.handoverItems || []).some((h) => !h.done);
+      if (!del || del.state !== 'approved') { status = 'blocked'; blockReason = `${del ? del.title : '산출물'} 승인 필요`; evidenceText = del ? deliveryStateLabel(del.state) : '미제출'; }
+      else if (hoPending) { status = 'blocked'; blockReason = '배포 인수인계 미완료'; blockTab = 'work'; evidenceText = '인수인계 대기'; }
+      else { status = 'eligible'; evidenceText = `${del.version} 승인 (${del.approvedBy})`; }
+    } else if (ent.type === 'change_order') {
+      const co = (p.changeOrders || []).find((c) => c.id === ent.changeOrderId);
+      if (!co || co.status !== 'accepted') { status = 'blocked'; blockReason = '변경 합의 수락 필요'; blockTab = 'terms'; evidenceText = '미합의'; }
+      else { status = 'eligible'; evidenceText = `변경 수락 (${co.acceptedBy})`; }
+    }
+    list.push({ id: ent.id, entitlementId: ent.id, title: ent.title, source: ent.source, amount: ent.amount, billed: ent.billed, remaining, status, blockReason, blockTab, evidenceText });
+  });
+  (p.changeOrders || []).forEach((co) => {
+    if (co.status !== 'accepted') {
+      list.push({ id: 'blocked_' + co.id, title: `추가: ${co.title}`, source: '미합의 변경', amount: co.amountDelta, billed: 0, remaining: co.amountDelta, status: 'blocked', blockReason: '비용 승인자 수락 필요', blockTab: 'terms', evidenceText: '협의 중' });
+    }
+  });
+  return list;
+}
+
+function getClosureChecks(p) {
+  const checks = [];
+  if (p.jobType === 'interpretation' && p.sessions) {
+    checks.push({ label: '회차별 실제 시간 확인', ok: p.sessions.every((s) => !!s.factVerifiedBy), req: true, tab: 'work' });
+    checks.push({ label: '상한 초과 연장비 합의', ok: p.sessions.every((s) => !calcSession(s, p.ratePolicy).exceedsCap || !!s.overCapApprovedBy), req: true, tab: 'work' });
+  } else {
+    checks.push({ label: '합의 산출물 검수 승인', ok: (p.deliveries || []).length > 0 && p.deliveries.every((d) => d.state === 'approved'), req: true, tab: 'review' });
+  }
+  if (p.modules.handover) checks.push({ label: '배포 인수인계 확인', ok: p.handoverItems.every((h) => h.done), req: true, tab: 'work' });
+  checks.push({ label: '미결 변경 제안 없음', ok: !(p.changeOrders || []).some((c) => c.status === 'proposed'), req: true, tab: 'terms' });
+  const cands = getBillingCandidates(p);
+  const unbilled = cands.reduce((s, c) => s + c.remaining, 0);
+  const unpaid = p.invoices.filter((i) => i.status === 'issued').reduce((s, i) => s + i.amount, 0);
+  checks.push({ label: `청구 발행 (미청구 ${fmtKRW(unbilled)})`, ok: unbilled === 0, req: false, tab: 'billing' });
+  checks.push({ label: `입금 완료 (미수금 ${fmtKRW(unpaid)})`, ok: unpaid === 0 && p.invoices.length > 0, req: false, tab: 'billing' });
+  return checks;
+}
+
+function getInquiryActionItems(uid = state.activeUserId) {
+  const items = [];
+  state.inquiries.forEach((inq) => {
+    if (!inq.isLegacyException) return;
+    if (inq.providerUserId === uid && inq.quote.prepState === 'requested') {
+      items.push({ inquiryId: inq.id, title: inq.title, text: '기본 업무 종류 확인 요청', cta: '직군 확인' });
+    }
+    if (inq.clientUserId === uid && inq.quote.prepState === 'ready') {
+      items.push({ inquiryId: inq.id, title: inq.title, text: `직군 보완됨 (${JOB_LABELS[state.legacyProviderJobType]})`, cta: '재확인' });
+    }
+  });
+  return items;
+}
+
+/* ==========================================================================
+   Toast, Audit & Fault Injection
+   ========================================================================== */
+function pushToast(message, type = 'success', retryAction = null) {
+  const id = 't_' + Math.random().toString(36).slice(2, 8);
+  state.toasts.push({ id, message, type, retryAction });
+  while (state.toasts.length > 3) {
+    const idx = state.toasts.findIndex((t) => !t.retryAction);
+    state.toasts.splice(idx >= 0 ? idx : 0, 1);
+  }
+  render();
+  if (!retryAction) {
+    setTimeout(() => { state.toasts = state.toasts.filter((t) => t.id !== id); render(); }, 4000);
+  }
+}
+const dismissToast = (id) => { state.toasts = state.toasts.filter((t) => t.id !== id); render(); };
+const runToastRetry = (id) => {
+  const t = state.toasts.find((x) => x.id === id);
+  if (!t || !t.retryAction) return;
+  const fn = t.retryAction.run;
+  state.toasts = state.toasts.filter((x) => x.id !== id);
+  fn();
+};
+
+function addAudit(text, blocked = false) {
+  state.auditLog.unshift({ at: nowTime(), actor: getUser().name, text, blocked });
+  if (state.auditLog.length > 30) state.auditLog.pop();
+}
+
+function runGuardedMutation(label, cb) {
+  if (state.faultMode === 'network') {
+    addAudit(`[통신 오류] ${label} — 입력 보존됨`, true);
+    state.faultMode = 'none';
+    pushToast(`통신 오류로 '${label}'을 완료하지 못했습니다. 입력 내용은 보존됩니다.`, 'error', { label: '다시 시도', run: cb });
+    return false;
+  }
+  if (state.faultMode === 'conflict') {
+    addAudit(`[버전 충돌 409] ${label}`, true);
+    state.faultMode = 'none';
+    pushToast(`최신 버전이 변경되었습니다. 다시 확인 후 실행해 주세요.`, 'warn', { label: '최신 상태로 재실행', run: cb });
+    return false;
+  }
+  cb();
+  return true;
+}
+
+/* ==========================================================================
+   All Synchronized Actions
+   ========================================================================== */
+function switchUser(uid) {
+  state.activeUserId = uid;
+  const wsList = getUserWorkspaces(uid);
+  if (state.route.page !== 'project' || !wsList.some((w) => w.id === state.activeWorkspaceId)) {
+    state.activeWorkspaceId = wsList[0].id;
+  }
+  state.wsMenuOpen = false; state.actionInboxOpen = false;
+  pushToast(`${USERS[uid].name} (${USERS[uid].shortRole}) 시점으로 전환`);
+  render();
+}
+function switchWorkspace(wsId) {
+  state.activeWorkspaceId = wsId;
+  state.wsMenuOpen = false;
+  if (state.route.page === 'project') state.route = { page: 'projects', projectId: null, projectTab: 'overview', inquiryId: null };
+  addAudit(`작업 공간 이동: ${getCurrentWorkspace().name} (권한 변화 없음)`);
+  render();
+}
+function navigate(page, opts = {}) {
+  state.route = { page, projectId: opts.projectId ?? (page === 'project' ? state.route.projectId : null), projectTab: opts.projectTab ?? 'overview', inquiryId: opts.inquiryId ?? null };
+  state.wsMenuOpen = false; state.actionInboxOpen = false;
+  render();
+}
+function openProject(pid, tab = 'overview') {
+  const p = state.projects[pid];
+  if (p) {
+    const r = getProjectRole(p);
+    const list = getUserWorkspaces();
+    if (r.isProvider && list.some((w) => w.id === 'ws_my')) state.activeWorkspaceId = 'ws_my';
+    else if (list.some((w) => w.id === p.clientWorkspaceId)) state.activeWorkspaceId = p.clientWorkspaceId;
+  }
+  navigate('project', { projectId: pid, projectTab: tab });
+}
+function toggleTheme() { state.theme = state.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = state.theme; render(); }
+
+function requireEmailVerifiedForNewGrant(actionName, uid = state.activeUserId) {
+  if (!state.emailVerified[uid]) {
+    addAudit(`이메일 미확인 차단: ${actionName}`, true);
+    pushToast(`'${actionName}' 전에 ${USERS[uid].email} 소유 확인이 필요합니다.`, 'error');
+    return false;
+  }
+  return true;
+}
+function sendVerificationEmail(uid = state.activeUserId) { state.verificationMailSent[uid] = nowTime(); pushToast(`${USERS[uid].email}로 확인 메일을 보냈습니다.`); render(); }
+function confirmVerificationEmail(uid = state.activeUserId) { state.emailVerified[uid] = true; addAudit(`${USERS[uid].email} 소유 확인 완료`); pushToast('이메일 소유 확인 완료 (초대는 자동 수락되지 않음)'); render(); }
+function toggleUserEmailVerified(uid = state.activeUserId) { state.emailVerified[uid] = !state.emailVerified[uid]; pushToast(state.emailVerified[uid] ? '이메일 확인 상태로 변경' : '이메일 미확인 상태 (신규 권한 차단)', 'warn'); render(); }
+function updateAccountDefaultJobType(v) { USERS[state.activeUserId].defaultJobType = v || null; addAudit(`계정 기본 직군 변경 → ${v ? JOB_LABELS[v] : '미설정'} (기존 거래 불변)`); pushToast('계정 기본 직군 저장 (기존 거래 직군 유지)'); render(); }
+
+function handleCreateWorkspace(e) {
+  e.preventDefault();
+  if (!requireEmailVerifiedForNewGrant('새 의뢰 공간 생성')) return;
+  const fd = new FormData(e.target);
+  const name = String(fd.get('ws_name') || '').trim();
+  if (!name) return;
+  runGuardedMutation('작업 공간 생성', () => {
+    const id = 'ws_c_' + Date.now();
+    state.extraWorkspaces.push({ id, kind: 'client', name, role: '소유자', subtitle: String(fd.get('ws_type') || '의뢰 공간'), ownerUserId: state.activeUserId });
+    state.activeWorkspaceId = id; state.modal = null;
+    addAudit(`새 의뢰 공간 생성: ${name}`); pushToast(`'${name}' 생성 완료`); render();
+  });
+}
+
+function toggleProjectModule(pid, modId) {
+  const p = state.projects[pid];
+  if (!getProjectRole(p).isProvider) return pushToast('담당 프리랜서만 도구를 구성할 수 있습니다.', 'warn');
+  p.modules[modId] = !p.modules[modId];
+  if (modId === 'handover' && p.modules[modId] && !p.handoverItems.length) p.handoverItems.push({ id: 'ho_x', title: '최종 산출물 원본 및 가이드 전달', done: false, confirmedBy: null });
+  if (modId === 'materials' && p.modules[modId] && !p.materials.length) p.materials.push({ id: 'mat_x', title: '작업 착수 자료', dueDate: '12.12', state: 'submitted', fileName: 'brief.zip', note: '충분성 확인 대기' });
+  addAudit(`${p.code} 도구 '${MODULE_META[modId].name}' ${p.modules[modId] ? 'ON' : 'OFF'}`);
+  render();
+}
+
+function toggleMemberPerm(pid, mUid, key) {
+  const p = state.projects[pid];
+  const r = getProjectRole(p);
+  if (!r.isProvider && !(r.member && r.member.workspaceRole === '관리자')) return pushToast('관리자 권한이 필요합니다.', 'error');
+  const m = p.members.find((x) => x.userId === mUid);
+  if (!m) return;
+  if (!m.perms[key] && !requireEmailVerifiedForNewGrant(`${m.name} '${PERM_LABELS[key]}' 부여`, mUid)) return;
+  m.perms[key] = !m.perms[key];
+  addAudit(`${p.code} ${m.name} '${PERM_LABELS[key]}' ${m.perms[key] ? '부여' : '해제'}`);
+  render();
+}
+
+function applyPermissionPreset(pid, preset) {
+  const p = state.projects[pid];
+  p.members.forEach((m, i) => {
+    m.perms = preset === 'single'
+      ? (i === 0 ? { comment: true, review: true, terms: true, finance: true } : { comment: true, review: false, terms: false, finance: false })
+      : (i === 0 ? { comment: true, review: true, terms: true, finance: true } : { comment: true, review: true, terms: false, finance: false });
+  });
+  addAudit(`${p.code} 권한 프리셋: ${preset === 'single' ? '1명 겸임' : '실무·비용 분리'}`);
+  pushToast(preset === 'single' ? '1명 겸임 구성 적용' : '실무 검수 · 비용 합의 분리 적용');
+  render();
+}
+
+function simulateManagerRemoval(pid) {
+  const p = state.projects[pid];
+  p.members = p.members.filter((m) => m.workspaceRole !== '관리자');
+  p.managerVacant = true; state.modal = null;
+  addAudit(`${p.code} 관리자 제거 → 공석 (본문 자동 열람 차단)`, true);
+  pushToast('관리자 공석 상태. 타 관리자의 자동 본문 열람은 차단됩니다.', 'warn');
+  render();
+}
+
+function recoverProjectManager(pid) {
+  if (!requireEmailVerifiedForNewGrant('프로젝트 관리자 회복')) return;
+  const p = state.projects[pid];
+  runGuardedMutation('담당자 교체 (권한 회복)', () => {
+    p.managerVacant = false;
+    if (!p.members.some((m) => m.userId === 'u_jihoon')) {
+      p.members.unshift({ userId: 'u_jihoon', name: '박지훈', title: '지정 관리자', workspaceRole: '관리자', perms: { comment: true, review: true, terms: true, finance: true } });
+    }
+    addAudit(`${p.code} 본문 비노출 권한 회복 완료 → 박지훈 지정`);
+    pushToast('새 프로젝트 관리자를 지정했습니다.');
+    render();
+  });
+}
+
+function registerExternalContractConflict(pid) {
+  const p = state.projects[pid];
+  runGuardedMutation('외부 발주서 PDF 대조', () => {
+    p.externalConflict = { docName: '발주서_PO2026-12.pdf', itemTitle: '2차 잔금 (30%)', targetEntId: 'ent_a3', currentAmount: 1800000, externalAmount: 2000000, resolved: false, resolution: null };
+    addAudit(`${p.code} 외부 발주서 충돌 감지 → 2차 잔금만 확인 대기`);
+    pushToast('2차 잔금 금액 충돌 감지. 해당 항목만 청구 대기 처리되었습니다.', 'warn');
+    render();
+  });
+}
+
+function resolveExternalConflict(pid, choice) {
+  const p = state.projects[pid];
+  const r = getProjectRole(p);
+  if (r.isProvider || !r.perms.terms) return pushToast('조건·비용 합의 권한자만 확정할 수 있습니다.', 'error');
+  const cf = p.externalConflict;
+  runGuardedMutation('충돌 기준 확정', () => {
+    cf.resolved = true;
+    if (choice === 'adopt_external') {
+      p.termsVersion += 1;
+      const ent = p.entitlements.find((e) => e.id === cf.targetEntId);
+      if (ent) { ent.amount = cf.externalAmount; ent.source = `v${p.termsVersion}`; }
+      p.baseAmount += (cf.externalAmount - cf.currentAmount);
+      cf.resolution = `발주서 기준(${fmtKRW(cf.externalAmount)}) 채택 · 조건 v${p.termsVersion}`;
+    } else {
+      cf.resolution = `수락 조건 v${p.termsVersion}(${fmtKRW(cf.currentAmount)}) 유지`;
+    }
+    addAudit(`${p.code} 충돌 해결: ${cf.resolution}`);
+    pushToast(cf.resolution);
+    render();
+  });
+}
+
+function submitMaterial(pid, mid) {
+  const m = state.projects[pid].materials.find((x) => x.id === mid);
+  runGuardedMutation('자료 제출', () => { m.state = 'submitted'; m.note = '제출됨 · 충분성 확인 대기'; addAudit(`자료 제출: ${m.title}`); pushToast('자료 제출 완료'); render(); });
+}
+function judgeMaterial(pid, mid, dec) {
+  if (!getProjectRole(state.projects[pid]).isProvider) return pushToast('담당 프리랜서만 확인 가능합니다.', 'error');
+  const m = state.projects[pid].materials.find((x) => x.id === mid);
+  runGuardedMutation('자료 충분성 확인', () => { m.state = dec; m.note = dec === 'sufficient' ? `충분 확인 (${nowTime()})` : '보완 요청됨 (벡터 원본 누락)'; addAudit(`자료 ${m.title}: ${dec}`); pushToast(dec === 'sufficient' ? '자료 충분성 확인 완료' : '보완 요청 전달'); render(); });
+}
+
+function submitDelivery(pid, did) {
+  const p = state.projects[pid], del = p.deliveries.find((d) => d.id === did);
+  runGuardedMutation('납품 제출', () => {
+    if (del.state === 'changes_requested') del.version = del.version === 'v1' ? 'v2' : 'v1.3';
+    del.state = 'submitted'; addAudit(`${p.code} ${del.title} ${del.version} 제출`); pushToast(`${del.version} 검수 요청 제출`); render();
+  });
+}
+function sendReviewReminder(pid, did) {
+  const del = state.projects[pid].deliveries.find((d) => d.id === did);
+  del.reminderCount = (del.reminderCount || 0) + 1;
+  addAudit(`${state.projects[pid].code} 검수 기한 경과 알림 (${del.reminderCount}회 · 자동 승인 없음)`);
+  pushToast(`검수 알림 발송 (${del.reminderCount}회). 자동 승인되지 않습니다.`, 'warn');
+  render();
+}
+function submitSubsequentVersion(pid, did) {
+  const p = state.projects[pid], del = p.deliveries.find((d) => d.id === did);
+  runGuardedMutation('후속 버전 제출', () => {
+    del.prevApprovedNote = `${del.version} 승인 보존 (${del.approvedBy})`;
+    del.version = del.version === 'v1.2' ? 'v1.3' : del.version + '.1';
+    del.buildId = 'build-2419-patch'; del.state = 'submitted'; del.reviewOverdue = false;
+    addAudit(`${p.code} 새 버전 ${del.version} 제출 (기발행 청구·타 승인 보존)`);
+    pushToast(`${del.version} 제출 완료. 과거 발행 청구서는 유지됩니다.`); render();
+  });
+}
+
+function addReviewComment(e, pid, did) {
+  e.preventDefault();
+  const p = state.projects[pid], r = getProjectRole(p);
+  if (!r.isProvider && !r.perms.comment) return pushToast('의견 작성 권한이 없습니다.', 'error');
+  const del = p.deliveries.find((d) => d.id === did);
+  const fd = new FormData(e.target);
+  const text = String(fd.get('comment_text') || del.draftCommentText || '').trim();
+  const env = String(fd.get('comment_env') || del.draftCommentEnv || '웹').trim();
+  del.draftCommentText = text; del.draftCommentEnv = env;
+  if (!text) return;
+  runGuardedMutation('의견 등록', () => {
+    del.comments.push({ id: 'C-' + (101 + del.comments.length), author: getUser().name, env, text, kind: 'comment' });
+    del.draftCommentText = ''; del.draftCommentEnv = '';
+    if (p.aiDrafts.review) p.aiDrafts.review.stale = true;
+    addAudit(`${p.code} 댓글 추가 (승인·수정 차감 별개)`);
+    pushToast('의견 등록 완료'); render();
+  });
+}
+
+function decideDelivery(pid, did, dec) {
+  const p = state.projects[pid], r = getProjectRole(p);
+  if (r.isProvider) return pushToast('프리랜서는 고객 대신 승인할 수 없습니다.', 'error');
+  if (!r.perms.review) return pushToast('품질 검수 권한이 없습니다.', 'error');
+  const del = p.deliveries.find((d) => d.id === did);
+  runGuardedMutation(dec === 'approved' ? '납품 승인' : '수정 요청', () => {
+    del.state = dec; state.modal = null;
+    if (dec === 'approved') {
+      del.approvedBy = getUser().name; del.approvedAt = nowTime();
+      const sc = p.scopeItems.find((s) => s.id === del.scopeId); if (sc) sc.status = 'done';
+      addAudit(`${p.code} ${del.title} ${del.version} 승인 (${getUser().name})`);
+      pushToast(`${del.version} 승인 확정`);
+    } else {
+      if (p.modules.revision_counter) p.revisionUsed = (p.revisionUsed || 0) + 1;
+      addAudit(`${p.code} ${del.title} 공식 수정 요청`);
+      pushToast('공식 수정 요청 전달', 'warn');
+    }
+    render();
+  });
+}
+
+function toggleHandover(pid, hid) {
+  const h = state.projects[pid].handoverItems.find((x) => x.id === hid);
+  h.done = !h.done; h.confirmedBy = h.done ? `${getUser().name} (${nowTime()})` : null;
+  render();
+}
+
+function proposeChangeOrder(pid, cid) {
+  const p = state.projects[pid], co = p.changeOrders.find((c) => c.id === cid);
+  const a = document.getElementById('co_amt_' + cid), s = document.getElementById('co_sch_' + cid), af = document.getElementById('co_after_' + cid);
+  if (a) co.amountDelta = Number(a.value) || co.amountDelta;
+  if (s) co.scheduleDelta = s.value || co.scheduleDelta;
+  if (af) co.afterScope = af.value || co.afterScope;
+  runGuardedMutation('변경 제안 발송', () => { co.status = 'proposed'; addAudit(`${p.code} 변경안 '${co.title}' 발송`); pushToast('변경 제안 발송 완료'); render(); });
+}
+
+function acceptChangeOrder(pid, cid) {
+  const p = state.projects[pid], r = getProjectRole(p);
+  if (r.isProvider || !r.perms.terms) {
+    const owner = p.members.find((m) => m.perms.terms)?.name || '관리자';
+    addAudit(`권한 차단: ${getUser().name} 변경 비용 수락 거절`, true);
+    return pushToast(`조건·비용 합의 권한이 필요합니다 (담당: ${owner}).`, 'error');
+  }
+  const co = p.changeOrders.find((c) => c.id === cid);
+  if (co.status === 'accepted') return;
+  runGuardedMutation('변경 합의 수락', () => {
+    co.status = 'accepted'; co.acceptedBy = getUser().name; co.acceptedAt = nowTime();
+    p.termsVersion += 1; p.dueDate = '2026-12-25';
+    p.scopeItems.push({ id: 'sc_' + co.id, title: co.title, dueDate: '2026-12-25', status: 'in_progress', source: `v${p.termsVersion}` });
+    if (!p.entitlements.some((e) => e.changeOrderId === co.id)) {
+      p.entitlements.push({ id: 'ent_' + co.id, changeOrderId: co.id, title: `추가: ${co.title}`, type: 'change_order', amount: co.amountDelta, billed: 0, source: `v${p.termsVersion}`, requirement: '변경 수락 완료' });
+    }
+    if (p.aiDrafts.change) p.aiDrafts.change.stale = true;
+    addAudit(`${p.code} 변경 수락 (${getUser().name}) → v${p.termsVersion}`);
+    pushToast(`조건 v${p.termsVersion} 및 청구 권리(+${fmtKRW(co.amountDelta)}) 반영`);
+    render();
+  });
+}
+
+function updateSessionTime(pid, sid, field, val) {
+  const ses = state.projects[pid].sessions.find((s) => s.id === sid);
+  ses[field] = field === 'breakMin' ? Number(val || 0) : val;
+  if (ses.factVerifiedBy) { ses.factVerifiedBy = null; ses.overCapApprovedBy = null; pushToast('시간 수정됨 · 현장 재확인 필요', 'warn'); }
+  render();
+}
+
+function verifySessionFact(pid, sid) {
+  const p = state.projects[pid], r = getProjectRole(p);
+  if (r.isProvider || !r.perms.review) return pushToast('현장 사실 확인 권한이 필요합니다.', 'error');
+  const ses = p.sessions.find((s) => s.id === sid);
+  const c = calcSession(ses, p.ratePolicy);
+  runGuardedMutation('실제 시간 사실 확인', () => {
+    ses.factVerifiedBy = getUser().name; ses.factVerifiedAt = nowTime();
+    addAudit(`${p.code} ${ses.title} 실제 ${c.actualMin}분 확인`);
+    pushToast(c.exceedsCap ? `시간 확인 완료. 상한 초과 ${fmtKRW(c.overCapFee)}은 비용 승인 필요` : `시간 확인 완료 (${fmtKRW(c.totalFee)} 청구 가능)`);
+    render();
+  });
+}
+
+function approveSessionOverCap(pid, sid) {
+  const p = state.projects[pid], r = getProjectRole(p), ses = p.sessions.find((s) => s.id === sid), c = calcSession(ses, p.ratePolicy);
+  if (r.isProvider || !r.perms.terms) {
+    const owner = p.members.find((m) => m.perms.terms)?.name || '관리자';
+    addAudit(`권한 차단: ${getUser().name} 상한 초과비 승인 거절`, true);
+    return pushToast(`상한 초과 연장비(${fmtKRW(c.overCapFee)})는 비용 승인자(${owner})만 승인 가능합니다.`, 'error');
+  }
+  if (!ses.factVerifiedBy) return pushToast('현장 시간 확인이 먼저 필요합니다.', 'warn');
+  runGuardedMutation('상한 초과 연장비 승인', () => {
+    ses.overCapApprovedBy = getUser().name; ses.overCapApprovedAt = nowTime();
+    addAudit(`${p.code} 상한 초과비 ${fmtKRW(c.overCapFee)} 승인 (${getUser().name})`);
+    pushToast(`초과비 승인 완료 · ${fmtKRW(c.totalFee)} 청구 가능`);
+    render();
+  });
+}
+
+function issueSelectedFromTable(pid) {
+  const chks = [...document.querySelectorAll('.bill-chk:checked')].map((el) => el.dataset.cid);
+  issueInvoiceForItems(pid, chks);
+}
+
+function openInvoiceConfirmSheet(pid) {
+  const chks = [...document.querySelectorAll('.bill-chk:checked')].map((el) => el.dataset.cid);
+  if (!chks.length) return pushToast('청구할 항목을 선택해 주세요.', 'warn');
+  state.modal = { type: 'confirm_invoice', projectId: pid, selectedIds: chks };
+  render();
+}
+
+function issueInvoiceForItems(pid, selectedIds) {
+  const p = state.projects[pid];
+  if (!getProjectRole(p).isProvider) return pushToast('담당 프리랜서만 발행 가능합니다.', 'error');
+  const cands = getBillingCandidates(p).filter((c) => selectedIds.includes(c.id) && c.status === 'eligible' && c.remaining > 0);
+  if (!cands.length) return pushToast('발행 가능한 항목이 없습니다.', 'warn');
+  runGuardedMutation('청구서 발행', () => {
+    const total = cands.reduce((s, c) => s + c.remaining, 0);
+    const num = `INV-2026-${String(101 + p.invoices.length).padStart(3, '0')}`;
+    p.invoices.push({ id: 'inv_' + Date.now(), number: num, issuedAt: nowTime(), dueDate: '2026-12-20', items: cands.map((c) => ({ title: c.title, amount: c.remaining, evidence: c.evidenceText })), amount: total, status: 'issued', paidAt: null });
+    cands.forEach((c) => {
+      if (c.sessionId) p.sessions.find((s) => s.id === c.sessionId).billed = true;
+      else if (c.entitlementId) { const e = p.entitlements.find((x) => x.id === c.entitlementId); if (e) e.billed = e.amount; }
+    });
+    p.settlementStatus = 'in_progress'; state.modal = null;
+    addAudit(`${p.code} ${num} 발행 (${fmtKRW(total)})`);
+    pushToast(`${num} (${fmtKRW(total)}) 발행 완료`); render();
+  });
+}
+
+function recordPayment(pid, invId) {
+  const p = state.projects[pid], inv = p.invoices.find((i) => i.id === invId);
+  if (!inv || inv.status === 'paid') return;
+  runGuardedMutation('입금 기록', () => {
+    inv.status = 'paid'; inv.paidAt = nowTime();
+    const unbilled = getBillingCandidates(p).reduce((s, c) => s + c.remaining, 0);
+    const unpaid = p.invoices.filter((i) => i.status === 'issued').reduce((s, i) => s + i.amount, 0);
+    if (unbilled === 0 && unpaid === 0) p.settlementStatus = 'settled';
+    addAudit(`${p.code} ${inv.number} 입금 완료 (${fmtKRW(inv.amount)})`);
+    pushToast(`${inv.number} 입금 기록 완료`); render();
+  });
+}
+
+function closeProjectWork(pid) {
+  const p = state.projects[pid];
+  const miss = getClosureChecks(p).filter((c) => c.req && !c.ok);
+  if (miss.length) return pushToast(`미완료 항목: ${miss[0].label}`, 'warn');
+  runGuardedMutation('업무 종료', () => {
+    p.lifecycle = 'work_closed';
+    const unpaid = p.invoices.filter((i) => i.status === 'issued').reduce((s, i) => s + i.amount, 0);
+    addAudit(`${p.code} 업무 종료 (${unpaid > 0 ? `미수금 ${fmtKRW(unpaid)} 추적` : '정산 확인'})`);
+    pushToast(unpaid > 0 ? `업무 종료 완료 (미수금 ${fmtKRW(unpaid)} 별도 추적)` : '업무 종료 완료'); render();
+  });
+}
+
+function sendNormalQuote(e, inqId) {
+  e.preventDefault();
+  const inq = state.inquiries.find((x) => x.id === inqId);
+  const fd = new FormData(e.target);
+  const jobType = String(fd.get('jobType') || '').trim();
+  const amount = Number(fd.get('amount') || 0);
+  const dueDate = String(fd.get('dueDate') || '2026-12-28');
+  const paymentRule = String(fd.get('paymentRule') || '').trim();
+  const reviewBasis = String(fd.get('reviewBasis') || '').trim();
+  const revisionQuota = Number(fd.get('revisionQuota') || 2);
+  inq.quoteDraft = { jobType, amount: String(amount || ''), dueDate, paymentRule, reviewBasis, revisionQuota: String(revisionQuota) };
+  const miss = [];
+  if (!jobType) miss.push('거래 분류');
+  if (!amount) miss.push('금액');
+  if (!paymentRule) miss.push('지급 구조');
+  if (!reviewBasis) miss.push('검수 기준');
+  if (miss.length) { addAudit(`견적 발송 차단: ${miss.join(', ')} 누락`, true); pushToast(`필수 항목 누락: ${miss.join(', ')}`, 'error'); render(); return; }
+  runGuardedMutation('견적 발송', () => {
+    inq.status = 'quoted';
+    inq.quote = { version: 1, jobType, amount, dueDate, paymentRule, reviewBasis, revisionQuota, contractMode: '견적 조건 합의', handoverRequired: false, acceptedAt: null };
+    inq.messages.push({ at: nowTime(), actor: getUser().name, text: `견적 v1 (${JOB_LABELS[jobType]} · ${fmtKRW(amount)}) 발송` });
+    addAudit(`견적 v1 발송 완료: ${inq.title}`); pushToast('견적 v1 발송 완료'); render();
+  });
+}
+
+function acceptNormalQuote(inqId) {
+  const inq = state.inquiries.find((x) => x.id === inqId);
+  if (state.activeUserId !== inq.clientUserId) return pushToast(`${inq.clientName}님만 수락 가능합니다.`, 'error');
+  if (!requireEmailVerifiedForNewGrant('견적 수락')) return;
+  runGuardedMutation('견적 수락', () => {
+    const pid = 'proj_from_' + inq.id;
+    inq.status = 'contracted'; inq.quote.acceptedAt = nowTime(); inq.linkedProjectId = pid;
+    state.projects[pid] = {
+      id: pid, code: 'NEW-01', title: inq.title, clientWorkspaceId: inq.clientWorkspaceId, clientWorkspaceName: inq.clientWorkspaceName,
+      providerUserId: inq.providerUserId, providerName: inq.providerName, jobType: inq.quote.jobType,
+      lifecycle: 'active', settlementStatus: 'in_progress', contractStyle: inq.quote.contractMode, paymentStyle: inq.quote.paymentRule,
+      revisionPolicy: `수정 ${inq.quote.revisionQuota}회`, revisionQuota: inq.quote.revisionQuota, revisionUsed: 0, handoverRequired: false,
+      termsVersion: 1, baseAmount: inq.quote.amount, dueDate: inq.quote.dueDate, aiConsent: true, aiCallsUsed: 0, aiCallLimit: 10, managerVacant: false, externalConflict: null,
+      modules: { web_preview: inq.quote.jobType === 'dev', handover: false, interpreter_calc: false, materials: true, revision_counter: true },
+      members: [{ userId: inq.clientUserId, name: inq.clientName, title: '관리자', workspaceRole: '관리자', perms: { comment: true, review: true, terms: true, finance: true } }],
+      scopeItems: [{ id: 'sc_n1', title: inq.title, dueDate: inq.quote.dueDate, status: 'in_progress', source: 'v1' }],
+      materials: [{ id: 'mat_n1', title: '초기 시안 자료', dueDate: '12.12', state: 'submitted', fileName: 'ui_figma.link', note: '충분성 확인 대기' }],
+      deliveries: [{ id: 'del_n1', scopeId: 'sc_n1', title: '1차 결과물', version: 'v1', criteria: [inq.quote.reviewBasis], state: 'draft', comments: [], draftCommentText: '', draftCommentEnv: '' }],
+      handoverItems: [], changeOrders: [], entitlements: [{ id: 'ent_n1', title: inq.quote.paymentRule, type: inq.quote.paymentRule.includes('선금') ? 'deposit' : 'milestone', amount: inq.quote.amount, billed: 0, source: 'v1', deliveryId: 'del_n1' }],
+      invoices: [], aiDrafts: {},
+    };
+    addAudit(`견적 수락 → 프로젝트 생성 (${inq.title})`); pushToast('프로젝트가 생성되었습니다.'); openProject(pid, 'overview');
+  });
+}
+
+function attemptLegacyAccept(inqId) {
+  const inq = state.inquiries.find((x) => x.id === inqId);
+  if (state.activeUserId !== inq.clientUserId) return pushToast(`${inq.clientName}님만 수락 가능합니다.`, 'error');
+  if (!state.legacyProviderJobType) { addAudit('레거시 견적 수락 차단: 기본 직군 누락', true); pushToast('전문가 기본 직군 미설정 — 수락되지 않았습니다.', 'warn'); render(); return; }
+  runGuardedMutation('기존 견적 수락', () => {
+    inq.quote.prepState = 'contracted'; inq.quote.acceptedJobType = state.legacyProviderJobType; inq.status = 'contracted';
+    const pid = 'proj_legacy_ok'; inq.linkedProjectId = pid;
+    state.projects[pid] = {
+      id: pid, code: 'LEG-01', title: inq.title.replace(' (기존 견적)', ''), clientWorkspaceId: inq.clientWorkspaceId, clientWorkspaceName: inq.clientWorkspaceName,
+      providerUserId: inq.providerUserId, providerName: inq.providerName, jobType: state.legacyProviderJobType,
+      lifecycle: 'active', settlementStatus: 'in_progress', contractStyle: '기존 견적 보완', paymentStyle: inq.quote.paymentRule,
+      revisionPolicy: '수정 2회', revisionQuota: 2, revisionUsed: 0, handoverRequired: false, termsVersion: 1, baseAmount: inq.quote.amount, dueDate: inq.quote.dueDate,
+      aiConsent: true, aiCallsUsed: 0, aiCallLimit: 10, managerVacant: false, externalConflict: null,
+      modules: { web_preview: false, handover: false, interpreter_calc: false, materials: false, revision_counter: true },
+      members: [{ userId: inq.clientUserId, name: inq.clientName, title: '관리자', workspaceRole: '관리자', perms: { comment: true, review: true, terms: true, finance: true } }],
+      scopeItems: [{ id: 'sc_l1', title: '3단 리플렛 인쇄용 편집', dueDate: inq.quote.dueDate, status: 'in_progress', source: 'v1' }],
+      materials: [], deliveries: [{ id: 'del_l1', scopeId: 'sc_l1', title: '인쇄용 PDF', version: 'v1', criteria: ['CMYK 도련 3mm'], state: 'draft', comments: [], draftCommentText: '', draftCommentEnv: '' }],
+      handoverItems: [], changeOrders: [], entitlements: [{ id: 'ent_l1', title: '리플렛 정산 (100%)', type: 'milestone', amount: inq.quote.amount, billed: 0, source: 'v1', deliveryId: 'del_l1' }],
+      invoices: [], aiDrafts: {},
+    };
+    addAudit(`기존 견적 보완 수락 완료 (${JOB_LABELS[state.legacyProviderJobType]})`); pushToast('견적 수락 및 프로젝트 생성 완료'); openProject(pid, 'overview');
+  });
+}
+
+function requestLegacyJobTypeFix(inqId) {
+  const inq = state.inquiries.find((x) => x.id === inqId);
+  runGuardedMutation('직군 보완 요청', () => {
+    inq.quote.prepState = 'requested'; inq.quote.requestedAt = nowTime();
+    inq.messages.push({ at: nowTime(), actor: getUser().name, text: '견적 v1 수락을 위해 기본 업무 종류 확인을 요청했습니다.' });
+    addAudit('레거시 견적 직군 보완 요청 (의뢰 보완함 등록)'); pushToast('보완 요청 전달 완료'); render();
+  });
+}
+
+function confirmLegacyJobType(e, inqId) {
+  e.preventDefault();
+  const inq = state.inquiries.find((x) => x.id === inqId);
+  if (state.activeUserId !== inq.providerUserId) return pushToast('전문가 본인만 설정할 수 있습니다.', 'error');
+  const chosen = String(new FormData(e.target).get('legacy_job_type') || '').trim();
+  if (!chosen) return pushToast('업무 종류를 선택해 주세요.', 'warn');
+  runGuardedMutation('기본 직군 보완', () => {
+    state.legacyProviderJobType = chosen; inq.quote.prepState = 'ready'; inq.quote.confirmedAt = nowTime(); inq.quote.readinessRevision += 1;
+    inq.messages.push({ at: nowTime(), actor: getUser().name, text: `기본 업무 종류(${JOB_LABELS[chosen]}) 저장 완료. 견적을 다시 확인해 주세요.` });
+    addAudit(`레거시 직군 보완 완료 (${JOB_LABELS[chosen]} · 미수락 유지)`); pushToast('저장 완료. 고객 재확인 대기'); render();
+  });
+}
+
+/* Quiet Inline Assist Handlers (Un-slopped HITL AI) */
+function toggleProjectAiConsent(pid) {
+  const p = state.projects[pid]; p.aiConsent = !p.aiConsent;
+  if (!p.aiConsent) p.aiDrafts = { change: null, review: null, billing: null };
+  addAudit(`${p.code} 외부 AI 처리: ${p.aiConsent ? '허용' : '차단'}`); render();
+}
+
+function triggerInquiryAI(inqId) {
+  const inq = state.inquiries.find((x) => x.id === inqId);
+  if (state.faultMode === 'ai_down') { inq.aiDraft = { failed: true }; render(); return; }
+  inq.aiDraft = {
+    failed: false,
+    scopeRead: `근거: 의뢰 본문 · 첨부(${inq.attachments.join(', ')}) · 대화 ${inq.messages.length}건 (타 고객 단가 제외)`,
+    items: [
+      { id: 'q1', checked: true, text: '디자인 시안 전달 확정일을 지정할 수 있을까요?', cite: '대화 10:30' },
+      { id: 'q2', checked: true, text: '만료 알림 기준 시점(3일 전/24시간 전)과 OS 범위 확인 부탁드립니다.', cite: '의뢰 본문' },
+      { id: 'q3', checked: true, text: '지급 구조(선금 여부)와 검수 승인자를 먼저 맞출까요?', cite: '지급 조건 미기재' },
+    ],
+  };
+  render();
+}
+function applyInquiryAI(inqId) {
+  const inq = state.inquiries.find((x) => x.id === inqId);
+  const chosen = [];
+  inq.aiDraft.items.forEach((it) => {
+    const c = document.getElementById('ai_inq_chk_' + it.id), t = document.getElementById('ai_inq_txt_' + it.id);
+    if (c && c.checked && t && t.value.trim()) chosen.push('• ' + t.value.trim());
+  });
+  if (!chosen.length) return pushToast('항목을 선택해 주세요.', 'warn');
+  inq.draftMsg = `견적 전 확인 요청드립니다.\n${chosen.join('\n')}`;
+  inq.aiDraft = null; pushToast('입력창에 채웠습니다. 확인 후 전송해 주세요.'); render();
+}
+function sendInquiryMessage(e, inqId) {
+  e.preventDefault();
+  const inq = state.inquiries.find((x) => x.id === inqId);
+  const text = String(new FormData(e.target).get('msg') || inq.draftMsg || '').trim();
+  inq.draftMsg = text; if (!text) return;
+  runGuardedMutation('메시지 전송', () => { inq.messages.push({ at: nowTime(), actor: getUser().name, text }); inq.draftMsg = ''; pushToast('전송 완료'); render(); });
+}
+
+function triggerProjectAI(pid, kind) {
+  const p = state.projects[pid];
+  if (p.aiConsent === false) { p.aiDrafts[kind] = { failed: true, blockedByConsent: true }; render(); return; }
+  if ((p.aiCallsUsed || 0) >= (p.aiCallLimit || 10)) { p.aiDrafts[kind] = { failed: true, blockedByBudget: true }; render(); return; }
+  if (state.faultMode === 'ai_down') { p.aiDrafts[kind] = { failed: true }; render(); return; }
+  p.aiCallsUsed = (p.aiCallsUsed || 0) + 1;
+
+  if (kind === 'change') {
+    p.aiDrafts.change = {
+      failed: false, stale: false,
+      scopeRead: `근거: 조건 v${p.termsVersion}, 댓글 C-103 (비밀번호·타 고객 단가 제외)`,
+      summary: 'v1은 카드 결제 1종만 포함. 카카오페이 간편결제는 별도 PG 연동이 필요한 추가 합의 후보입니다.',
+      suggestedAfter: '카드 일반 결제 + 카카오페이 간편결제 API 및 취소 웹훅 추가',
+      suggestedSchedule: '+3일 (12.25)',
+    };
+  } else if (kind === 'review') {
+    p.aiDrafts.review = p.id === 'proj_a'
+      ? { failed: false, stale: false, scopeRead: '근거: 1차 납품 v1.2 댓글 3건 · 조건 v1', groups: [
+          { id: 'rg1', checked: true, kind: 'task', text: '중복 병합: 모바일 결제 버튼 하단 겹침 수정', cite: 'C-101, C-102 · 포함 버그' },
+          { id: 'rg2', checked: true, kind: 'change', text: '범위 밖 후보: 카카오페이 간편결제 추가', cite: 'C-103 vs v1' },
+        ] }
+      : { failed: false, stale: false, scopeRead: '근거: 시안 v1 댓글 3건 · 견적 v1', groups: [
+          { id: 'rg1', checked: true, kind: 'task', text: '중복 병합: 배경 톤 밝게 조정 (수정 1회)', cite: 'D-01, D-02' },
+          { id: 'rg2', checked: true, kind: 'change', text: '범위 밖 후보: SNS 배너 3종 추가 제작', cite: 'D-03 vs v1' },
+        ] };
+  } else if (kind === 'billing') {
+    const cands = getBillingCandidates(p);
+    p.aiDrafts.billing = {
+      failed: false,
+      scopeRead: `근거: 조건 v${p.termsVersion} · 지급 약정 ${cands.length}건 · 기발행 ${p.invoices.length}건`,
+      eligibleSum: cands.filter((c) => c.status === 'eligible').reduce((s, c) => s + c.remaining, 0),
+      blockedItems: cands.filter((c) => c.status === 'blocked').map((b) => ({ title: b.title, reason: b.blockReason })),
+    };
+  }
+  addAudit(`${p.code} 정리 초안 생성 (${kind})`); render();
+}
+
+function applyChangeAI(pid, cid) {
+  const p = state.projects[pid], co = p.changeOrders.find((c) => c.id === cid);
+  co.afterScope = document.getElementById('ai_co_after')?.value || p.aiDrafts.change.suggestedAfter;
+  co.scheduleDelta = document.getElementById('ai_co_sch')?.value || p.aiDrafts.change.suggestedSchedule;
+  p.aiDrafts.change = null; pushToast('변경 초안에 반영 (금액·발송은 직접 확정)'); render();
+}
+
+function applyReviewAI(pid) {
+  const p = state.projects[pid];
+  let t = 0, c = 0;
+  p.aiDrafts.review.groups.forEach((g) => {
+    const chk = document.getElementById('ai_rv_chk_' + g.id), txt = document.getElementById('ai_rv_txt_' + g.id);
+    if (!chk || !chk.checked || !txt) return;
+    if (g.kind === 'task') { p.scopeItems.push({ id: 'sc_ai_' + Date.now() + t, title: txt.value.trim(), dueDate: p.dueDate, status: 'in_progress', source: '검수 반영' }); t++; }
+    else if (!p.changeOrders.some((x) => x.title.includes(txt.value.slice(0, 6)))) {
+      p.changeOrders.push({ id: 'co_ai_' + Date.now(), title: txt.value.replace('범위 밖 후보: ', ''), baseTermsVersion: p.termsVersion, beforeScope: '기존 범위', afterScope: txt.value, reason: g.cite, amountDelta: 250000, scheduleDelta: '+2일', status: 'draft', acceptedBy: null, acceptedAt: null });
+      c++;
+    }
+  });
+  p.aiDrafts.review = null; pushToast(`작업 ${t}건${c ? `, 변경 초안 ${c}건` : ''} 반영`); render();
+}
+
+/* ==========================================================================
+   Rendering — Notion-Clean Shell & Pages
+   ========================================================================== */
+function renderSidebar() {
+  const user = getUser(), wsList = getUserWorkspaces(), ws = getCurrentWorkspace();
+  const vis = getVisibleProjectsInWorkspace(ws);
+  const openInq = state.inquiries.filter((i) => ws.kind === 'provider' ? i.providerUserId === user.id && i.status !== 'contracted' : i.clientWorkspaceId === ws.id && i.status !== 'contracted').length;
+
+  return `
+  <aside class="sidebar">
+    <div class="ws-wrap">
+      <button class="ws-btn" onclick="state.wsMenuOpen=!state.wsMenuOpen;render()">
+        <span class="ws-mark ${ws.kind === 'client' ? 'client' : ''}">${ws.name.slice(0, 1)}</span>
+        <span class="ws-title">${ws.name}</span>
+        ${IC.chev}
+      </button>
+      ${state.wsMenuOpen ? `
+        <div class="ws-dropdown">
+          <div class="ws-dd-head">${user.email}</div>
+          ${wsList.map((w) => `
+            <button class="ws-dd-item ${w.id === ws.id ? 'active' : ''}" onclick="switchWorkspace('${w.id}')">
+              <span class="ws-mark ${w.kind === 'client' ? 'client' : ''}" style="width:19px;height:19px;font-size:10.5px;">${w.name.slice(0, 1)}</span>
+              <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${w.name}</span>
+              <span style="font-size:11px;color:var(--text-muted);">${w.role}</span>
+            </button>
+          `).join('')}
+          <div class="ws-dd-sep"></div>
+          <button class="ws-dd-item" onclick="state.wsMenuOpen=false;state.modal='create_workspace';render()">
+            ${IC.plus}<span>새 의뢰 공간 만들기</span>
+          </button>
+          <div class="ws-dd-foot">공간 전환은 탐색 위치만 변경합니다.</div>
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="nav-grp">
+      <button class="nav-item ${state.route.page === 'home' ? 'active' : ''}" onclick="navigate('home')">${IC.home}<span>${ws.kind === 'provider' ? '홈' : '확인할 일'}</span></button>
+      ${ws.kind === 'provider' || openInq > 0 ? `<button class="nav-item ${state.route.page === 'inquiries' ? 'active' : ''}" onclick="navigate('inquiries')">${IC.mail}<span>의뢰 · 견적</span>${openInq ? `<span class="nav-badge">${openInq}</span>` : ''}</button>` : ''}
+      <button class="nav-item ${state.route.page === 'projects' || state.route.page === 'project' ? 'active' : ''}" onclick="navigate('projects')">${IC.folder}<span>프로젝트</span><span class="nav-badge">${vis.length}</span></button>
+      <button class="nav-item ${state.route.page === 'billing' ? 'active' : ''}" onclick="navigate('billing')">${IC.ledger}<span>정산</span></button>
+      <button class="nav-item ${state.route.page === 'settings' ? 'active' : ''}" onclick="navigate('settings')">${IC.settings}<span>설정</span></button>
+    </div>
+
+    <div class="nav-grp">
+      <div class="nav-lbl">프로젝트</div>
+      ${vis.map((p) => {
+        const r = getProjectRole(p);
+        return `
+          <button class="nav-item ${state.route.projectId === p.id ? 'active' : ''}" onclick="openProject('${p.id}')">
+            <span class="nav-dot ${!r.access ? 'locked' : p.lifecycle === 'work_closed' ? '' : 'amber'}"></span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${p.title}</span>
+          </button>
+        `;
+      }).join('')}
+    </div>
+
+    <div class="sidebar-foot">
+      <div class="user-row">
+        <span class="user-av ${user.avatarClass}">${user.name.slice(0, 1)}</span>
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${user.name}</div>
+          <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${user.shortRole}</div>
+        </div>
+        <button class="btn btn-ghost btn-xs" onclick="toggleTheme()" title="테마 전환">${state.theme === 'light' ? IC.moon : IC.sun}</button>
+      </div>
+    </div>
+  </aside>`;
+}
+
+function renderTopbar() {
+  const ws = getCurrentWorkspace();
+  const actions = getInquiryActionItems();
+  let title = ws.kind === 'provider' ? '홈' : '확인할 일';
+  if (state.route.page === 'inquiries') title = '의뢰 · 견적';
+  if (state.route.page === 'projects') title = '프로젝트';
+  if (state.route.page === 'billing') title = '정산';
+  if (state.route.page === 'settings') title = '설정';
+  if (state.route.page === 'project') title = state.projects[state.route.projectId]?.title || '프로젝트';
+
+  return `
+  <header class="topbar">
+    <div class="crumb">
+      <span>${ws.name}</span><span>/</span><strong>${title}</strong>
+    </div>
+    <div class="topbar-right">
+      <div class="popover-wrap">
+        <button class="btn btn-ghost btn-sm" onclick="state.actionInboxOpen=!state.actionInboxOpen;render()">
+          ${IC.bell}<span>의뢰 보완함</span>${actions.length ? `<span class="tag red" style="height:17px;padding:0 5px;">${actions.length}</span>` : ''}
+        </button>
+        ${state.actionInboxOpen ? `
+          <div class="popover">
+            <div style="font-size:12px;font-weight:600;padding:4px 6px 8px;border-bottom:1px solid var(--border-hairline);">의뢰 보완함</div>
+            ${!actions.length ? `<div style="padding:18px 8px;text-align:center;color:var(--text-muted);font-size:12px;">보완할 항목이 없습니다.</div>` : actions.map((it) => `
+              <div class="flat-row" style="padding:8px 6px;">
+                <div><div style="font-weight:600;font-size:12.5px;">${it.title}</div><div style="font-size:11.5px;color:var(--text-muted);">${it.text}</div></div>
+                <button class="btn btn-primary btn-xs" onclick="state.actionInboxOpen=false;navigate('inquiries',{inquiryId:'${it.inquiryId}'})">${it.cta}</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+      <span class="tag ${ws.kind === 'provider' ? 'stone' : 'blue'}">${ws.kind === 'provider' ? '수주 업무' : ws.role}</span>
+    </div>
+  </header>`;
+}
+
+/* ==========================================================================
+   Home Dashboard — Asymmetric Split: Freelancer Dashboard vs Client Portal
+   ========================================================================== */
+function collectTurnItems(accessible) {
+  const mine = [], waiting = [];
+  accessible.forEach((p) => {
+    const r = getProjectRole(p);
+    if (p.modules.materials) p.materials.filter((m) => m.state === 'submitted').forEach((m) => {
+      const it = { pid: p.id, code: p.code, title: m.title, meta: '자료 확인', due: m.dueDate, tab: 'work', cta: '확인', kind: 'amber' };
+      (r.isProvider ? mine : waiting).push(it);
+    });
+    (p.deliveries || []).filter((d) => d.state === 'submitted').forEach((d) => {
+      const it = { pid: p.id, code: p.code, title: `${d.title} (${d.version})`, meta: d.reviewOverdue ? '기한 경과' : '납품 검수', due: d.reviewDue || p.dueDate.slice(5), tab: 'review', cta: '검수', kind: 'amber' };
+      (!r.isProvider && r.perms.review ? mine : waiting).push(it);
+    });
+    (p.changeOrders || []).filter((c) => c.status === 'proposed').forEach((c) => {
+      const it = { pid: p.id, code: p.code, title: c.title, meta: '+' + fmtKRW(c.amountDelta), due: '비용 합의', tab: 'terms', cta: '검토', kind: 'blue' };
+      (!r.isProvider && r.perms.terms ? mine : waiting).push(it);
+    });
+    if (p.sessions) p.sessions.forEach((s) => {
+      const c = calcSession(s, p.ratePolicy);
+      if (s.submitted && !s.factVerifiedBy) {
+        const it = { pid: p.id, code: p.code, title: s.title, meta: `${c.actualMin}분`, due: '시간 확인', tab: 'work', cta: '확인', kind: 'amber' };
+        (!r.isProvider && r.perms.review ? mine : waiting).push(it);
+      } else if (s.factVerifiedBy && c.exceedsCap && !s.overCapApprovedBy) {
+        const it = { pid: p.id, code: p.code, title: `${s.title} 상한 초과`, meta: '+' + fmtKRW(c.overCapFee), due: '비용 승인', tab: 'work', cta: '승인', kind: 'red' };
+        (!r.isProvider && r.perms.terms ? mine : waiting).push(it);
+      }
+    });
+    const elig = getBillingCandidates(p).filter((c) => c.status === 'eligible').reduce((s, c) => s + c.remaining, 0);
+    if (elig > 0 && r.isProvider) mine.push({ pid: p.id, code: p.code, title: `${p.title} 청구 가능`, meta: fmtKRW(elig), due: '발행 가능', tab: 'billing', cta: '청구', kind: 'green' });
+  });
+  getInquiryActionItems().forEach((a) => mine.unshift({ inqId: a.inquiryId, code: '의뢰', title: a.title, meta: a.text, due: '보완', cta: a.cta, kind: 'red' }));
+  return { mine, waiting };
+}
+
+function renderHomePage() {
+  const ws = getCurrentWorkspace();
+  const projects = getVisibleProjectsInWorkspace(ws);
+  const accessible = projects.filter((p) => getProjectRole(p).access);
+  const { mine, waiting } = collectTurnItems(accessible);
+
+  // Client Lightweight Decision Portal (Noticeably calmer, lower density!)
+  if (ws.kind === 'client') {
+    return `
+      <div class="p-head">
+        <div>
+          <h1 class="p-title">${ws.name}</h1>
+          <p class="p-sub">${getUser().name} · ${ws.role}</p>
+        </div>
+        <button class="btn btn-sm" onclick="navigate('projects')">프로젝트 ${projects.length}</button>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">지금 확인할 항목</h2><span class="tag ${mine.length ? 'amber' : 'gray'}">${mine.length}건</span></div>
+        ${!mine.length ? `<div style="padding:20px 0;color:var(--text-muted);font-size:13px;">확인 대기 중인 항목이 없습니다.</div>` : `
+          <div class="grid-3">
+            ${mine.map((a) => `
+              <div class="block white" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;margin-bottom:0;">
+                <div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                    <span class="tag ${a.kind}">${a.due}</span>
+                    <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${a.code}</span>
+                  </div>
+                  <div style="font-weight:600;font-size:14px;">${a.title}</div>
+                  <div style="font-size:12.5px;color:var(--text-muted);margin-top:3px;">${a.meta}</div>
+                </div>
+                ${a.inqId
+                  ? `<button class="btn btn-primary btn-sm" onclick="navigate('inquiries',{inquiryId:'${a.inqId}'})">${a.cta}</button>`
+                  : `<button class="btn btn-primary btn-sm" onclick="openProject('${a.pid}','${a.tab}')">${a.cta}하기</button>`
+                }
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      <div class="grid-2">
+        <div class="sec">
+          <div class="sec-head"><h2 class="sec-title">참여 프로젝트</h2></div>
+          ${projects.map((p) => {
+            const r = getProjectRole(p);
+            return `
+              <div class="flat-row">
+                <div class="flat-row-main">
+                  <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">${p.code}</span>
+                  <span class="flat-row-title">${p.title}</span>
+                  ${!r.access ? `<span class="tag red">${IC.lock} 미참여</span>` : ''}
+                </div>
+                <button class="btn btn-ghost btn-xs" onclick="openProject('${p.id}')">${r.access ? '열기' : '확인'}</button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="sec">
+          <div class="sec-head"><h2 class="sec-title">확정 일정</h2></div>
+          <div class="flat-row"><span class="flat-row-meta">12.07</span><span class="flat-row-title" style="flex:1;">1차 결제 빌드 재검수</span><span class="tag">WEB-24</span></div>
+          <div class="flat-row"><span class="flat-row-meta">12.10</span><span class="flat-row-title" style="flex:1;">서밋 통역 정산 확인</span><span class="tag">INT-08</span></div>
+          <div class="flat-row"><span class="flat-row-meta">12.20</span><span class="flat-row-title" style="flex:1;">2차 영수증 검수</span><span class="tag">WEB-24</span></div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Freelancer Clean Operational Dashboard (Notion-clean, low-text, high-scannability)
+  const totalBase = accessible.reduce((s, p) => s + p.baseAmount, 0);
+  const totalPaid = accessible.reduce((s, p) => s + p.invoices.filter((i) => i.status === 'paid').reduce((a, b) => a + b.amount, 0), 0);
+  const totalUnpaid = accessible.reduce((s, p) => s + p.invoices.filter((i) => i.status === 'issued').reduce((a, b) => a + b.amount, 0), 0);
+  const totalElig = accessible.reduce((s, p) => s + getBillingCandidates(p).filter((c) => c.status === 'eligible').reduce((a, b) => a + b.remaining, 0), 0);
+  const totalPool = Math.max(1, totalPaid + totalUnpaid + totalElig + Math.max(0, totalBase - totalPaid - totalUnpaid - totalElig));
+  const pct = (v) => Math.round((v / totalPool) * 100);
+  const inProgAmt = Math.max(0, totalBase - totalPaid - totalUnpaid - totalElig);
+
+  return `
+    <div class="p-head">
+      <div>
+        <h1 class="p-title">홈</h1>
+      </div>
+      <div class="p-actions">
+        <button class="btn btn-sm" onclick="navigate('inquiries')">의뢰 · 견적</button>
+        <button class="btn btn-primary btn-sm" onclick="navigate('inquiries',{inquiryId:'inq_new_normal'})">${IC.plus} 새 견적</button>
+      </div>
+    </div>
+
+    <div class="stat-strip">
+      <div class="stat-cell">
+        <div class="stat-lbl">내 차례</div>
+        <div class="stat-val">${mine.length}건</div>
+        <div class="stat-sub">상대 대기 ${waiting.length}건</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-lbl">청구 가능</div>
+        <div class="stat-val">${fmtKRW(totalElig)}</div>
+        <div class="stat-sub">요건 충족</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-lbl">미수금</div>
+        <div class="stat-val" style="color:${totalUnpaid ? 'var(--tag-amber-text)' : 'inherit'};">${fmtKRW(totalUnpaid)}</div>
+        <div class="stat-sub">정산 추적</div>
+      </div>
+      <div class="stat-cell">
+        <div class="stat-lbl">입금 완료</div>
+        <div class="stat-val" style="color:var(--tag-green-text);">${fmtKRW(totalPaid)}</div>
+        <div class="stat-sub">이번 달</div>
+      </div>
+    </div>
+
+    <div class="pipe-wrap">
+      <div class="pipe-head">
+        <span style="font-size:12.5px;font-weight:600;color:var(--text-secondary);">정산 파이프라인</span>
+        <span style="font-size:12px;color:var(--text-muted);">약정 합계 ${fmtKRW(totalBase)}</span>
+      </div>
+      <div class="pipe-bar">
+        ${totalPaid ? `<div class="pipe-seg" style="width:${pct(totalPaid)}%;background:var(--bar-green);"></div>` : ''}
+        ${totalUnpaid ? `<div class="pipe-seg" style="width:${pct(totalUnpaid)}%;background:var(--bar-amber);"></div>` : ''}
+        ${totalElig ? `<div class="pipe-seg" style="width:${pct(totalElig)}%;background:var(--bar-blue);"></div>` : ''}
+        <div class="pipe-seg" style="width:${Math.max(5, pct(inProgAmt))}%;background:var(--bar-gray);"></div>
+      </div>
+      <div class="pipe-legend">
+        <span class="pipe-leg-item"><span class="pipe-swatch" style="background:var(--bar-green);"></span>입금 ${fmtKRW(totalPaid)}</span>
+        <span class="pipe-leg-item"><span class="pipe-swatch" style="background:var(--bar-amber);"></span>미수 ${fmtKRW(totalUnpaid)}</span>
+        <span class="pipe-leg-item"><span class="pipe-swatch" style="background:var(--bar-blue);"></span>청구 가능 ${fmtKRW(totalElig)}</span>
+        <span class="pipe-leg-item"><span class="pipe-swatch" style="background:var(--bar-gray);"></span>진행 중 ${fmtKRW(inProgAmt)}</span>
+      </div>
+    </div>
+
+    <div class="split-dash">
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">오늘 처리할 일</h2><span style="font-size:12px;color:var(--text-muted);">${mine.length}</span></div>
+        ${!mine.length ? `<div style="padding:18px 0;color:var(--text-muted);">처리할 항목이 없습니다.</div>` : mine.map((a) => `
+          <div class="flat-row">
+            <div class="flat-row-main">
+              <span class="tag ${a.kind}" style="font-family:var(--font-mono);">${a.code}</span>
+              <span class="flat-row-title">${a.title}</span>
+              <span class="flat-row-meta">${a.meta}</span>
+            </div>
+            ${a.inqId
+              ? `<button class="btn btn-sm" onclick="navigate('inquiries',{inquiryId:'${a.inqId}'})">${a.cta}</button>`
+              : `<button class="btn btn-sm" onclick="openProject('${a.pid}','${a.tab}')">${a.cta}</button>`
+            }
+          </div>
+        `).join('')}
+
+        <div class="sec-head" style="margin-top:26px;"><h2 class="sec-title">진행 중 프로젝트</h2><button class="btn btn-ghost btn-xs" onclick="navigate('projects')">전체</button></div>
+        ${accessible.map((p) => {
+          const elig = getBillingCandidates(p).filter((c) => c.status === 'eligible').reduce((s, c) => s + c.remaining, 0);
+          return `
+            <div class="flat-row" style="cursor:pointer;" onclick="openProject('${p.id}')">
+              <div class="flat-row-main">
+                <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">${p.code}</span>
+                <span class="flat-row-title">${p.title}</span>
+                <span class="tag">${JOB_LABELS[p.jobType]}</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                ${elig ? `<span class="tag blue">${fmtKRW(elig)}</span>` : ''}
+                <span class="flat-row-meta">${p.dueDate.slice(5)}</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">다가오는 마감</h2></div>
+        <div class="flat-row"><span class="tag red">D-1</span><span class="flat-row-title" style="flex:1;">1차 빌드 재검수</span><span class="flat-row-meta">WEB-24</span></div>
+        <div class="flat-row"><span class="tag amber">D-4</span><span class="flat-row-title" style="flex:1;">서밋 통역 정산</span><span class="flat-row-meta">INT-08</span></div>
+        <div class="flat-row"><span class="tag">D-8</span><span class="flat-row-title" style="flex:1;">일러스트 납품</span><span class="flat-row-meta">DES-19</span></div>
+
+        <div class="sec-head" style="margin-top:26px;"><h2 class="sec-title">상대방 확인 대기</h2><span style="font-size:12px;color:var(--text-muted);">${waiting.length}</span></div>
+        ${!waiting.length ? `<div style="padding:12px 0;color:var(--text-muted);font-size:12.5px;">없음</div>` : waiting.map((w) => `
+          <div class="flat-row" style="cursor:pointer;" onclick="openProject('${w.pid}','${w.tab}')">
+            <span class="flat-row-title" style="flex:1;font-size:12.5px;">${w.title}</span>
+            <span class="tag">${w.due}</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+/* ==========================================================================
+   Projects List
+   ========================================================================== */
+function renderProjectsPage() {
+  const ws = getCurrentWorkspace(), projects = getVisibleProjectsInWorkspace(ws);
+  return `
+    <div class="p-head">
+      <div><h1 class="p-title">프로젝트</h1><p class="p-sub">${ws.name}</p></div>
+      <button class="btn btn-primary btn-sm" onclick="navigate('inquiries')">${IC.plus} 새 의뢰 · 견적</button>
+    </div>
+
+    <table class="db-table">
+      <thead>
+        <tr><th>프로젝트</th><th>고객 공간</th><th>분류</th><th>지급 방식</th><th>상태</th><th class="num">약정액</th></tr>
+      </thead>
+      <tbody>
+        ${projects.map((p) => {
+          const r = getProjectRole(p);
+          const unpaid = p.invoices.filter((i) => i.status === 'issued').reduce((s, i) => s + i.amount, 0);
+          return `
+            <tr style="cursor:pointer;" onclick="openProject('${p.id}')">
+              <td>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">${p.code}</span>
+                  <strong>${p.title}</strong>
+                </div>
+              </td>
+              <td style="color:var(--text-secondary);">${p.clientWorkspaceName}</td>
+              <td><span class="tag">${JOB_LABELS[p.jobType]}</span></td>
+              <td style="color:var(--text-secondary);font-size:12.5px;">${r.access ? p.paymentStyle : '—'}</td>
+              <td>
+                ${!r.access ? `<span class="tag red">${IC.lock} 미참여</span>`
+                  : p.lifecycle === 'work_closed'
+                    ? `<span class="tag green">업무 종료</span> ${unpaid ? `<span class="tag amber">미수</span>` : ''}`
+                    : `<span class="tag blue">진행 중</span>`
+                }
+              </td>
+              <td class="num">${r.access && (r.isProvider || r.perms.finance) ? fmtKRW(p.baseAmount) : '—'}</td>
+            </tr>
+          `;
+        }).join('')}
+      </tbody>
+    </table>
+  `;
+}
+
+/* ==========================================================================
+   Inquiries & Quotes (Pre-Send Validation + Legacy Recovery + Quiet Inline Assist)
+   ========================================================================== */
+function renderInquiriesPage() {
+  const ws = getCurrentWorkspace(), u = getUser();
+  const list = state.inquiries.filter((i) => ws.kind === 'provider' ? i.providerUserId === u.id : i.clientWorkspaceId === ws.id || i.clientUserId === u.id);
+  const inq = list.find((x) => x.id === state.route.inquiryId) || list[0];
+
+  return `
+    <div class="p-head">
+      <div><h1 class="p-title">의뢰 · 견적</h1></div>
+    </div>
+    ${!list.length ? `<div style="color:var(--text-muted);">연결된 의뢰가 없습니다.</div>` : `
+      <div style="display:grid;grid-template-columns:260px minmax(0,1fr);gap:28px;align-items:start;">
+        <div>
+          ${list.map((it) => {
+            const sel = inq && inq.id === it.id;
+            const st = it.status === 'contracted' ? { t: '수락됨', c: 'green' }
+              : it.isLegacyException && it.quote.prepState === 'requested' ? { t: '직군 보완', c: 'red' }
+              : it.isLegacyException && it.quote.prepState === 'ready' ? { t: '재확인', c: 'blue' }
+              : it.status === 'quoted' ? { t: '견적 발송', c: 'amber' } : { t: '협의 중', c: 'gray' };
+            return `
+              <div class="flat-row" style="cursor:pointer;background:${sel ? 'var(--bg-active)' : 'transparent'};padding:10px;" onclick="navigate('inquiries',{inquiryId:'${it.id}'})">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-weight:${sel ? 600 : 500};font-size:13px;">${it.title}</div>
+                  <div style="display:flex;align-items:center;gap:6px;margin-top:4px;">
+                    <span class="tag ${st.c}">${st.t}</span>
+                    <span style="font-size:11.5px;color:var(--text-muted);">${it.clientWorkspaceName}</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div>${inq ? renderInquiryDetail(inq) : ''}</div>
+      </div>
+    `}
+  `;
+}
+
+function renderInquiryDetail(inq) {
+  const isProv = state.activeUserId === inq.providerUserId;
+  const isCli = state.activeUserId === inq.clientUserId;
+  return `
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;">
+      <div>
+        <h2 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.02em;">${inq.title}</h2>
+        <div style="font-size:12.5px;color:var(--text-muted);margin-top:3px;">${inq.clientWorkspaceName} (${inq.clientName}) · ${inq.providerName}</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        ${!inq.isLegacyException && inq.status === 'open' && isProv ? `<button class="btn btn-sm" onclick="triggerInquiryAI('${inq.id}')">${IC.assist} 누락 질문 초안</button>` : ''}
+        ${inq.linkedProjectId ? `<button class="btn btn-primary btn-sm" onclick="openProject('${inq.linkedProjectId}')">프로젝트 열기</button>` : ''}
+      </div>
+    </div>
+
+    <div class="block" style="margin-bottom:16px;">
+      <div>${inq.summary}</div>
+      <div style="display:flex;gap:6px;margin-top:8px;">${inq.attachments.map((f) => `<span class="tag">${IC.doc} ${f}</span>`).join('')}</div>
+    </div>
+
+    ${inq.aiDraft ? (inq.aiDraft.failed ? `
+      <div class="block warn">초안 생성 실패 — 수동 체크리스트(자료 기한 · 검수 기준 · 지급 구조)로 진행하세요. <button class="btn btn-xs" style="margin-left:8px;" onclick="state.inquiries.find(x=>x.id==='${inq.id}').aiDraft=null;render()">닫기</button></div>
+    ` : `
+      <div class="assist-bar">
+        <div class="assist-head"><span>${IC.assist} 누락 질문 초안</span><button class="btn btn-ghost btn-xs" onclick="state.inquiries.find(x=>x.id==='${inq.id}').aiDraft=null;render()">닫기</button></div>
+        <div class="assist-scope">${inq.aiDraft.scopeRead}</div>
+        ${inq.aiDraft.items.map((it) => `
+          <div class="assist-item">
+            <input type="checkbox" id="ai_inq_chk_${it.id}" ${it.checked ? 'checked' : ''} />
+            <div style="flex:1;"><input class="input" id="ai_inq_txt_${it.id}" value="${it.text.replace(/"/g, '&quot;')}" style="padding:4px 8px;font-size:12.5px;" /><div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${it.cite}</div></div>
+          </div>
+        `).join('')}
+        <div style="display:flex;justify-content:flex-end;margin-top:8px;"><button class="btn btn-primary btn-xs" onclick="applyInquiryAI('${inq.id}')">입력창에 채우기</button></div>
+      </div>
+    `) : ''}
+
+    ${!inq.isLegacyException && inq.status === 'open' && isProv ? `
+      <div class="block white">
+        <div style="font-weight:600;margin-bottom:12px;">견적 v1 작성</div>
+        <form onsubmit="sendNormalQuote(event,'${inq.id}')">
+          <div class="grid-2" style="gap:10px;">
+            <div class="field"><label>거래 분류 *</label>
+              <select class="select" name="jobType">
+                <option value="">선택 필요 (발송 전 검증)</option>
+                ${Object.entries(JOB_LABELS).map(([k, v]) => `<option value="${k}" ${inq.quoteDraft.jobType === k ? 'selected' : ''}>${v}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field"><label>견적 금액 *</label><input class="input" type="number" name="amount" value="${inq.quoteDraft.amount}" /></div>
+            <div class="field"><label>지급 구조 *</label>
+              <select class="select" name="paymentRule">
+                <option value="">선택 필요</option>
+                <option value="선금 40% 합의 즉시 + 잔금 60% 승인 후" ${inq.quoteDraft.paymentRule.includes('선금') ? 'selected' : ''}>선금 40% + 잔금 60%</option>
+                <option value="최종 납품 승인 후 100%" ${inq.quoteDraft.paymentRule.includes('100%') ? 'selected' : ''}>최종 승인 후 100%</option>
+              </select>
+            </div>
+            <div class="field"><label>포함 수정 횟수</label><input class="input" type="number" name="revisionQuota" value="${inq.quoteDraft.revisionQuota}" min="0" max="10" /></div>
+            <div class="field"><label>검수 기준 *</label><input class="input" name="reviewBasis" value="${inq.quoteDraft.reviewBasis}" placeholder="예: UI 및 만료 배지 동작 확인" /></div>
+            <div class="field"><label>목표 납기</label><input class="input" type="date" name="dueDate" value="${inq.quoteDraft.dueDate}" /></div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button type="submit" class="btn btn-primary btn-sm">견적 v1 발송</button></div>
+        </form>
+      </div>
+    ` : ''}
+
+    ${!inq.isLegacyException && inq.quote ? `
+      <div class="block white">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong>견적 v${inq.quote.version} · ${fmtKRW(inq.quote.amount)}</strong>
+          <span class="tag ${inq.status === 'contracted' ? 'green' : 'blue'}">${inq.status === 'contracted' ? '수락 완료' : '수락 대기'}</span>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);">${JOB_LABELS[inq.quote.jobType]} · ${inq.quote.paymentRule} · 수정 ${inq.quote.revisionQuota}회 · 납기 ${inq.quote.dueDate}</div>
+        ${inq.status === 'quoted' && isCli ? `<div style="margin-top:10px;"><button class="btn btn-primary btn-sm" onclick="acceptNormalQuote('${inq.id}')">수락 및 프로젝트 시작</button></div>` : ''}
+      </div>
+    ` : ''}
+
+    ${inq.isLegacyException ? renderLegacyBox(inq, isProv, isCli) : ''}
+
+    <div class="sec" style="margin-top:20px;">
+      <div class="sec-head"><h3 class="sec-title">협의 기록</h3></div>
+      ${inq.messages.map((m) => `
+        <div class="flat-row" style="align-items:flex-start;">
+          <strong style="width:54px;font-size:12.5px;">${m.actor}</strong>
+          <div style="flex:1;white-space:pre-line;font-size:13px;">${m.text}</div>
+          <span style="font-size:11px;color:var(--text-muted);">${m.at}</span>
+        </div>
+      `).join('')}
+      <form onsubmit="sendInquiryMessage(event,'${inq.id}')" style="margin-top:10px;">
+        <textarea id="inq_msg_input_${inq.id}" class="textarea" name="msg" oninput="state.inquiries.find(x=>x.id==='${inq.id}').draftMsg=this.value" placeholder="메시지 입력...">${(inq.draftMsg || '').replace(/</g, '&lt;')}</textarea>
+        <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button type="submit" class="btn btn-sm">전송</button></div>
+      </form>
+    </div>
+  `;
+}
+
+function renderLegacyBox(inq, isProv, isCli) {
+  const q = inq.quote, hasJob = !!state.legacyProviderJobType;
+  return `
+    <div class="block ${q.prepState === 'contracted' ? 'ok' : 'warn'}">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <strong>기존 발송 견적 v${q.version} · ${fmtKRW(q.amount)}</strong>
+        <span class="tag">${{ required: '직군 미설정', requested: '보완 요청됨', ready: '재확인 가능', contracted: '수락 완료' }[q.prepState]}</span>
+      </div>
+      <div style="font-size:12.5px;margin-bottom:10px;">프로젝트 분류: <strong>${hasJob ? JOB_LABELS[state.legacyProviderJobType] : '미설정'}</strong></div>
+      ${q.prepState !== 'contracted' ? `
+        ${!hasJob && isCli ? `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${q.prepState === 'required' ? `<button class="btn btn-primary btn-sm" onclick="requestLegacyJobTypeFix('${inq.id}')">전문가에게 직군 보완 요청</button>` : `<span class="tag">보완 대기 중</span>`}
+            <button class="btn btn-sm" onclick="attemptLegacyAccept('${inq.id}')">수락 시도</button>
+          </div>
+        ` : ''}
+        ${!hasJob && isProv ? `
+          <form onsubmit="confirmLegacyJobType(event,'${inq.id}')" style="display:flex;gap:6px;flex-wrap:wrap;">
+            <select class="select" name="legacy_job_type" style="width:210px;">
+              <option value="">기본 업무 종류 선택</option>
+              ${Object.entries(JOB_LABELS).map(([k, v]) => `<option value="${k}">${v}${k === state.legacyProfileJobType ? ' (프로필 참고)' : ''}</option>`).join('')}
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">저장 · 알림</button>
+          </form>
+        ` : ''}
+        ${hasJob && q.prepState === 'ready' ? (isCli ? `<button class="btn btn-primary btn-sm" onclick="attemptLegacyAccept('${inq.id}')">재확인 후 최종 수락</button>` : `<span class="tag">고객 재확인 대기</span>`) : ''}
+      ` : ''}
+    </div>
+  `;
+}
+
+/* ==========================================================================
+   Project Detail — Notion Property Table + Single-Row Tabs + Receipt Modals
+   ========================================================================== */
+function renderProjectDetailPage() {
+  const p = state.projects[state.route.projectId];
+  if (!p) return '프로젝트를 찾을 수 없습니다.';
+  const role = getProjectRole(p);
+
+  if (!role.access) {
+    const ws = getUserWorkspaces().find((w) => w.id === p.clientWorkspaceId);
+    const showRecovery = p.managerVacant && ws && (ws.role === '관리자' || ws.role === '소유자');
+    return `
+      <div style="max-width:480px;margin:48px auto;text-align:center;">
+        <div class="tag red" style="margin-bottom:10px;">${IC.lock} ${showRecovery ? '관리자 공석' : '접근 권한 없음'}</div>
+        <h2 style="margin:0 0 8px;font-size:20px;">${showRecovery ? '프로젝트 관리자가 비어 있습니다' : '이 프로젝트에 참여 권한이 없습니다'}</h2>
+        <p style="font-size:13px;color:var(--text-muted);margin:0 0 18px;">${p.clientWorkspaceName} · ${getUser().email}</p>
+        ${showRecovery ? `<div class="block warn" style="text-align:left;margin-bottom:16px;">본문 열람과 분리된 담당자 교체 절차로 새 프로젝트 관리자를 지정할 수 있습니다.</div>` : ''}
+        <div style="display:flex;justify-content:center;gap:8px;">
+          <button class="btn btn-sm" onclick="navigate('projects')">목록</button>
+          ${showRecovery ? `<button class="btn btn-primary btn-sm" onclick="recoverProjectManager('${p.id}')">새 담당자(박지훈) 지정</button>` : `<button class="btn btn-primary btn-sm" onclick="switchUser('u_jihoon')">관리자 시점</button>`}
+        </div>
+      </div>
+    `;
+  }
+
+  const isLight = !p.modules.web_preview && !p.modules.handover && !p.modules.interpreter_calc && !p.modules.materials;
+  const tabs = isLight
+    ? [{ id: 'review', label: '시안 · 검수' }, { id: 'terms', label: `합의 조건 (v${p.termsVersion})` }, { id: 'billing', label: '청구 · 종료' }]
+    : [
+        { id: 'overview', label: '개요' },
+        { id: 'terms', label: `합의 · 변경 (v${p.termsVersion})` },
+        { id: 'work', label: p.modules.interpreter_calc ? '회차 · 시간' : '작업 · 자료' },
+        ...(!p.modules.interpreter_calc ? [{ id: 'review', label: '납품 · 검수' }] : []),
+        { id: 'billing', label: '청구 · 입금' },
+        { id: 'closure', label: '종료' },
+      ];
+  const tab = tabs.some((t) => t.id === state.route.projectTab) ? state.route.projectTab : tabs[0].id;
+  const activeMods = Object.keys(p.modules).filter((k) => p.modules[k]).map((k) => MODULE_META[k].name);
+
+  return `
+    <div class="p-head" style="margin-bottom:8px;">
+      <div>
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+          <span style="font-family:var(--font-mono);font-size:12px;color:var(--text-muted);">${p.code}</span>
+          <span class="tag">${JOB_LABELS[p.jobType]}</span>
+          <span class="tag ${p.lifecycle === 'work_closed' ? 'green' : 'blue'}">${p.lifecycle === 'work_closed' ? '업무 종료' : '진행 중'}</span>
+          ${p.externalConflict && !p.externalConflict.resolved ? '<span class="tag red">외부 조건 충돌</span>' : ''}
+        </div>
+        <h1 class="p-title">${p.title}</h1>
+      </div>
+      <div class="p-actions">
+        <button class="btn btn-ghost btn-sm" onclick="state.modal='permissions';render()">${IC.users} 권한 (${p.members.length})</button>
+        <button class="btn btn-ghost btn-sm" onclick="state.modal='modules';render()">${IC.sliders} 도구</button>
+      </div>
+    </div>
+
+    <!-- Notion Property Table -->
+    <div class="prop-list">
+      <div class="prop-row"><span class="prop-key">고객 공간</span><span class="prop-val">${p.clientWorkspaceName}</span></div>
+      <div class="prop-row"><span class="prop-key">합의 조건</span><span class="prop-val">v${p.termsVersion} · ${p.contractStyle}</span></div>
+      <div class="prop-row"><span class="prop-key">지급 구조</span><span class="prop-val">${p.paymentStyle}</span></div>
+      <div class="prop-row"><span class="prop-key">수정 기준</span><span class="prop-val">${p.revisionPolicy}</span></div>
+      <div class="prop-row"><span class="prop-key">내 권한</span><span class="prop-val">${role.isProvider ? '담당 프리랜서' : Object.entries(role.perms).filter(([, v]) => v).map(([k]) => PERM_LABELS[k]).join(' · ')}</span></div>
+      <div class="prop-row"><span class="prop-key">활성 도구</span><span class="prop-val">${activeMods.length ? activeMods.join(' · ') : '기본'}</span></div>
+    </div>
+
+    <div class="tabs">
+      ${tabs.map((t) => `<button class="tab-btn ${tab === t.id ? 'active' : ''}" onclick="openProject('${p.id}','${t.id}')">${t.label}</button>`).join('')}
+    </div>
+
+    ${tab === 'overview' ? renderProjOverview(p, role) : ''}
+    ${tab === 'terms' ? renderProjTerms(p, role) : ''}
+    ${tab === 'work' ? renderProjWork(p, role) : ''}
+    ${tab === 'review' ? renderProjReview(p, role) : ''}
+    ${tab === 'billing' ? renderProjBilling(p, role) + (isLight ? `<div style="margin-top:28px;">${renderProjClosure(p, role)}</div>` : '') : ''}
+    ${tab === 'closure' ? renderProjClosure(p, role) : ''}
+  `;
+}
+
+function renderProjOverview(p, role) {
+  const cands = getBillingCandidates(p);
+  const elig = cands.filter((c) => c.status === 'eligible').reduce((s, c) => s + c.remaining, 0);
+  const unpaid = p.invoices.filter((i) => i.status === 'issued').reduce((s, i) => s + i.amount, 0);
+  const paid = p.invoices.filter((i) => i.status === 'paid').reduce((s, i) => s + i.amount, 0);
+  const canFin = role.isProvider || role.perms.finance;
+
+  return `
+    <div class="stat-strip">
+      <div class="stat-cell"><div class="stat-lbl">약정액</div><div class="stat-val">${canFin ? fmtKRW(p.baseAmount) : '제한됨'}</div></div>
+      <div class="stat-cell"><div class="stat-lbl">청구 가능</div><div class="stat-val">${canFin ? fmtKRW(elig) : '제한됨'}</div></div>
+      <div class="stat-cell"><div class="stat-lbl">미수금</div><div class="stat-val" style="color:${unpaid ? 'var(--tag-amber-text)' : 'inherit'};">${canFin ? fmtKRW(unpaid) : '제한됨'}</div></div>
+      <div class="stat-cell"><div class="stat-lbl">입금 완료</div><div class="stat-val" style="color:var(--tag-green-text);">${canFin ? fmtKRW(paid) : '제한됨'}</div></div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-head"><h2 class="sec-title">합의 범위</h2></div>
+      ${p.scopeItems.map((sc) => `
+        <div class="flat-row">
+          <div class="flat-row-main"><span class="flat-row-title">${sc.title}</span><span class="tag">${sc.source}</span></div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="flat-row-meta">${sc.dueDate}</span>
+            <span class="tag ${sc.status === 'done' ? 'green' : sc.status === 'in_review' ? 'amber' : 'blue'}">${{ done: '승인됨', in_review: '검수 대기', in_progress: '진행 중' }[sc.status]}</span>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderProjTerms(p, role) {
+  const cf = p.externalConflict;
+  return `
+    <div class="sec">
+      <div class="sec-head">
+        <h2 class="sec-title">합의 조건 v${p.termsVersion}</h2>
+        ${p.id === 'proj_a' && !cf ? `<button class="btn btn-sm" onclick="registerExternalContractConflict('${p.id}')">${IC.doc} 외부 발주서 대조</button>` : ''}
+      </div>
+
+      ${cf ? `
+        <div class="block ${cf.resolved ? 'ok' : 'danger'}">
+          <div style="font-weight:600;margin-bottom:4px;">${cf.resolved ? cf.resolution : `${cf.docName} 충돌 감지 — ${cf.itemTitle} 청구 대기`}</div>
+          ${!cf.resolved ? `
+            <div class="diff-pair">
+              <div class="diff-side"><div style="font-size:11px;color:var(--text-muted);">수락 조건 v${p.termsVersion}</div><strong>${fmtKRW(cf.currentAmount)}</strong></div>
+              <div class="diff-side new"><div style="font-size:11px;color:var(--text-muted);">${cf.docName}</div><strong>${fmtKRW(cf.externalAmount)}</strong></div>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              ${!role.isProvider && role.perms.terms ? `
+                <button class="btn btn-sm" onclick="resolveExternalConflict('${p.id}','keep_current')">v${p.termsVersion} 유지</button>
+                <button class="btn btn-primary btn-sm" onclick="resolveExternalConflict('${p.id}','adopt_external')">발주서 기준 v${p.termsVersion + 1} 채택</button>
+              ` : `<span class="tag amber">비용 승인자(박지훈) 확정 대기</span>`}
+            </div>
+          ` : ''}
+        </div>
+      ` : ''}
+
+      ${p.modules.revision_counter ? `
+        <div class="flat-row">
+          <span class="flat-row-title">포함 수정 횟수</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <input class="input" type="number" min="0" max="10" value="${p.revisionQuota}" style="width:64px;padding:4px 8px;" ${role.isProvider ? '' : 'disabled'}
+              onchange="state.projects['${p.id}'].revisionQuota=Number(this.value);state.projects['${p.id}'].revisionPolicy='포함 수정 '+this.value+'회';pushToast('포함 수정 '+this.value+'회로 변경');render()" />
+            <span class="flat-row-meta">사용 ${p.revisionUsed || 0}회</span>
+          </div>
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="sec">
+      <div class="sec-head">
+        <h2 class="sec-title">변경 합의 (Change Order)</h2>
+        ${role.isProvider ? `<button class="btn btn-sm" onclick="triggerProjectAI('${p.id}','change')">${IC.assist} 범위 · 납기 대조</button>` : ''}
+      </div>
+
+      ${p.aiDrafts.change ? (p.aiDrafts.change.failed ? `
+        <div class="block warn">대조 초안 불가 — 아래 양식에서 직접 작성하세요. <button class="btn btn-xs" onclick="state.projects['${p.id}'].aiDrafts.change=null;render()">닫기</button></div>
+      ` : `
+        <div class="assist-bar">
+          <div class="assist-head"><span>${IC.assist} 변경 영향 초안</span><button class="btn btn-ghost btn-xs" onclick="state.projects['${p.id}'].aiDrafts.change=null;render()">닫기</button></div>
+          <div class="assist-scope">${p.aiDrafts.change.scopeRead}</div>
+          <div style="font-size:12.5px;margin-bottom:8px;">${p.aiDrafts.change.summary}</div>
+          <div class="grid-2" style="gap:8px;">
+            <input id="ai_co_after" class="input" value="${p.aiDrafts.change.suggestedAfter.replace(/"/g, '&quot;')}" />
+            <input id="ai_co_sch" class="input" value="${p.aiDrafts.change.suggestedSchedule.replace(/"/g, '&quot;')}" />
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px;">${p.changeOrders[0] ? `<button class="btn btn-primary btn-xs" onclick="applyChangeAI('${p.id}','${p.changeOrders[0].id}')">초안에 반영</button>` : ''}</div>
+        </div>
+      `) : ''}
+
+      ${!p.changeOrders.length ? `<div style="color:var(--text-muted);padding:12px 0;">변경 합의 없음</div>` : p.changeOrders.map((co) => `
+        <div class="block white">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong>${co.title}</strong>
+            <span class="tag ${co.status === 'accepted' ? 'green' : co.status === 'proposed' ? 'amber' : 'gray'}">${{ draft: '초안', proposed: '수락 대기', accepted: `수락됨 (${co.acceptedBy})` }[co.status]}</span>
+          </div>
+          <div class="diff-pair">
+            <div class="diff-side"><div style="font-size:11px;color:var(--text-muted);">변경 전</div>${co.beforeScope}</div>
+            <div class="diff-side new"><div style="font-size:11px;color:var(--text-muted);">변경 후</div>${co.status === 'draft' && role.isProvider ? `<textarea id="co_after_${co.id}" class="textarea" style="min-height:46px;margin-top:4px;">${co.afterScope}</textarea>` : co.afterScope}</div>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap;">
+            <div style="display:flex;gap:12px;align-items:center;font-size:13px;">
+              ${co.status === 'draft' && role.isProvider
+                ? `<input id="co_amt_${co.id}" class="input" type="number" value="${co.amountDelta}" style="width:130px;" /><input id="co_sch_${co.id}" class="input" value="${co.scheduleDelta}" style="width:120px;" />`
+                : `<strong>${role.isProvider || role.perms.finance || role.perms.terms ? '+' + fmtKRW(co.amountDelta) : '비용 권한 필요'}</strong><span style="color:var(--text-muted);">${co.scheduleDelta}</span>`
+              }
+            </div>
+            <div>
+              ${co.status === 'draft' && role.isProvider ? `<button class="btn btn-primary btn-sm" onclick="proposeChangeOrder('${p.id}','${co.id}')">변경안 발송</button>` : ''}
+              ${co.status === 'proposed' && !role.isProvider ? `<button class="btn ${role.perms.terms ? 'btn-primary' : 'btn-danger'} btn-sm" onclick="acceptChangeOrder('${p.id}','${co.id}')">${role.perms.terms ? '변경 수락' : `${IC.lock} 수락 시도`}</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderProjWork(p, role) {
+  return `
+    ${p.modules.interpreter_calc ? renderInterpreterModule(p, role) : ''}
+
+    ${p.modules.materials ? `
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">사전 자료 확인</h2><span class="tag">${p.materials.filter((m) => m.state === 'sufficient').length}/${p.materials.length} 충분</span></div>
+        ${p.materials.map((m) => `
+          <div class="flat-row">
+            <div class="flat-row-main">
+              <span class="flat-row-title">${m.title}</span>
+              <span class="tag">${m.fileName}</span>
+              <span class="tag ${m.state === 'sufficient' ? 'green' : m.state === 'needs_more' ? 'red' : 'amber'}">${{ sufficient: '충분', submitted: '확인 대기', needs_more: '보완 요청' }[m.state]}</span>
+            </div>
+            <div style="display:flex;gap:5px;">
+              ${role.isProvider && m.state === 'submitted' ? `<button class="btn btn-primary btn-xs" onclick="judgeMaterial('${p.id}','${m.id}','sufficient')">충분 확인</button><button class="btn btn-xs" onclick="judgeMaterial('${p.id}','${m.id}','needs_more')">보완</button>` : ''}
+              ${!role.isProvider && m.state === 'needs_more' ? `<button class="btn btn-primary btn-xs" onclick="submitMaterial('${p.id}','${m.id}')">재제출</button>` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    ` : ''}
+
+    ${p.modules.handover ? `
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">배포 인수인계 체크리스트</h2><span class="tag">${p.handoverItems.filter((h) => h.done).length}/${p.handoverItems.length}</span></div>
+        ${p.handoverItems.map((h) => `
+          <label class="flat-row" style="cursor:pointer;">
+            <span style="display:flex;align-items:center;gap:9px;"><input type="checkbox" ${h.done ? 'checked' : ''} onchange="toggleHandover('${p.id}','${h.id}')" style="accent-color:var(--text-primary);" /><span class="flat-row-title">${h.title}</span></span>
+            <span class="flat-row-meta">${h.confirmedBy || '미확인'}</span>
+          </label>
+        `).join('')}
+      </div>
+    ` : ''}
+
+    <div class="sec">
+      <div class="sec-head"><h2 class="sec-title">작업 목록</h2></div>
+      ${p.scopeItems.map((sc) => `
+        <div class="flat-row">
+          <div class="flat-row-main"><span class="flat-row-title">${sc.title}</span><span class="tag">${sc.source}</span></div>
+          <span class="tag ${sc.status === 'done' ? 'green' : 'blue'}">${sc.status === 'done' ? '완료' : '진행 중'}</span>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderInterpreterModule(p, role) {
+  const pol = p.ratePolicy || { baseMinutes: 120, baseFee: 700000, overtimeUnitMin: 30, overtimeUnitFee: 150000, preAgreedCapMin: 60, preAgreedCapFee: 300000 };
+  const canFin = role.isProvider || role.perms.finance || role.perms.terms;
+  return `
+    <div class="sec">
+      <div class="sec-head">
+        <h2 class="sec-title">통역 회차 · 시간 계산</h2>
+        <span style="font-size:12px;color:var(--text-muted);">기본 ${pol.baseMinutes}분 ${fmtKRW(pol.baseFee)} · 연장 ${pol.overtimeUnitMin}분 ${fmtKRW(pol.overtimeUnitFee)} · 상한 ${pol.preAgreedCapMin}분</span>
+      </div>
+      ${(p.sessions || []).map((ses) => {
+        const c = calcSession(ses, pol);
+        return `
+          <div class="block white">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+              <div><strong>${ses.title}</strong> <span style="font-size:12px;color:var(--text-muted);margin-left:6px;">${ses.date} · ${ses.venue}</span></div>
+              <strong style="font-size:16px;">${canFin ? fmtKRW(c.totalFee) : '비용 권한 필요'}</strong>
+            </div>
+            <div class="grid-3" style="gap:8px;margin-bottom:10px;">
+              <div class="field" style="margin:0;"><label>시작</label><input class="input" type="time" value="${ses.actualStart}" ${role.isProvider && !ses.billed ? '' : 'disabled'} onchange="updateSessionTime('${p.id}','${ses.id}','actualStart',this.value)" /></div>
+              <div class="field" style="margin:0;"><label>종료</label><input class="input" type="time" value="${ses.actualEnd}" ${role.isProvider && !ses.billed ? '' : 'disabled'} onchange="updateSessionTime('${p.id}','${ses.id}','actualEnd',this.value)" /></div>
+              <div class="field" style="margin:0;"><label>휴게 (분)</label><input class="input" type="number" value="${ses.breakMin}" ${role.isProvider && !ses.billed ? '' : 'disabled'} onchange="updateSessionTime('${p.id}','${ses.id}','breakMin',this.value)" /></div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border-hairline);">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;">
+                <span class="tag">실수행 ${c.actualMin}분</span>
+                <span class="tag ${c.exceedsCap ? 'amber' : 'stone'}">연장 +${c.overtimeMin}분 (${c.overtimeUnits}단위)</span>
+                <span class="tag ${ses.factVerifiedBy ? 'green' : 'amber'}">${ses.factVerifiedBy ? `1단계 확인 · ${ses.factVerifiedBy}` : '1단계 현장 확인 대기'}</span>
+                ${c.exceedsCap ? `<span class="tag ${ses.overCapApprovedBy ? 'green' : 'red'}">${ses.overCapApprovedBy ? `2단계 초과 승인 · ${ses.overCapApprovedBy}` : `2단계 초과비 ${fmtKRW(c.overCapFee)} 대기`}</span>` : ''}
+              </div>
+              <div style="display:flex;gap:6px;">
+                ${!role.isProvider && !ses.factVerifiedBy ? `<button class="btn btn-primary btn-sm" onclick="verifySessionFact('${p.id}','${ses.id}')">현장 시간 확인</button>` : ''}
+                ${!role.isProvider && c.exceedsCap && !ses.overCapApprovedBy ? `<button class="btn ${role.perms.terms ? 'btn-primary' : 'btn-danger'} btn-sm" onclick="approveSessionOverCap('${p.id}','${ses.id}')">${role.perms.terms ? `초과비 ${fmtKRW(c.overCapFee)} 승인` : `${IC.lock} 초과비 승인 시도`}</button>` : ''}
+                ${role.isProvider && ses.factVerifiedBy && (!c.exceedsCap || ses.overCapApprovedBy) && !ses.billed ? `<button class="btn btn-primary btn-sm" onclick="openProject('${p.id}','billing')">청구</button>` : ''}
+                ${ses.billed ? '<span class="tag green">발행됨</span>' : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderProjReview(p, role) {
+  return `
+    ${role.isProvider ? `
+      <div class="flat-row" style="margin-bottom:14px;padding:6px 0;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn btn-sm" onclick="triggerProjectAI('${p.id}','review')">${IC.assist} 검수 의견 정리 · 범위 밖 분리</button>
+          <span class="flat-row-meta">호출 ${p.aiCallsUsed || 0}/${p.aiCallLimit || 10}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);">
+          <span>외부 AI 처리</span>
+          <button class="switch ${p.aiConsent !== false ? 'on' : ''}" onclick="toggleProjectAiConsent('${p.id}')"></button>
+        </div>
+      </div>
+    ` : ''}
+
+    ${p.aiDrafts.review ? (p.aiDrafts.review.failed ? `
+      <div class="block warn">${p.aiDrafts.review.blockedByConsent ? '외부 AI 처리가 꺼져 있습니다 — 아래 댓글 원문에서 직접 처리하세요.' : '정리 초안 불가 — 원문에서 직접 처리하세요.'} <button class="btn btn-xs" style="margin-left:8px;" onclick="state.projects['${p.id}'].aiDrafts.review=null;render()">닫기</button></div>
+    ` : `
+      <div class="assist-bar">
+        <div class="assist-head"><span>${IC.assist} 검수 의견 정리 초안 ${p.aiDrafts.review.stale ? '<span class="tag red">재확인</span>' : ''}</span><button class="btn btn-ghost btn-xs" onclick="state.projects['${p.id}'].aiDrafts.review=null;render()">닫기</button></div>
+        <div class="assist-scope">${p.aiDrafts.review.scopeRead}</div>
+        ${p.aiDrafts.review.groups.map((g) => `
+          <div class="assist-item">
+            <input type="checkbox" id="ai_rv_chk_${g.id}" ${g.checked ? 'checked' : ''} />
+            <div style="flex:1;"><input class="input" id="ai_rv_txt_${g.id}" value="${g.text.replace(/"/g, '&quot;')}" style="padding:4px 8px;font-size:12.5px;" /><div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${g.cite}</div></div>
+            <span class="tag ${g.kind === 'change' ? 'amber' : 'blue'}">${g.kind === 'change' ? '변경 후보' : '수정 작업'}</span>
+          </div>
+        `).join('')}
+        <div style="display:flex;justify-content:flex-end;margin-top:8px;"><button class="btn btn-primary btn-xs" onclick="applyReviewAI('${p.id}')">선택 반영</button></div>
+      </div>
+    `) : ''}
+
+    ${p.deliveries.map((del) => `
+      <div class="block white" style="margin-bottom:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong>${del.title}</strong>
+              <span class="tag">${del.version}</span>
+              <span class="tag ${del.state === 'approved' ? 'green' : del.state === 'changes_requested' ? 'red' : del.state === 'submitted' ? 'amber' : ''}">${deliveryStateLabel(del.state)}</span>
+              ${del.state === 'submitted' && del.reviewOverdue ? '<span class="tag red">기한 경과 · 자동 승인 없음</span>' : ''}
+              ${p.modules.revision_counter ? `<span class="tag stone">수정 ${p.revisionUsed || 0}/${p.revisionQuota}</span>` : ''}
+            </div>
+            ${del.approvedBy && del.state === 'approved' ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">승인: ${del.approvedBy} (${del.approvedAt})</div>` : del.prevApprovedNote ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">${del.prevApprovedNote}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${role.isProvider && (del.state === 'draft' || del.state === 'changes_requested') ? `<button class="btn btn-primary btn-sm" onclick="submitDelivery('${p.id}','${del.id}')">검수 제출</button>` : ''}
+            ${role.isProvider && del.state === 'submitted' && del.reviewOverdue ? `<button class="btn btn-sm" onclick="sendReviewReminder('${p.id}','${del.id}')">알림 보내기${del.reminderCount ? ` (${del.reminderCount})` : ''}</button>` : ''}
+            ${role.isProvider && del.state === 'approved' ? `<button class="btn btn-sm" onclick="submitSubsequentVersion('${p.id}','${del.id}')">후속 버전 제출</button>` : ''}
+            ${!role.isProvider && del.state === 'submitted' ? `
+              <button class="btn btn-sm" onclick="decideDelivery('${p.id}','${del.id}','changes_requested')">공식 수정 요청</button>
+              <button class="btn btn-primary btn-sm" onclick="state.modal={type:'confirm_approve',projectId:'${p.id}',delId:'${del.id}'};render()">${del.version} 승인</button>
+            ` : ''}
+          </div>
+        </div>
+
+        ${p.modules.web_preview && del.previewUrl ? `
+          <div class="block" style="padding:10px 12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="font-size:12.5px;"><span style="font-family:var(--font-mono);font-weight:600;">${del.buildId}</span> · <span style="color:var(--accent);">${del.previewUrl}</span></div>
+            <span class="tag blue">빌드 스냅샷</span>
+          </div>
+        ` : del.fileSummary ? `<div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:10px;">${IC.doc} ${del.fileSummary}</div>` : ''}
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">${del.criteria.map((c) => `<span class="tag green">${IC.check} ${c}</span>`).join('')}</div>
+
+        <div style="border-top:1px solid var(--border-hairline);padding-top:10px;">
+          ${del.comments.map((cm) => `
+            <div class="flat-row" style="padding:6px 4px;">
+              <div class="flat-row-main">
+                <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">${cm.id}</span>
+                <strong style="font-size:12.5px;">${cm.author}</strong>
+                <span style="font-size:12.5px;">${cm.text}</span>
+              </div>
+              <span style="font-size:11px;color:var(--text-muted);">${cm.env}</span>
+            </div>
+          `).join('')}
+          <form onsubmit="addReviewComment(event,'${p.id}','${del.id}')" style="display:flex;gap:6px;margin-top:8px;">
+            <input class="input" name="comment_env" value="${(del.draftCommentEnv || '').replace(/"/g, '&quot;')}" oninput="state.projects['${p.id}'].deliveries.find(d=>d.id==='${del.id}').draftCommentEnv=this.value" placeholder="기기/환경" style="width:130px;" />
+            <input class="input" name="comment_text" value="${(del.draftCommentText || '').replace(/"/g, '&quot;')}" oninput="state.projects['${p.id}'].deliveries.find(d=>d.id==='${del.id}').draftCommentText=this.value" placeholder="의견 작성..." style="flex:1;" />
+            <button type="submit" class="btn btn-sm">등록</button>
+          </form>
+        </div>
+      </div>
+    `).join('')}
+  `;
+}
+
+function renderProjBilling(p, role) {
+  if (!role.isProvider && !role.perms.finance) {
+    return `<div class="block" style="text-align:center;padding:30px;">${IC.lock} 재무·청구 열람 권한이 필요합니다.</div>`;
+  }
+  const cands = getBillingCandidates(p);
+  const hasElig = cands.some((c) => c.status === 'eligible' && c.remaining > 0);
+
+  return `
+    <div class="sec">
+      <div class="sec-head">
+        <h2 class="sec-title">청구 자격</h2>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm" onclick="triggerProjectAI('${p.id}','billing')">${IC.assist} 근거 요약</button>
+          ${role.isProvider && hasElig ? `<button class="btn btn-primary btn-sm" onclick="openInvoiceConfirmSheet('${p.id}')">선택 항목 청구서 발행</button>` : ''}
+        </div>
+      </div>
+
+      ${p.aiDrafts.billing ? (p.aiDrafts.billing.failed ? `
+        <div class="block warn">AI 요약 불가 — 아래 규칙 판정표로 바로 발행할 수 있습니다. <button class="btn btn-xs" onclick="state.projects['${p.id}'].aiDrafts.billing=null;render()">닫기</button></div>
+      ` : `
+        <div class="assist-bar">
+          <div class="assist-head"><span>${IC.assist} 청구 근거 요약</span><button class="btn btn-ghost btn-xs" onclick="state.projects['${p.id}'].aiDrafts.billing=null;render()">닫기</button></div>
+          <div class="assist-scope">${p.aiDrafts.billing.scopeRead}</div>
+          <div style="font-size:12.5px;">발행 가능: <strong>${fmtKRW(p.aiDrafts.billing.eligibleSum)}</strong> ${p.aiDrafts.billing.blockedItems.length ? `· 차단 ${p.aiDrafts.billing.blockedItems.length}건` : ''}</div>
+        </div>
+      `) : ''}
+
+      <table class="db-table">
+        <thead><tr>${role.isProvider ? '<th style="width:28px;"></th>' : ''}<th>항목</th><th>상태</th><th>근거 / 차단 사유</th><th class="num">잔액</th></tr></thead>
+        <tbody>
+          ${cands.map((c) => `
+            <tr>
+              ${role.isProvider ? `<td><input type="checkbox" class="bill-chk" data-cid="${c.id}" ${c.status === 'eligible' ? 'checked' : 'disabled'} style="accent-color:var(--text-primary);" /></td>` : ''}
+              <td><strong>${c.title}</strong><div style="font-size:11.5px;color:var(--text-muted);">${c.source}</div></td>
+              <td><span class="tag ${c.status === 'eligible' ? 'green' : c.status === 'exhausted' ? 'gray' : 'amber'}">${{ eligible: '청구 가능', blocked: '차단', exhausted: '발행됨' }[c.status]}</span></td>
+              <td style="font-size:12.5px;">${c.status === 'blocked' ? `<span style="color:var(--tag-amber-text);">${c.blockReason}</span> <button class="btn btn-ghost btn-xs" onclick="openProject('${p.id}','${c.blockTab}')">이동 →</button>` : `<span style="color:var(--text-secondary);">${c.evidenceText}</span>`}</td>
+              <td class="num"><strong>${fmtKRW(c.remaining)}</strong></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sec">
+      <div class="sec-head"><h2 class="sec-title">발행 청구서 (${p.invoices.length})</h2></div>
+      ${!p.invoices.length ? `<div style="color:var(--text-muted);padding:10px 0;">발행된 청구서 없음</div>` : p.invoices.map((inv) => `
+        <div class="flat-row">
+          <div class="flat-row-main">
+            <span style="font-family:var(--font-mono);font-size:12px;">${inv.number}</span>
+            <strong>${fmtKRW(inv.amount)}</strong>
+            <span class="tag ${inv.status === 'paid' ? 'green' : 'amber'}">${inv.status === 'paid' ? `입금 완료` : '미수금'}</span>
+            <span class="flat-row-meta">${inv.items.map((x) => x.title).join(', ')}</span>
+          </div>
+          ${role.isProvider && inv.status === 'issued' ? `<button class="btn btn-primary btn-xs" onclick="recordPayment('${p.id}','${inv.id}')">입금 기록</button>` : ''}
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderProjClosure(p, role) {
+  const checks = getClosureChecks(p);
+  const work = checks.filter((c) => c.req), settle = checks.filter((c) => !c.req);
+  const unpaid = p.invoices.filter((i) => i.status === 'issued').reduce((s, i) => s + i.amount, 0);
+
+  return `
+    <div class="grid-2">
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">업무 종료</h2><span class="tag ${p.lifecycle === 'work_closed' ? 'green' : 'blue'}">${p.lifecycle === 'work_closed' ? '종료됨' : '진행 중'}</span></div>
+        ${work.map((c) => `
+          <div class="flat-row">
+            <span style="display:flex;align-items:center;gap:8px;"><span style="color:${c.ok ? 'var(--tag-green-text)' : 'var(--text-muted)'};">${c.ok ? IC.check : IC.clock}</span>${c.label}</span>
+            ${!c.ok ? `<button class="btn btn-ghost btn-xs" onclick="openProject('${p.id}','${c.tab}')">처리 →</button>` : '<span class="tag green">충족</span>'}
+          </div>
+        `).join('')}
+        ${p.lifecycle !== 'work_closed' && role.isProvider ? `<div style="margin-top:12px;"><button class="btn btn-primary btn-sm" onclick="closeProjectWork('${p.id}')">업무 종료 선언</button></div>` : ''}
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">정산 종료 (미수 추적)</h2><span class="tag ${p.settlementStatus === 'settled' ? 'green' : unpaid ? 'amber' : 'gray'}">${p.settlementStatus === 'settled' ? '정산 완료' : unpaid ? `미수 ${fmtKRW(unpaid)}` : '정산 진행 중'}</span></div>
+        ${settle.map((c) => `
+          <div class="flat-row">
+            <span style="display:flex;align-items:center;gap:8px;"><span style="color:${c.ok ? 'var(--tag-green-text)' : 'var(--text-muted)'};">${c.ok ? IC.check : IC.clock}</span>${c.label}</span>
+            ${!c.ok ? `<button class="btn btn-ghost btn-xs" onclick="openProject('${p.id}','billing')">청구 →</button>` : '<span class="tag green">완료</span>'}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+/* ==========================================================================
+   Global Settlement Page (Minimal SVG Bar Chart + Unpaid Ledger)
+   ========================================================================== */
+function renderGlobalBillingPage() {
+  const ws = getCurrentWorkspace();
+  const projects = getVisibleProjectsInWorkspace(ws).filter((p) => { const r = getProjectRole(p); return r.access && (r.isProvider || r.perms.finance); });
+  const invs = projects.flatMap((p) => p.invoices.map((i) => ({ ...i, pTitle: p.title, pid: p.id, closed: p.lifecycle === 'work_closed', client: p.clientWorkspaceName })));
+  const paid = invs.filter((i) => i.status === 'paid').reduce((s, i) => s + i.amount, 0);
+  const unpaid = invs.filter((i) => i.status === 'issued').reduce((s, i) => s + i.amount, 0);
+  const elig = projects.reduce((s, p) => s + getBillingCandidates(p).filter((c) => c.status === 'eligible').reduce((a, b) => a + b.remaining, 0), 0);
+
+  return `
+    <div class="p-head"><div><h1 class="p-title">정산</h1></div></div>
+
+    <div class="stat-strip" style="grid-template-columns:repeat(3,1fr);">
+      <div class="stat-cell"><div class="stat-lbl">입금 완료</div><div class="stat-val" style="color:var(--tag-green-text);">${fmtKRW(paid)}</div></div>
+      <div class="stat-cell"><div class="stat-lbl">추적 중인 미수금</div><div class="stat-val" style="color:${unpaid ? 'var(--tag-amber-text)' : 'inherit'};">${fmtKRW(unpaid)}</div></div>
+      <div class="stat-cell"><div class="stat-lbl">청구 가능 잔액</div><div class="stat-val">${fmtKRW(elig)}</div></div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-head"><h2 class="sec-title">프로젝트별 정산 장부</h2></div>
+      <table class="db-table">
+        <thead><tr><th>프로젝트</th><th>고객 공간</th><th>업무</th><th>정산</th><th class="num">청구 가능</th><th class="num">미수금</th></tr></thead>
+        <tbody>
+          ${projects.map((p) => {
+            const el = getBillingCandidates(p).filter((c) => c.status === 'eligible').reduce((s, c) => s + c.remaining, 0);
+            const un = p.invoices.filter((i) => i.status === 'issued').reduce((s, i) => s + i.amount, 0);
+            return `
+              <tr style="cursor:pointer;" onclick="openProject('${p.id}','billing')">
+                <td><strong>${p.title}</strong></td>
+                <td style="color:var(--text-secondary);">${p.clientWorkspaceName}</td>
+                <td><span class="tag ${p.lifecycle === 'work_closed' ? 'green' : 'blue'}">${p.lifecycle === 'work_closed' ? '업무 종료' : '진행 중'}</span></td>
+                <td><span class="tag ${p.settlementStatus === 'settled' ? 'green' : un ? 'amber' : 'gray'}">${p.settlementStatus === 'settled' ? '정산 완료' : un ? '미수 추적' : '진행 중'}</span></td>
+                <td class="num">${fmtKRW(el)}</td>
+                <td class="num" style="color:${un ? 'var(--tag-amber-text)' : 'var(--text-muted)'};">${fmtKRW(un)}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* ==========================================================================
+   Settings Page
+   ========================================================================== */
+function renderSettingsPage() {
+  const u = getUser(), ws = getCurrentWorkspace(), ver = !!state.emailVerified[u.id];
+  const owned = Object.values(state.projects).filter((p) => p.providerUserId === u.id);
+  return `
+    <div class="p-head">
+      <div><h1 class="p-title">설정</h1><p class="p-sub">${ws.name}</p></div>
+      <button class="btn btn-sm" onclick="navigate('home')">← 돌아가기</button>
+    </div>
+
+    <div class="grid-2">
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">계정 · 이메일 소유 확인</h2><span class="tag ${ver ? 'green' : 'amber'}">${ver ? '확인됨' : '미확인'}</span></div>
+        <div class="flat-row"><span>이메일</span><div style="display:flex;align-items:center;gap:6px;"><strong>${u.email}</strong>
+          ${!ver ? `<button class="btn btn-xs" onclick="sendVerificationEmail('${u.id}')">메일 발송</button><button class="btn btn-primary btn-xs" onclick="confirmVerificationEmail('${u.id}')">확인 완료</button>`
+                 : `<button class="btn btn-ghost btn-xs" onclick="toggleUserEmailVerified('${u.id}')">미확인 전환</button>`}
+        </div></div>
+        <div class="flat-row">
+          <span>계정 기본 직군</span>
+          <select class="select" style="width:170px;padding:4px 8px;" onchange="updateAccountDefaultJobType(this.value)">
+            <option value="">미설정</option>
+            ${Object.entries(JOB_LABELS).map(([k, v]) => `<option value="${k}" ${u.defaultJobType === k ? 'selected' : ''}>${v}</option>`).join('')}
+          </select>
+        </div>
+        <div class="flat-row"><span>공개 프로필</span><span class="tag">${u.publicProfilePublished ? JOB_LABELS[u.publicProfileJobType] : '비공개'}</span></div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><h2 class="sec-title">진행 중 거래별 직군 (독립 유지)</h2></div>
+        ${owned.map((p) => `<div class="flat-row"><span>${p.title}</span><span class="tag">${JOB_LABELS[p.jobType]}</span></div>`).join('')}
+      </div>
+    </div>
+  `;
+}
+
+/* ==========================================================================
+   Modals (Receipt Confirmations, Modules, Permissions, Signup/Invite)
+   ========================================================================== */
+function renderModal() {
+  if (!state.modal) return '';
+
+  // Receipt-style Approval Confirmation Modal
+  if (state.modal.type === 'confirm_approve') {
+    const p = state.projects[state.modal.projectId], del = p.deliveries.find((d) => d.id === state.modal.delId);
+    const linkedEnt = (p.entitlements || []).find((e) => e.deliveryId === del.id);
+    return `
+      <div class="modal-bg" onclick="if(event.target===this){state.modal=null;render()}">
+        <div class="modal" style="max-width:440px;">
+          <div class="modal-head"><h3 class="modal-title">납품 승인 확인</h3><button class="btn btn-ghost btn-xs" onclick="state.modal=null;render()">✕</button></div>
+          <div class="receipt-line"><span style="color:var(--text-muted);">산출물</span><strong>${del.title}</strong></div>
+          <div class="receipt-line"><span style="color:var(--text-muted);">승인 버전</span><span class="tag">${del.version}</span></div>
+          ${linkedEnt ? `<div class="receipt-line"><span style="color:var(--text-muted);">지급 영향</span><strong>${linkedEnt.title} (${fmtKRW(linkedEnt.amount)}) 청구 가능</strong></div>` : ''}
+          <div class="receipt-line" style="border:0;"><span style="color:var(--text-muted);">승인자</span><span>${getUser().name}</span></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+            <button class="btn btn-sm" onclick="state.modal=null;render()">취소</button>
+            <button class="btn btn-primary btn-sm" onclick="decideDelivery('${p.id}','${del.id}','approved')">${del.version} 승인 확정</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Receipt-style Invoice Issue Confirmation Modal
+  if (state.modal.type === 'confirm_invoice') {
+    const p = state.projects[state.modal.projectId];
+    const cands = getBillingCandidates(p).filter((c) => state.modal.selectedIds.includes(c.id) && c.status === 'eligible');
+    const total = cands.reduce((s, c) => s + c.remaining, 0);
+    return `
+      <div class="modal-bg" onclick="if(event.target===this){state.modal=null;render()}">
+        <div class="modal" style="max-width:440px;">
+          <div class="modal-head"><h3 class="modal-title">청구서 발행 확인</h3><button class="btn btn-ghost btn-xs" onclick="state.modal=null;render()">✕</button></div>
+          ${cands.map((c) => `<div class="receipt-line"><span>${c.title}</span><strong>${fmtKRW(c.remaining)}</strong></div>`).join('')}
+          <div class="receipt-total"><span>합계</span><span>${fmtKRW(total)}</span></div>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:16px;">수신: ${p.clientWorkspaceName} · 발행 후 금액 수정 불가</div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button class="btn btn-sm" onclick="state.modal=null;render()">취소</button>
+            <button class="btn btn-primary btn-sm" onclick="issueInvoiceForItems('${p.id}',${JSON.stringify(state.modal.selectedIds).replace(/"/g, '&quot;')})">${fmtKRW(total)} 발행</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.modal === 'create_workspace') {
+    return `
+      <div class="modal-bg" onclick="if(event.target===this){state.modal=null;render()}">
+        <div class="modal">
+          <div class="modal-head"><h3 class="modal-title">새 의뢰 공간 만들기</h3><button class="btn btn-ghost btn-xs" onclick="state.modal=null;render()">✕</button></div>
+          <form onsubmit="handleCreateWorkspace(event)">
+            <div class="field"><label>공간 이름 *</label><input class="input" name="ws_name" placeholder="예: 알파 디자인 팀" required /></div>
+            <div class="field"><label>유형</label><select class="select" name="ws_type"><option>팀 의뢰 공간</option><option>개인 의뢰 공간</option></select></div>
+            <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:14px;"><button type="button" class="btn btn-sm" onclick="state.modal=null;render()">취소</button><button type="submit" class="btn btn-primary btn-sm">생성</button></div>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.modal === 'modules' && state.route.projectId) {
+    const p = state.projects[state.route.projectId];
+    return `
+      <div class="modal-bg" onclick="if(event.target===this){state.modal=null;render()}">
+        <div class="modal">
+          <div class="modal-head"><h3 class="modal-title">프로젝트 도구 구성</h3><button class="btn btn-ghost btn-xs" onclick="state.modal=null;render()">✕</button></div>
+          ${Object.values(MODULE_META).map((m) => `
+            <div class="flat-row">
+              <div><div style="font-weight:600;font-size:13px;">${m.name}</div><div style="font-size:11.5px;color:var(--text-muted);">${m.desc}</div></div>
+              <button class="switch ${p.modules[m.id] ? 'on' : ''}" onclick="toggleProjectModule('${p.id}','${m.id}')"></button>
+            </div>
+          `).join('')}
+          <div style="display:flex;justify-content:flex-end;margin-top:14px;"><button class="btn btn-primary btn-sm" onclick="state.modal=null;render()">완료</button></div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.modal === 'permissions' && state.route.projectId) {
+    const p = state.projects[state.route.projectId];
+    return `
+      <div class="modal-bg" onclick="if(event.target===this){state.modal=null;render()}">
+        <div class="modal" style="max-width:580px;">
+          <div class="modal-head"><h3 class="modal-title">프로젝트 참여 권한</h3><button class="btn btn-ghost btn-xs" onclick="state.modal=null;render()">✕</button></div>
+          <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">
+            <button class="btn btn-xs" onclick="applyPermissionPreset('${p.id}','single')">1명 겸임 (기본)</button>
+            <button class="btn btn-xs" onclick="applyPermissionPreset('${p.id}','split')">실무 검수 · 비용 분리</button>
+            ${p.members.some((m) => m.workspaceRole === '관리자') ? `<button class="btn btn-danger btn-xs" style="margin-left:auto;" onclick="simulateManagerRemoval('${p.id}')">관리자 제거 체험</button>` : ''}
+          </div>
+          ${p.members.map((m) => `
+            <div class="flat-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+              <div style="display:flex;justify-content:space-between;width:100%;"><strong>${m.name} <span style="font-weight:400;color:var(--text-muted);">· ${m.title}</span></strong><span class="tag">${m.workspaceRole}</span></div>
+              <div class="perm-row">
+                ${Object.entries(PERM_LABELS).map(([k, l]) => `<button type="button" class="perm-pill ${m.perms[k] ? 'on' : ''}" onclick="toggleMemberPerm('${p.id}','${m.userId}','${k}')">${m.perms[k] ? '✓' : '✕'} ${l}</button>`).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.modal === 'signup_demo') {
+    return `
+      <div class="modal-bg" onclick="if(event.target===this){state.modal=null;render()}">
+        <div class="modal">
+          <div class="modal-head"><h3 class="modal-title">하나의 계정으로 시작</h3><button class="btn btn-ghost btn-xs" onclick="state.modal=null;render()">✕</button></div>
+          <div class="grid-3">
+            <div class="block white" style="cursor:pointer;margin:0;" onclick="state.modal=null;switchUser('u_seoyeon');switchWorkspace('ws_my')"><strong>내 프리랜서 업무</strong><div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">수주 · 견적 · 청구</div></div>
+            <div class="block white" style="cursor:pointer;margin:0;" onclick="state.modal='create_workspace';render()"><strong>의뢰 공간 만들기</strong><div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">팀 · 개인 의뢰</div></div>
+            <div class="block white" style="cursor:pointer;margin:0;" onclick="state.modal='invite_demo';render()"><strong>초대 링크 참여</strong><div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">목적지 바로 이동</div></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.modal === 'invite_demo') {
+    const iv = state.invitePreviewState;
+    return `
+      <div class="modal-bg" onclick="if(event.target===this){state.modal=null;render()}">
+        <div class="modal">
+          <div class="modal-head"><h3 class="modal-title">초대 확인</h3><button class="btn btn-ghost btn-xs" onclick="state.modal=null;render()">✕</button></div>
+          ${!iv.verified ? `
+            <div class="block warn">현재 이메일 주소의 소유 확인이 필요합니다. 확인 완료 후 초대 상세가 공개됩니다.</div>
+            <div class="flat-row"><span>${getUser().email}</span><span class="tag">${iv.mailSent ? '메일 발송됨' : '미확인'}</span></div>
+            <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px;">
+              <button class="btn btn-sm" onclick="state.invitePreviewState.mailSent=true;render()">확인 메일 보내기</button>
+              <button class="btn btn-primary btn-sm" onclick="state.invitePreviewState.verified=true;render()">이 주소 확인 완료</button>
+            </div>
+          ` : `
+            <div class="flat-row"><div><strong>팀 참여 초대</strong><div style="font-size:12px;color:var(--text-muted);">모노 스튜디오 · 공간 멤버십만</div></div><button class="btn btn-sm" onclick="state.modal=null;switchUser('u_seoyeon');switchWorkspace('ws_mono')">수락</button></div>
+            <div class="flat-row"><div><strong>고객 공간 연결</strong><div style="font-size:12px;color:var(--text-muted);">커머스 결제 리뉴얼 · 승인/재무 권한</div></div><button class="btn btn-sm" onclick="state.modal=null;switchUser('u_jihoon');openProject('proj_a','overview')">수락</button></div>
+            <div class="flat-row"><div><strong>프로젝트 검수 참여</strong><div style="font-size:12px;color:var(--text-muted);">1차 납품 검수 · 의견/검수 한정</div></div><button class="btn btn-primary btn-sm" onclick="state.modal=null;switchUser('u_sujin');openProject('proj_a','review')">수락</button></div>
+            <div style="margin-top:8px;"><button class="btn btn-ghost btn-xs" onclick="state.invitePreviewState.verified=false;render()">← 미확인 화면</button></div>
+          `}
+        </div>
+      </div>
+    `;
+  }
+  return '';
+}
+
+/* ==========================================================================
+   Separate Slim Review Toolbar & Inspector (Outside Product UI)
+   ========================================================================== */
+function renderReviewOverlay() {
+  if (state.reviewBarCollapsed) {
+    return `<button class="rv-fab" onclick="state.reviewBarCollapsed=false;render()">검토 도구</button>${state.inspectorOpen ? renderInspector() : ''}`;
+  }
+  return `
+    <div class="review-bar">
+      <div class="rv-grp">
+        <span class="rv-lbl">검토 도구</span>
+        <select class="rv-sel" onchange="switchUser(this.value)">
+          <option value="u_seoyeon" ${state.activeUserId === 'u_seoyeon' ? 'selected' : ''}>김서연 (프리랜서)</option>
+          <option value="u_jihoon" ${state.activeUserId === 'u_jihoon' ? 'selected' : ''}>박지훈 (비용·재무 승인)</option>
+          <option value="u_sujin" ${state.activeUserId === 'u_sujin' ? 'selected' : ''}>이수진 (현장 검수자)</option>
+          <option value="u_minwoo" ${state.activeUserId === 'u_minwoo' ? 'selected' : ''}>최민우 (단건 고객)</option>
+        </select>
+        <button class="rv-btn ${state.route.projectId === 'proj_a' ? 'active' : ''}" onclick="openProject('proj_a','terms')">사례 A: 웹 개발</button>
+        <button class="rv-btn ${state.route.projectId === 'proj_b' ? 'active' : ''}" onclick="openProject('proj_b','work')">사례 B: 통역</button>
+        <button class="rv-btn ${state.route.projectId === 'proj_c' ? 'active' : ''}" onclick="openProject('proj_c','review')">사례 C: 단건</button>
+        <button class="rv-btn" onclick="switchUser('u_jihoon');navigate('inquiries',{inquiryId:'inq_legacy_missing_job'})">레거시 직군 복구</button>
+        <button class="rv-btn" onclick="state.modal='signup_demo';render()">가입·초대</button>
+      </div>
+      <div class="rv-grp">
+        <select class="rv-sel" onchange="state.faultMode=this.value;pushToast('오류 주입: '+this.options[this.selectedIndex].text,'warn');render()">
+          <option value="none" ${state.faultMode === 'none' ? 'selected' : ''}>오류: 정상</option>
+          <option value="network" ${state.faultMode === 'network' ? 'selected' : ''}>통신 오류 (1회)</option>
+          <option value="conflict" ${state.faultMode === 'conflict' ? 'selected' : ''}>버전 충돌 409</option>
+          <option value="ai_down" ${state.faultMode === 'ai_down' ? 'selected' : ''}>AI 응답 실패</option>
+        </select>
+        <button class="rv-btn ${state.inspectorOpen ? 'active' : ''}" onclick="state.inspectorOpen=!state.inspectorOpen;render()">인스펙터</button>
+        <button class="rv-btn" onclick="state=createInitialState();document.documentElement.dataset.theme='light';pushToast('초기화 완료');render()">초기화</button>
+        <button class="rv-btn" onclick="state.reviewBarCollapsed=true;render()">접기</button>
+      </div>
+    </div>
+    ${state.inspectorOpen ? renderInspector() : ''}
+  `;
+}
+
+function renderInspector() {
+  return `
+    <aside class="inspector">
+      <div class="insp-head"><strong>설계 검토 인스펙터</strong><button class="btn btn-ghost btn-xs" onclick="state.inspectorOpen=false;render()">✕</button></div>
+      <div class="insp-body">
+        <div class="insp-sec">
+          <h4>현재 코드 가능</h4>
+          <div class="insp-item">단일 User + 다중 Workspace · 프로젝트 grant 404 격리 · 납품 버전 스냅샷 · 통역 연장 계산 · Decimal 불변 청구</div>
+        </div>
+        <div class="insp-sec">
+          <h4>새 설계 제안 (6개 추천 정책 반영)</h4>
+          <div class="insp-item">1. 외부 발주서 PDF 충돌 시 충돌 항목만 청구 대기</div>
+          <div class="insp-item">2. 견적 발송 전 검증 + 거래별 직군 독립성 유지</div>
+          <div class="insp-item">3. 1명 겸임 기본 vs 실무·비용 권한 분리 프리셋</div>
+          <div class="insp-item">4. 검수 기한 경과(무승인) + 후속 버전 시 기존 청구 보존</div>
+          <div class="insp-item">5. 이메일 소유 확인 게이트 + 관리자 공석 비노출 회복</div>
+          <div class="insp-item">6. 조용한 인라인 HITL AI (동의 토글 · 호출 한도 · 수동 폴백)</div>
+        </div>
+        <div class="insp-sec">
+          <h4>정책 결정 필요</h4>
+          <div class="insp-item">외부 계약 상충 법적 처리 · 이메일 확인 유예 기간 · 직군별 정산 예외(최소 보장/취소료)</div>
+        </div>
+        <div class="insp-sec">
+          <h4>감사 로그 (${state.auditLog.length})</h4>
+          ${state.auditLog.map((a) => `<div class="audit-item ${a.blocked ? 'blocked' : ''}"><strong>${a.actor}</strong> <span style="color:var(--text-muted);">${a.at}</span><div>${a.text}</div></div>`).join('')}
+        </div>
+      </div>
+    </aside>
+  `;
+}
+
+function renderToasts() {
+  if (!state.toasts.length) return '';
+  return `<div class="toast-stack ${state.inspectorOpen ? 'shifted' : ''}">
+    ${state.toasts.map((t) => `
+      <div class="toast ${t.type}">
+        <div style="flex:1;"><div>${t.message}</div>
+          ${t.retryAction ? `<div style="margin-top:6px;display:flex;gap:5px;"><button class="btn btn-primary btn-xs" onclick="runToastRetry('${t.id}')">${t.retryAction.label}</button><button class="btn btn-xs" onclick="dismissToast('${t.id}')">취소</button></div>` : ''}
+        </div>
+        <button class="btn btn-ghost btn-xs" onclick="dismissToast('${t.id}')">✕</button>
+      </div>
+    `).join('')}
+  </div>`;
+}
+
+function render() {
+  document.documentElement.dataset.theme = state.theme;
+  let body = '';
+  if (state.route.page === 'home') body = renderHomePage();
+  else if (state.route.page === 'inquiries') body = renderInquiriesPage();
+  else if (state.route.page === 'projects') body = renderProjectsPage();
+  else if (state.route.page === 'project') body = renderProjectDetailPage();
+  else if (state.route.page === 'billing') body = renderGlobalBillingPage();
+  else if (state.route.page === 'settings') body = renderSettingsPage();
+
+  document.getElementById('root').innerHTML = `
+    <div class="app-shell ${state.reviewBarCollapsed ? 'review-collapsed' : ''}">
+      ${renderSidebar()}
+      <div class="main-col">
+        ${renderTopbar()}
+        <main class="page">${body}</main>
+      </div>
+    </div>
+    ${renderModal()}
+    ${renderToasts()}
+    ${renderReviewOverlay()}
+  `;
+}
+
+render();
+</script>
+</body>
+</html>
