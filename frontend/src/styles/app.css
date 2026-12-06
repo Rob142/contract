@@ -2745,8 +2745,7 @@ select.input {
     --header-height: 56px;
   }
 
-  .top-nav,
-  .user-menu-name {
+  .top-nav {
     display: none;
   }
 
