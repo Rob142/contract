@@ -64,6 +64,12 @@ class ProjectCreate(BaseModel):
     client_id: UUID | None = None
     new_client_name: str | None = Field(default=None, min_length=1, max_length=100)
     job_type: JobType | None = None
+    contract_effective_date: date | None = None
+    video_deliverables: str | None = Field(default=None, max_length=500)
+    collaboration_type: Literal["branded", "ppl"] | None = None
+    ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
+    payment_expected_date: date | None = None
+    video_usage_scope: str | None = Field(default=None, max_length=500)
     start_date: date | None = None
     due_date: date | None = None
     draft_delivery_date: date | None = None
@@ -78,6 +84,8 @@ class ProjectCreate(BaseModel):
         if (self.client_id is None) == (self.new_client_name is None):
             raise ValueError("provide exactly one of client_id or new_client_name")
         _check_dates(self.start_date, self.due_date)
+        if self.ppl_exposure_minutes is not None and self.collaboration_type != "ppl":
+            raise ValueError("exposure duration requires PPL collaboration")
         if self.draft_delivery_exempt and self.draft_delivery_date:
             raise ValueError("draft delivery date must be empty when exempt")
         if self.draft_delivery_date and self.due_date and self.draft_delivery_date > self.due_date:
@@ -91,6 +99,12 @@ class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     client_id: UUID | None = None
     job_type: JobType | None = None
+    contract_effective_date: date | None = None
+    video_deliverables: str | None = Field(default=None, max_length=500)
+    collaboration_type: Literal["branded", "ppl"] | None = None
+    ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
+    payment_expected_date: date | None = None
+    video_usage_scope: str | None = Field(default=None, max_length=500)
     start_date: date | None = None
     due_date: date | None = None
     draft_delivery_date: date | None = None
@@ -127,6 +141,12 @@ class ProjectSummary(BaseModel):
     job_type: JobType
     status: ProjectStatus
     client: ClientRef
+    contract_effective_date: date | None = None
+    video_deliverables: str | None = None
+    collaboration_type: Literal["branded", "ppl"] | None = None
+    ppl_exposure_minutes: int | None = None
+    payment_expected_date: date | None = None
+    video_usage_scope: str | None = None
     start_date: date | None
     due_date: date | None
     contract_amount: Won

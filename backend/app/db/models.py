@@ -172,6 +172,12 @@ class Project(TimestampMixin, Base):
     contract_version_id: Mapped[uuid.UUID | None]
     name: Mapped[str] = mapped_column(Text)
     job_type: Mapped[str] = mapped_column(Text)
+    contract_effective_date: Mapped[date | None]
+    video_deliverables: Mapped[str | None] = mapped_column(Text)
+    collaboration_type: Mapped[str | None] = mapped_column(Text)
+    ppl_exposure_minutes: Mapped[int | None]
+    payment_expected_date: Mapped[date | None]
+    video_usage_scope: Mapped[str | None] = mapped_column(Text)
     start_date: Mapped[date | None]
     due_date: Mapped[date | None]
     draft_delivery_date: Mapped[date | None]

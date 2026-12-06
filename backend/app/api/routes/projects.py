@@ -74,6 +74,12 @@ def create_project(
         client_id=client.id,
         name=body.name.strip(),
         job_type=body.job_type or user.job_type,
+        contract_effective_date=body.contract_effective_date,
+        video_deliverables=body.video_deliverables.strip() or None if body.video_deliverables else None,
+        collaboration_type=body.collaboration_type,
+        ppl_exposure_minutes=body.ppl_exposure_minutes,
+        payment_expected_date=body.payment_expected_date,
+        video_usage_scope=body.video_usage_scope.strip() or None if body.video_usage_scope else None,
         start_date=body.start_date,
         due_date=body.due_date,
         draft_delivery_date=body.draft_delivery_date,
@@ -133,6 +139,11 @@ def update_project(
         raise AppError(
             422, "validation_error", "invalid draft delivery date", {"fields": ["draft_delivery_date"]}
         )
+
+    collaboration = changes.get("collaboration_type", project.collaboration_type)
+    exposure = changes.get("ppl_exposure_minutes", project.ppl_exposure_minutes)
+    if exposure is not None and collaboration != "ppl":
+        raise AppError(422, "validation_error", "exposure duration requires PPL collaboration")
 
     for field, value in changes.items():
         setattr(project, field, value.strip() if isinstance(value, str) else value)

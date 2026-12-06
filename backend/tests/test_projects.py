@@ -100,6 +100,61 @@ def test_video_draft_delivery_schedule(client: TestClient) -> None:
     ).status_code == 422
 
 
+def test_contract_effective_date_saved_separately_from_project_start(client: TestClient) -> None:
+    register(client)
+    project = make_project(client, job_type="video", start_date=None, contract_effective_date="2026-11-01")
+    assert project["contract_effective_date"] == "2026-11-01"
+    assert project["start_date"] is None
+    project_id = project["id"]
+    saved = client.get(f"{API}/projects/{project_id}")
+    assert saved.json()["contract_effective_date"] == "2026-11-01"
+    updated = client.patch(f"{API}/projects/{project_id}", json={"contract_effective_date": "2026-11-03"})
+    assert updated.status_code == 200
+    assert updated.json()["contract_effective_date"] == "2026-11-03"
+    cleared = client.patch(f"{API}/projects/{project_id}", json={"contract_effective_date": None})
+    assert cleared.json()["contract_effective_date"] is None
+
+
+def test_video_project_optional_details_are_saved_and_updated(client: TestClient) -> None:
+    register(client)
+    project = make_project(
+        client, job_type="video", video_deliverables="롱폼 1편, 숏폼 2편",
+        payment_expected_date="2026-12-01", video_usage_scope="자사 채널 1년",
+    )
+    project_id = project["id"]
+    saved = client.get(f"{API}/projects/{project_id}").json()
+    assert saved["video_deliverables"] == "롱폼 1편, 숏폼 2편"
+    assert saved["payment_expected_date"] == "2026-12-01"
+    assert saved["video_usage_scope"] == "자사 채널 1년"
+    changed = client.patch(f"{API}/projects/{project_id}", json={
+        "video_deliverables": "숏폼 3편", "payment_expected_date": None, "video_usage_scope": "별도 협의",
+    })
+    assert changed.status_code == 200
+    assert changed.json()["video_deliverables"] == "숏폼 3편"
+    assert changed.json()["payment_expected_date"] is None
+    assert changed.json()["video_usage_scope"] == "별도 협의"
+
+
+def test_video_collaboration_and_ppl_exposure(client: TestClient) -> None:
+    register(client)
+    project = make_project(client, job_type="video", collaboration_type="ppl", ppl_exposure_minutes=3)
+    project_id = project["id"]
+    saved = client.get(f"{API}/projects/{project_id}").json()
+    assert saved["collaboration_type"] == "ppl"
+    assert saved["ppl_exposure_minutes"] == 3
+    invalid = client.patch(f"{API}/projects/{project_id}", json={"collaboration_type": "branded"})
+    assert invalid.status_code == 422
+    changed = client.patch(f"{API}/projects/{project_id}", json={
+        "collaboration_type": "branded", "ppl_exposure_minutes": None,
+    })
+    assert changed.status_code == 200
+    assert changed.json()["collaboration_type"] == "branded"
+    assert changed.json()["ppl_exposure_minutes"] is None
+    assert client.patch(f"{API}/projects/{project_id}", json={
+        "collaboration_type": "ppl", "ppl_exposure_minutes": 0,
+    }).status_code == 422
+
+
 def test_other_users_cannot_see_or_use_projects(client: TestClient) -> None:
     register(client, email="a@example.com")
     project = make_project(client)

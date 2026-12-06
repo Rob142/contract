@@ -3219,6 +3219,18 @@ export interface components {
             new_client_name?: string | null;
             /** Job Type */
             job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Video Deliverables */
+            video_deliverables?: string | null;
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Video Usage Scope */
+            video_usage_scope?: string | null;
             /** Start Date */
             start_date?: string | null;
             /** Due Date */
@@ -3260,6 +3272,18 @@ export interface components {
              */
             status: "active" | "completed" | "archived";
             client: components["schemas"]["ClientRef"];
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Video Deliverables */
+            video_deliverables?: string | null;
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Video Usage Scope */
+            video_usage_scope?: string | null;
             /** Start Date */
             start_date: string | null;
             /** Due Date */
@@ -3396,6 +3420,18 @@ export interface components {
              */
             status: "active" | "completed" | "archived";
             client: components["schemas"]["ClientRef"];
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Video Deliverables */
+            video_deliverables?: string | null;
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Video Usage Scope */
+            video_usage_scope?: string | null;
             /** Start Date */
             start_date: string | null;
             /** Due Date */
@@ -3433,6 +3469,18 @@ export interface components {
             client_id?: string | null;
             /** Job Type */
             job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Video Deliverables */
+            video_deliverables?: string | null;
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Video Usage Scope */
+            video_usage_scope?: string | null;
             /** Start Date */
             start_date?: string | null;
             /** Due Date */

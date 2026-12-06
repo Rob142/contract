@@ -653,7 +653,7 @@ export function ProjectDetailPage() {
   const status = PROJECT_STATUS[p.status]
   const period =
     p.job_type === 'video' && p.draft_delivery_exempt != null
-      ? `초안 전달 ${p.draft_delivery_exempt ? '의무 없음' : p.draft_delivery_date ? formatFullDate(p.draft_delivery_date) : '미정'} · 업로드 ${p.due_date ? formatFullDate(p.due_date) : '미정'}`
+      ? `초안 전달 ${p.draft_delivery_exempt ? '의무 없음' : p.draft_delivery_date ? formatFullDate(p.draft_delivery_date) : '미정'} · 최종 업로드 ${p.due_date ? formatFullDate(p.due_date) : '미정'}`
       : p.start_date || p.due_date
       ? `${p.start_date ? formatFullDate(p.start_date) : '시작일 미정'} — ${p.due_date ? formatShortDate(p.due_date) : '납기 미정'}`
       : '기간 미정'
@@ -668,8 +668,16 @@ export function ProjectDetailPage() {
           </p>
           <h1 className="page-title">{p.name}</h1>
           <p className="page-desc">
-            {p.client.name} · {period} · 계약 금액 {formatWon(p.contract_amount)}
+            {p.client.name} · {p.contract_effective_date && `계약일 ${formatFullDate(p.contract_effective_date)} · `}{period} · 계약 금액 {formatWon(p.contract_amount)}
           </p>
+          {p.job_type === 'video' && (p.video_deliverables || p.payment_expected_date || p.video_usage_scope || p.collaboration_type) && (
+            <div className="page-desc">
+              {p.video_deliverables && <p>영상 형식·개수: {p.video_deliverables}</p>}
+              {p.collaboration_type && <p>협업 유형: {p.collaboration_type === 'ppl' ? 'PPL' : '브랜디드 콘텐츠'}{p.ppl_exposure_minutes != null && ` · PPL 노출 시간 ${p.ppl_exposure_minutes}분`}</p>}
+              {p.payment_expected_date && <p>대금 지급 예정일: {formatFullDate(p.payment_expected_date)}</p>}
+              {p.video_usage_scope && <p>영상 활용 범위: {p.video_usage_scope}</p>}
+            </div>
+          )}
         </div>
         <div className="head-actions">
           {p.contract_id ? (
@@ -699,7 +707,7 @@ export function ProjectDetailPage() {
           </strong>
         </span>
         <span>
-          <span className="muted">{p.job_type === 'video' && p.draft_delivery_exempt != null ? '업로드일' : '최종 납기'}</span>{' '}
+          <span className="muted">{p.job_type === 'video' && p.draft_delivery_exempt != null ? '최종 업로드일' : '최종 납기'}</span>{' '}
           <strong>{p.due_date ? formatMonthDay(p.due_date) : '미정'}</strong>
         </span>
         <span>
