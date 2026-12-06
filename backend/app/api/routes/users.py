@@ -179,6 +179,8 @@ def update_me(
                 profile["bank_account_holder"] = existing[profile["id"]].get("bank_account_holder")
             if "photo_data_url" not in profile and profile["id"] in existing:
                 profile["photo_data_url"] = existing[profile["id"]].get("photo_data_url")
+            if "profile_urls" not in profile and profile["id"] in existing:
+                profile["profile_urls"] = existing[profile["id"]].get("profile_urls", [])
             if "issuer_display_name_auto" not in profile and profile["id"] in existing:
                 previous = existing[profile["id"]]
                 if profile.get("issuer_display_name") != previous.get("issuer_display_name"):

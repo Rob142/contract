@@ -3126,6 +3126,8 @@ export interface components {
             bank_account_holder?: string | null;
             /** Photo Data Url */
             photo_data_url?: string | null;
+            /** Profile Urls */
+            profile_urls?: string[];
             /**
              * Has Resident Number
              * @default false
@@ -3174,6 +3176,8 @@ export interface components {
             bank_account_holder?: string | null;
             /** Photo Data Url */
             photo_data_url?: string | null;
+            /** Profile Urls */
+            profile_urls?: string[];
             /**
              * Has Resident Number
              * @default false

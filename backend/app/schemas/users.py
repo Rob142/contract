@@ -2,6 +2,7 @@ import base64
 import binascii
 from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -60,10 +61,31 @@ class ProfessionalProfile(BaseModel):
     bank_account: str | None = Field(default=None, max_length=100)
     bank_account_holder: str | None = Field(default=None, max_length=100)
     photo_data_url: str | None = Field(default=None, max_length=200_000)
+    profile_urls: list[str] = Field(default_factory=list)
     has_resident_number: bool = False
     resident_first_six: str | None = None
     resident_seventh: str | None = None
     resident_number_conflict: bool = False
+
+    @field_validator("profile_urls")
+    @classmethod
+    def validate_profile_urls(cls, values: list[str]) -> list[str]:
+        result = []
+        for value in values:
+            url = value.strip()
+            try:
+                parsed = urlsplit(url)
+                port = parsed.port
+            except ValueError as exc:
+                raise ValueError("invalid profile URL") from exc
+            if (
+                len(url) > 2048 or any(char.isspace() for char in url)
+                or parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or parsed.username or parsed.password or port == 0
+            ):
+                raise ValueError("invalid profile URL")
+            result.append(url)
+        return result
 
     @field_validator("photo_data_url")
     @classmethod

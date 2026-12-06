@@ -850,6 +850,25 @@ select.input {
   gap: 12px;
 }
 
+.profile-urls {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  justify-items: start;
+}
+
+.profile-url-row {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  width: 100%;
+}
+
+.profile-url-row .field {
+  flex: 1;
+  min-width: 0;
+}
+
 .issuer-profile-name {
   margin: 0;
   font-size: 20px;

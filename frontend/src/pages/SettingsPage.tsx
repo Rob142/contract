@@ -25,6 +25,18 @@ type ProfessionalProfile = components['schemas']['ProfessionalProfile']
 type ProfileDraft = Omit<ProfessionalProfile, 'job_type'> & { job_type: JobType | '' }
 type ResidentDraft = { first: string; last: string }
 
+function validProfileUrl(value: string): boolean {
+  const trimmed = value.trim()
+  if (!trimmed) return true
+  if (trimmed.length > 2048 || /\s/.test(trimmed) || !/^https?:\/\//i.test(trimmed)) return false
+  try {
+    const url = new URL(trimmed)
+    return Boolean(url.hostname) && !url.username && !url.password && url.port !== '0'
+  } catch {
+    return false
+  }
+}
+
 async function prepareProfilePhoto(file: File): Promise<string> {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
     throw new Error('JPG, PNG 또는 WebP 사진을 10MB 이하로 선택해 주세요.')
@@ -155,6 +167,9 @@ export function SettingsPage() {
     || form.personal_phone.trim() !== saved.personal_phone
   const invalidProfileIndex = profiles.findIndex((profile) => !profile.name.trim() || !profile.job_type)
   const profileIncomplete = invalidProfileIndex !== -1
+  const invalidUrlProfileIndex = profiles.findIndex((profile) =>
+    (profile.profile_urls ?? []).some((url) => !validProfileUrl(url)),
+  )
   const mainJobType = profiles.find((profile) => profile.id === primaryProfileId)?.job_type
   const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId)
   const residentProfile = profiles.find((profile) => profile.id === savedPrimaryId)
@@ -178,6 +193,11 @@ export function SettingsPage() {
     if (id === selectedProfileId && key !== 'photo_data_url') {
       setForm((current) => ({ ...current, [key]: value }))
     }
+    setJustSaved(false)
+  }
+
+  const setProfileUrls = (id: string, urls: string[]) => {
+    setProfiles((items) => items.map((profile) => profile.id === id ? { ...profile, profile_urls: urls } : profile))
     setJustSaved(false)
   }
 
@@ -260,6 +280,7 @@ export function SettingsPage() {
       name: '',
       job_type: '',
       photo_data_url: null,
+      profile_urls: [],
       issuer_name: null,
       issuer_display_name: null,
       issuer_display_name_auto: true,
@@ -311,7 +332,7 @@ export function SettingsPage() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!dirty || profileIncomplete || residentIncomplete || photoPending) return
+    if (!dirty || profileIncomplete || invalidUrlProfileIndex !== -1 || residentIncomplete || photoPending) return
     const changes: UserUpdate = {}
     if (form.default_llm_mode !== saved.default_llm_mode) changes.default_llm_mode = form.default_llm_mode
     if (form.legal_name.trim() !== saved.legal_name) changes.legal_name = form.legal_name.trim() || null
@@ -320,6 +341,7 @@ export function SettingsPage() {
       changes.profiles = profiles.map((profile) => {
         const cleaned: ProfessionalProfile = { ...profile, job_type: profile.job_type as JobType, name: profile.name.trim(), label: profile.label.trim() }
         for (const key of OPTIONAL_TEXT_FIELDS) cleaned[key] = profile[key]?.trim() || null
+        cleaned.profile_urls = (profile.profile_urls ?? []).map((url) => url.trim()).filter(Boolean)
         return residentDraft && profile.id === primaryProfileId
           ? { ...cleaned, resident_number: residentDraft.first + residentDraft.last }
           : cleaned
@@ -362,9 +384,9 @@ export function SettingsPage() {
           </div>
           <div className="save-bar">
             <span className="save-status" role="status">
-              {update.isError ? '' : photoPending ? '사진을 준비하고 있어요.' : profileIncomplete ? `${profileName(profiles[invalidProfileIndex]!, invalidProfileIndex)}의 이름과 직업군을 입력해 주세요.` : residentIncomplete ? '주민등록번호를 앞자리 6자리, 뒷자리 7자리로 입력해 주세요.' : justSaved ? '저장했어요.' : dirty ? '저장하지 않은 변경사항이 있어요.' : ''}
+              {update.isError ? '' : photoPending ? '사진을 준비하고 있어요.' : profileIncomplete ? `${profileName(profiles[invalidProfileIndex]!, invalidProfileIndex)}의 이름과 직업군을 입력해 주세요.` : invalidUrlProfileIndex !== -1 ? `${profileName(profiles[invalidUrlProfileIndex]!, invalidUrlProfileIndex)}의 URL을 확인해 주세요.` : residentIncomplete ? '주민등록번호를 앞자리 6자리, 뒷자리 7자리로 입력해 주세요.' : justSaved ? '저장했어요.' : dirty ? '저장하지 않은 변경사항이 있어요.' : ''}
             </span>
-            <button type="submit" className="btn btn-primary" disabled={!dirty || profileIncomplete || residentIncomplete || photoPending || update.isPending}>
+            <button type="submit" className="btn btn-primary" disabled={!dirty || profileIncomplete || invalidUrlProfileIndex !== -1 || residentIncomplete || photoPending || update.isPending}>
               {update.isPending ? '저장 중…' : '변경사항 저장'}
             </button>
           </div>
@@ -469,6 +491,40 @@ export function SettingsPage() {
                     onChange={(e) => setProfileField(profile.id, 'job_type', e.target.value as JobType | '')}
                     error={!profile.job_type ? '직업군을 선택해 주세요.' : undefined}
                   />
+                </div>
+                <div className="profile-urls">
+                  {(profile.profile_urls ?? []).map((url, urlIndex) => (
+                    <div className="profile-url-row" key={urlIndex}>
+                      <TextField
+                        label={`URL ${urlIndex + 1}`}
+                        type="url"
+                        placeholder="https://example.com"
+                        value={url}
+                        maxLength={2048}
+                        error={!validProfileUrl(url) ? 'http:// 또는 https://로 시작하는 주소를 입력해 주세요.' : undefined}
+                        onChange={(e) => {
+                          const urls = [...(profile.profile_urls ?? [])]
+                          urls[urlIndex] = e.target.value
+                          setProfileUrls(profile.id, urls)
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-danger-text"
+                        aria-label={`${profileName(profile, index)} URL ${urlIndex + 1} 삭제`}
+                        onClick={() => setProfileUrls(profile.id, (profile.profile_urls ?? []).filter((_, i) => i !== urlIndex))}
+                      >
+                        삭제
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setProfileUrls(profile.id, [...(profile.profile_urls ?? []), ''])}
+                  >
+                    + URL 추가
+                  </button>
                 </div>
               </section>
             ))}

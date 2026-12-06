@@ -146,6 +146,37 @@ def test_multiple_profiles_and_primary_defaults(client: TestClient) -> None:
     assert stale.status_code == 409
 
 
+def test_profile_urls_are_independent_and_survive_legacy_updates(client: TestClient) -> None:
+    register(client)
+    user = client.get(f"{API}/users/me").json()
+    first = {**user["profiles"][0], "profile_urls": ["https://example.com/portfolio", "https://example.org/video"]}
+    second = {**user["profiles"][0], "id": "video", "label": "영상", "job_type": "video", "profile_urls": []}
+    result = client.patch(f"{API}/users/me", json={
+        "profiles": [first, second], "primary_profile_id": first["id"], "profiles_version": user["updated_at"]
+    })
+    assert result.status_code == 200
+    saved = result.json()
+    assert saved["profiles"][0]["profile_urls"] == first["profile_urls"]
+    assert saved["profiles"][1]["profile_urls"] == []
+
+    legacy_profiles = [dict(profile) for profile in saved["profiles"]]
+    for profile in legacy_profiles:
+        del profile["profile_urls"]
+    legacy = client.patch(f"{API}/users/me", json={
+        "profiles": legacy_profiles, "primary_profile_id": first["id"],
+        "profiles_version": saved["updated_at"],
+    })
+    assert legacy.status_code == 200
+    assert legacy.json()["profiles"][0]["profile_urls"] == first["profile_urls"]
+
+    invalid = {**legacy.json()["profiles"][1], "profile_urls": ["javascript:alert(1)"]}
+    rejected = client.patch(f"{API}/users/me", json={
+        "profiles": [legacy.json()["profiles"][0], invalid], "primary_profile_id": first["id"],
+        "profiles_version": legacy.json()["updated_at"],
+    })
+    assert rejected.status_code == 422
+
+
 def test_profile_photo_round_trip_and_legacy_update(client: TestClient) -> None:
     register(client)
     user = client.get(f"{API}/users/me").json()
