@@ -189,6 +189,7 @@ class TaskOut(BaseModel):
 
     id: UUID
     project_id: UUID
+    depends_on_task_id: UUID | None = None
     title: str
     memo: str | None = None
     label: str | None
@@ -229,6 +230,8 @@ class TaskUpdate(BaseModel):
     hourly_rate: Won | None = None
     # 값을 주면 마감일을 촬영일 + N일로 정한다. due_date만 바꾸면 촬영일 기준이 풀린다
     shoot_offset_days: int | None = Field(default=None, ge=-365, le=365)
+    depends_on_task_id: UUID | None = None
+    shift_dependents: bool = False
     version: datetime | None = None
 
 

@@ -19,6 +19,10 @@ class WorkspaceIn(Input):
     name: str = Field(min_length=1, max_length=100)
 
 
+class NotificationSettingIn(Input):
+    email_enabled: bool
+
+
 class InviteIn(Input):
     email: EmailStr
     role: Literal["admin", "member", "viewer"] = "member"
@@ -37,6 +41,8 @@ class MemberIn(Input):
 class ProjectMemberIn(Input):
     user_id: UUID
     can_finance: bool = False
+    can_review: bool = False
+    can_terms: bool = False
     approver: bool = False
 
 
@@ -49,14 +55,18 @@ class DeliveryIn(Input):
     note: str = Field(default="", max_length=5000)
     attachment_ids: list[UUID] = Field(min_length=1, max_length=30)
     professional_record_ids: list[UUID] = Field(default_factory=list, max_length=30)
+    task_ids: list[UUID] = Field(default_factory=list, max_length=100)
     due_date: date | None = None
     delivery_id: UUID | None = None
+    obligation_id: UUID | None = None
 
 
 class ReviewIn(Input):
     kind: Literal["comment", "seen", "changes", "approved"]
     body: str = Field(default="", max_length=5000)
     target_screen: str | None = Field(default=None, max_length=300)
+    target_page: int | None = Field(default=None, ge=1, le=10000)
+    target_seconds: int | None = Field(default=None, ge=0, le=86400)
     device: str | None = Field(default=None, max_length=300)
     browser: str | None = Field(default=None, max_length=300)
     attachment_id: UUID | None = None
@@ -65,6 +75,10 @@ class ReviewIn(Input):
     def text_required(self) -> Self:
         if self.kind in ("comment", "changes") and not self.body:
             raise ValueError("의견 또는 수정 요청 내용을 입력하세요")
+        if self.target_page is not None and self.target_seconds is not None:
+            raise ValueError("PDF 페이지와 영상 시점은 동시에 지정할 수 없습니다")
+        if (self.target_page is not None or self.target_seconds is not None) and self.attachment_id is None:
+            raise ValueError("파일의 위치를 지정하려면 대상 파일을 선택하세요")
         return self
 
 
@@ -143,6 +157,15 @@ class QuoteIn(Input):
     payment: str = Field(min_length=1, max_length=2000)
     rights: str = Field(min_length=1, max_length=1000)
     originals: str = Field(min_length=1, max_length=1000)
+
+
+class QuoteAcceptIn(Input):
+    readiness_revision: str | None = Field(default=None, max_length=200)
+
+
+class QuoteJobTypeConfirmIn(Input):
+    job_type: JobType
+    observed_job_type: JobType | None
 
 
 class MessageIn(Input):

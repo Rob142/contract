@@ -14,7 +14,7 @@ from app.api.deps import get_current_user
 from app.core.clock import month_range, now_utc
 from app.core.config import get_settings
 from app.core.errors import AppError, not_found
-from app.db.models import Client, Project, ProjectCalendarEvent, User
+from app.db.models import Client, Project, ProjectCalendarEvent, Task, User
 from app.db.session import get_db
 from app.services.client_service import check_approver, project_access
 
@@ -29,6 +29,7 @@ class EventIn(BaseModel):
     starts_at: AwareDatetime
     ends_at: AwareDatetime
     visibility: Literal["private", "shared"] = "private"
+    source_task_id: UUID | None = None
 
     @model_validator(mode="after")
     def check_period(self) -> "EventIn":
@@ -51,6 +52,9 @@ class EventOut(BaseModel):
     responded_by: UUID | None
     responded_at: datetime | None
     supersedes_event_id: UUID | None
+    source_task_id: UUID | None
+    source_task_title: str | None
+    source_task_due_date: date | None
     created_at: datetime
 
 
@@ -63,6 +67,10 @@ def serialize(db: Session, event: ProjectCalendarEvent, project: Project | None 
     if project is None:
         raise not_found("project")
     client = db.get(Client, project.client_id)
+    task = db.get(Task, event.source_task_id) if event.source_task_id else None
+    task_visible = task if task is not None and (
+        event.visibility == "private" or task.client_visible or task.due_date is not None
+    ) else None
     return EventOut.model_validate(
         dict(
             id=event.id,
@@ -78,6 +86,9 @@ def serialize(db: Session, event: ProjectCalendarEvent, project: Project | None 
             responded_by=event.responded_by,
             responded_at=event.responded_at,
             supersedes_event_id=event.supersedes_event_id,
+            source_task_id=task_visible.id if task_visible else None,
+            source_task_title=task_visible.title if task_visible else None,
+            source_task_due_date=task_visible.due_date if task_visible else None,
             created_at=event.created_at,
         )
     )
@@ -87,6 +98,18 @@ def month_bounds(month: str) -> tuple[datetime, datetime]:
     start, end = month_range(date.fromisoformat(f"{month}-01"))
     zone = ZoneInfo(get_settings().timezone)
     return datetime.combine(start, time.min, zone), datetime.combine(end, time.min, zone)
+
+
+def validate_source_task(db: Session, project_id: UUID, task_id: UUID | None, visibility: str) -> None:
+    if task_id is None:
+        return
+    task = db.get(Task, task_id)
+    if task is None or task.project_id != project_id:
+        raise AppError(422, "invalid_source_task", "이 프로젝트의 작업을 선택하세요")
+    if visibility == "shared" and not (task.client_visible or task.due_date is not None):
+        raise AppError(
+            422, "private_source_task", "고객 공유 일정에는 고객에게 공개한 작업만 연결할 수 있습니다"
+        )
 
 
 @router.get("/project-calendar", response_model=list[EventOut])
@@ -136,6 +159,7 @@ def create_event(
         raise AppError(409, "project_archived", "보관된 프로젝트에는 일정을 추가할 수 없습니다")
     if body.visibility == "shared" and link is None:
         raise AppError(409, "client_not_connected", "먼저 이 프로젝트의 고객을 연결해 주세요")
+    validate_source_task(db, project_id, body.source_task_id, body.visibility)
     event = ProjectCalendarEvent(
         project_id=project_id,
         owner_id=user.id,
@@ -145,6 +169,7 @@ def create_event(
         ends_at=body.ends_at,
         visibility=body.visibility,
         state="pending" if body.visibility == "shared" else "accepted",
+        source_task_id=body.source_task_id,
     )
     db.add(event)
     db.commit()
@@ -220,6 +245,8 @@ def propose_revision(
         raise AppError(409, "invalid_calendar_revision", "확정된 고객 공유 일정만 변경을 제안할 수 있습니다")
     if body.visibility != "shared":
         raise AppError(422, "invalid_visibility", "공유 일정 변경안은 고객에게 다시 확인받아야 합니다")
+    task_id = body.source_task_id if "source_task_id" in body.model_fields_set else previous.source_task_id
+    validate_source_task(db, project_id, task_id, body.visibility)
     existing = db.scalar(
         select(ProjectCalendarEvent.id).where(
             ProjectCalendarEvent.supersedes_event_id == event_id,
@@ -238,6 +265,7 @@ def propose_revision(
         visibility="shared",
         state="pending",
         supersedes_event_id=event_id,
+        source_task_id=task_id,
     )
     db.add(event)
     db.commit()

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -69,6 +70,8 @@ class UserOut(BaseModel):
     issuer_contact: str | None
     bank_name: str | None
     bank_account: str | None
+    email_verified: bool = False
+    email_verified_at: datetime | None = None
 
 
 class UserUpdate(BaseModel):

@@ -44,7 +44,17 @@ class User(TimestampMixin, Base):
     issuer_contact: Mapped[str | None] = mapped_column(Text)
     bank_name: Mapped[str | None] = mapped_column(Text)
     bank_account: Mapped[str | None] = mapped_column(Text)
+    email_verified_at: Mapped[datetime | None]
+    verified_email: Mapped[str | None] = mapped_column(Text)
     terms_agreed_at: Mapped[datetime]
+
+    @property
+    def email_verified(self) -> bool:
+        return bool(
+            self.email_verified_at is not None
+            and self.verified_email
+            and self.verified_email.casefold() == self.email.casefold()
+        )
 
     @property
     def has_commercial_llm_api_key(self) -> bool:
@@ -71,6 +81,30 @@ class User(TimestampMixin, Base):
                 }
             )
         return out
+
+
+class NotificationPreference(Base):
+    __tablename__ = "notification_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email_enabled: Mapped[bool] = mapped_column(server_default="false")
+
+
+class NotificationDelivery(Base):
+    __tablename__ = "notification_deliveries"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    event_id: Mapped[uuid.UUID]
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(Text)
+    project_name: Mapped[str] = mapped_column(Text)
+    path: Mapped[str] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    sent_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class UserSession(Base):
@@ -142,6 +176,16 @@ class Project(TimestampMixin, Base):
     # 사진가: 촬영일, 계약에 포함된 보정(셀렉) 컷 수
     shoot_date: Mapped[date | None]
     included_shots: Mapped[int | None]
+    # Stage 1: 업무 종료와 정산 종료 분리 (R11)
+    work_closed_at: Mapped[datetime | None]
+    work_closed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    settlement_closed_at: Mapped[datetime | None]
+    closure_reason: Mapped[str | None] = mapped_column(Text)
+    closure_note: Mapped[str | None] = mapped_column(Text)
+    # Stage 3: 프로젝트별 AI 외부 전송 동의 및 호출 예산
+    ai_external_enabled: Mapped[bool] = mapped_column(server_default="false")
+    ai_call_budget: Mapped[int] = mapped_column(server_default="20")
+    ai_calls_used: Mapped[int] = mapped_column(server_default="0")
 
 
 class Task(TimestampMixin, Base):
@@ -149,6 +193,10 @@ class Task(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    depends_on_task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
+    obligation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project_obligations.id", ondelete="SET NULL")
+    )
     title: Mapped[str] = mapped_column(Text)
     memo: Mapped[str | None] = mapped_column(Text)
     label: Mapped[str | None] = mapped_column(Text)
@@ -408,6 +456,10 @@ class InvoiceItem(TimestampMixin, Base):
         ForeignKey("extra_quotes.id", ondelete="SET NULL")
     )
     approval_version_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("client_delivery_versions.id"))
+    entitlement_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("billing_entitlements.id", ondelete="SET NULL")
+    )
+    external_exception_reason: Mapped[str | None] = mapped_column(Text)
 
     allocations: Mapped[list["BillingAllocation"]] = relationship(
         lazy="selectin", cascade="all, delete-orphan"
@@ -674,6 +726,8 @@ class ClientProjectMember(Base):
     link_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("client_project_links.id", ondelete="CASCADE"))
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     can_finance: Mapped[bool] = mapped_column(server_default="false")
+    can_review: Mapped[bool] = mapped_column(server_default="false")
+    can_terms: Mapped[bool] = mapped_column(server_default="false")
 
 
 class ClientInvitation(Base):
@@ -684,6 +738,11 @@ class ClientInvitation(Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     email: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text)
+    invite_kind: Mapped[str] = mapped_column(Text, server_default="workspace_membership")
+    accepted_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    accepted_workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="SET NULL")
+    )
     token_hash: Mapped[str] = mapped_column(Text)
     expires_at: Mapped[datetime]
     used_at: Mapped[datetime | None]
@@ -696,6 +755,9 @@ class ClientDelivery(Base):
     __tablename__ = "client_deliveries"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    obligation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project_obligations.id", ondelete="SET NULL")
+    )
     title: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -722,6 +784,8 @@ class ClientReviewEvent(Base):
     kind: Mapped[str] = mapped_column(Text)
     body: Mapped[str] = mapped_column(Text, default="")
     target_screen: Mapped[str | None] = mapped_column(Text)
+    target_page: Mapped[int | None]
+    target_seconds: Mapped[int | None]
     device: Mapped[str | None] = mapped_column(Text)
     browser: Mapped[str | None] = mapped_column(Text)
     attachment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("attachments.id"))
@@ -758,6 +822,25 @@ class ClientQuoteVersion(Base):
     accepted_at: Mapped[datetime | None]
     accepted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ClientQuotePreparation(Base):
+    __tablename__ = "client_quote_preparations"
+    quote_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("client_quote_versions.id", ondelete="CASCADE"), primary_key=True
+    )
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    requested_at: Mapped[datetime | None]
+    request_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("client_inquiry_messages.id", ondelete="SET NULL")
+    )
+    confirmed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    confirmed_at: Mapped[datetime | None]
+    confirmed_job_type: Mapped[str | None] = mapped_column(Text)
+    confirmation_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("client_inquiry_messages.id", ondelete="SET NULL")
+    )
+    accepted_job_type: Mapped[str | None] = mapped_column(Text)
 
 
 class ClientInquiryMessage(Base):
@@ -832,6 +915,7 @@ class ProjectCalendarEvent(Base):
     responded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     responded_at: Mapped[datetime | None]
     supersedes_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project_calendar_events.id"))
+    source_task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -848,4 +932,183 @@ class ProfessionalRecord(Base):
     state: Mapped[str] = mapped_column(Text, default="draft")
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     history: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ScopeVersion(Base):
+    """Immutable agreed scope baseline projected from quote, contract PDF, or accepted change."""
+
+    __tablename__ = "scope_versions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    seq: Mapped[int]
+    source_kind: Mapped[str] = mapped_column(Text)
+    source_id: Mapped[uuid.UUID | None]
+    status: Mapped[str] = mapped_column(Text, server_default="active")
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(14, 0), server_default="0")
+    included_revisions: Mapped[int | None]
+    due_date: Mapped[date | None]
+    client_due_date: Mapped[date | None]
+    scope_summary: Mapped[str] = mapped_column(Text, server_default="")
+    exclusions: Mapped[str] = mapped_column(Text, server_default="")
+    payment_summary: Mapped[str] = mapped_column(Text, server_default="")
+    rate_plan: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    external_source_ref: Mapped[str | None] = mapped_column(Text)
+    accepted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    accepted_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ProjectObligation(Base):
+    """Contractual obligation unit: deliverable, client material, session, or handover."""
+
+    __tablename__ = "project_obligations"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    scope_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("scope_versions.id", ondelete="SET NULL")
+    )
+    seq: Mapped[int]
+    kind: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    acceptance_criteria: Mapped[str] = mapped_column(Text, server_default="")
+    due_date: Mapped[date | None]
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    material_note: Mapped[str] = mapped_column(Text, server_default="")
+    submitted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    submitted_at: Mapped[datetime | None]
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None]
+    approved_delivery_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("client_delivery_versions.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ChangeProposal(Base):
+    """Unified scope/cost/schedule change order with atomic single-application."""
+
+    __tablename__ = "change_proposals"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    seq: Mapped[int]
+    base_scope_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("scope_versions.id", ondelete="SET NULL")
+    )
+    title: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text, server_default="")
+    before_scope: Mapped[str] = mapped_column(Text, server_default="")
+    after_scope: Mapped[str] = mapped_column(Text, server_default="")
+    amount_delta: Mapped[Decimal] = mapped_column(Numeric(14, 0), server_default="0")
+    due_date_delta_days: Mapped[int] = mapped_column(server_default="0")
+    counts_as_revision: Mapped[bool] = mapped_column(server_default="false")
+    work_started_before_agreement: Mapped[bool] = mapped_column(server_default="false")
+    source_kind: Mapped[str] = mapped_column(Text, server_default="manual")
+    source_id: Mapped[uuid.UUID | None]
+    extra_quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("extra_quotes.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(Text, server_default="proposed")
+    proposed_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None]
+    applied_scope_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("scope_versions.id", ondelete="SET NULL")
+    )
+    applied_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class BillingEntitlement(Base):
+    """Deterministic billing right bound to scope, obligation, change proposal, or verified session."""
+
+    __tablename__ = "billing_entitlements"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    scope_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("scope_versions.id", ondelete="SET NULL")
+    )
+    obligation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project_obligations.id", ondelete="SET NULL")
+    )
+    payment_term_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("payment_terms.id", ondelete="SET NULL")
+    )
+    extra_quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("extra_quotes.id", ondelete="SET NULL")
+    )
+    change_proposal_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("change_proposals.id", ondelete="SET NULL")
+    )
+    professional_record_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("professional_records.id", ondelete="SET NULL")
+    )
+    seq: Mapped[int]
+    kind: Mapped[str] = mapped_column(Text)
+    label: Mapped[str] = mapped_column(Text)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 0))
+    due_date: Mapped[date | None]
+    conflict_status: Mapped[str] = mapped_column(Text, server_default="none")
+    conflict_note: Mapped[str] = mapped_column(Text, server_default="")
+    external_conflict_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class AiDraft(Base):
+    """Event-driven HITL AI draft with source citations, stale detection, and manual fallback."""
+
+    __tablename__ = "ai_drafts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    event_kind: Mapped[str] = mapped_column(Text)
+    source_scope_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("scope_versions.id", ondelete="SET NULL")
+    )
+    source_delivery_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("client_delivery_versions.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(Text, server_default="suggested")
+    mode: Mapped[str] = mapped_column(Text, server_default="rule_fallback")
+    summary: Mapped[str] = mapped_column(Text, server_default="")
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    applied_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    applied_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class EmailVerificationChallenge(Base):
+    """E1: Single-use login-bound email verification challenge (POST-only consumption)."""
+
+    __tablename__ = "email_verification_challenges"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(Text)
+    token_hash: Mapped[str] = mapped_column(Text, unique=True)
+    expires_at: Mapped[datetime]
+    consumed_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ProjectManagerRecoveryRequest(Base):
+    """D1: Content-separated vacant project manager recovery request."""
+
+    __tablename__ = "project_manager_recovery_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    proposed_manager_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    reason: Mapped[str] = mapped_column(Text, server_default="")
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

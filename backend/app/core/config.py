@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     login_max_attempts: int = 5
     login_window_seconds: int = 300
 
+    # E1: 이메일 인증 강제 플래그 (신규 초대/권한 부여/의뢰 생성 시). 기본 false로 기존 흐름과 호환
+    require_email_verification_for_new_grants: bool = False
+
     # 사용자 API 키 등 DB 저장 비밀값 암호화 키 (미설정 시 database_url에서 파생)
     secret_encryption_key: str | None = None
 
@@ -40,6 +43,15 @@ class Settings(BaseSettings):
     worker_poll_seconds: float = 2.0
     job_lease_seconds: int = 240
     job_timeout_seconds: int = 600
+
+    # 요청함 이메일 알림. 값은 .env에서만 설정하고, 미설정이면 발송하지 않는다.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str | None = None
+    smtp_starttls: bool = True
+    app_base_url: str | None = None
 
     # OCR: "tesseract" 또는 "none"(OCR 없이 텍스트 PDF만 처리)
     ocr_engine: str = "tesseract"

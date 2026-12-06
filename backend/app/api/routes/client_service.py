@@ -1,20 +1,25 @@
 """Authenticated client MVP. Every resource is authorized independently of UI mode."""
 
+import hashlib
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, NoReturn
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
-from fastapi.responses import StreamingResponse
-from sqlalchemy import delete, func, select, text
+from fastapi import APIRouter, Body, Depends, Query, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.routes.attachments import stream_file
 from app.core.audit import record_audit
 from app.core.clock import today
-from app.core.errors import AppError, not_found
+from app.core.config import get_settings
+from app.core.errors import AppError, conflict, not_found
+from app.core.idempotency import require_idempotency_key, run_idempotent
 from app.core.security import new_session_token, token_digest
 from app.core.storage import FileStorage, get_storage
 from app.db.models import (
@@ -28,13 +33,20 @@ from app.db.models import (
     ClientInvitation,
     ClientProjectLink,
     ClientProjectMember,
+    ClientQuotePreparation,
     ClientQuoteVersion,
     ClientReviewEvent,
     ExtraQuote,
     FreelancerProfile,
+    NotificationDelivery,
+    NotificationPreference,
     ProfessionalRecord,
     Project,
+    ProjectCalendarEvent,
+    ProjectChatSession,
+    ProjectManagerRecoveryRequest,
     ProjectMessage,
+    ProjectObligation,
     StoredFile,
     Task,
     User,
@@ -49,13 +61,18 @@ from app.schemas.client_service import (
     InviteIn,
     MemberIn,
     MessageIn,
+    NotificationSettingIn,
     ProfileIn,
     ProjectMemberIn,
     PublicationIn,
+    QuoteAcceptIn,
     QuoteIn,
+    QuoteJobTypeConfirmIn,
     ReviewIn,
     WorkspaceIn,
 )
+from app.schemas.sharing import DraftBoard, DraftChoiceOut, DraftChooseIn, PinsIn, RevisionRequestOut
+from app.services.action_queue import build_action_queue
 from app.services.client_service import (
     check_approver,
     member,
@@ -65,6 +82,14 @@ from app.services.client_service import (
     required,
     visible_projects,
 )
+from app.services.deal_engine import (
+    has_project_permission,
+    project_initial_scope_from_quote,
+    sync_obligation_on_delivery_submit,
+    sync_obligation_on_review_decision,
+)
+from app.services.drafts import IMAGE_TYPES, choose_draft, draft_board, pin_summary, pin_target, save_pins
+from app.services.notifications import email_available
 from app.services.sharing import add_revision_request
 
 router = APIRouter(prefix="/client-service", tags=["client-service"])
@@ -200,6 +225,7 @@ def make_invite(
         project_id=pid,
         email=body.email.lower(),
         role=body.role,
+        invite_kind="project_connection" if (pid and not wid) else "workspace_membership",
         token_hash=token_digest(token),
         expires_at=datetime.now(UTC) + timedelta(days=3),
     )
@@ -255,8 +281,92 @@ def revoke_invite(iid: UUID, user: User = Depends(get_current_user), db: Db = De
     return {"ok": True}
 
 
+def _require_verified_email_for_new_grant(user: User) -> None:
+    if get_settings().require_email_verification_for_new_grants and not user.email_verified:
+        raise AppError(
+            403,
+            "email_verification_required",
+            "신규 초대 수락이나 권한 부여를 진행하려면 먼저 이메일 인증을 완료해 주세요.",
+        )
+
+
+class InvitePreviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=8, max_length=200)
+
+
+@router.post("/invitations/preview")
+def preview_invite(
+    body: InvitePreviewIn,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> dict[str, Any]:
+    """E2: Authenticated pre-accept invite preview with minimal safe metadata & anti-enumeration."""
+    response.headers["Cache-Control"] = "no-store"
+    i = db.scalar(select(ClientInvitation).where(ClientInvitation.token_hash == token_digest(body.token)))
+    now = datetime.now(UTC)
+    if i is None or i.revoked_at is not None or i.expires_at <= now:
+        raise not_found("invitation")
+
+    email_matches = i.email.casefold() == user.email.casefold()
+    if i.used_at is not None:
+        if i.accepted_user_id == user.id:
+            return dict(
+                status="already_accepted",
+                invite_kind=i.invite_kind,
+                workspace_id=i.accepted_workspace_id or i.workspace_id,
+                project_id=i.project_id,
+                email_matches=True,
+                requires_email_verification=False,
+            )
+        raise not_found("invitation")
+
+    if not email_matches:
+        raise not_found("invitation")
+
+    inviter = db.get(User, i.creator_id)
+    ws = db.get(Workspace, i.workspace_id) if i.workspace_id else None
+    proj = db.get(Project, i.project_id) if i.project_id else None
+    eligible_workspaces: list[dict[str, Any]] = []
+    if i.workspace_id is None:
+        for w, wm in db.execute(
+            select(Workspace, WorkspaceMember)
+            .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
+            .where(
+                WorkspaceMember.user_id == user.id,
+                WorkspaceMember.role.in_(("owner", "admin")),
+            )
+            .order_by(Workspace.created_at)
+        ):
+            eligible_workspaces.append(dict(id=w.id, name=w.name, role=wm.role))
+
+    needs_verif = bool(
+        get_settings().require_email_verification_for_new_grants and not user.email_verified
+    )
+    rev_src = f"{i.id}:{i.invite_kind}:{i.workspace_id}:{i.project_id}:{i.role}:{i.expires_at.isoformat()}"
+    preview_revision = hashlib.sha256(rev_src.encode()).hexdigest()[:16]
+    return dict(
+        status="pending",
+        invite_kind=i.invite_kind,
+        role=i.role,
+        inviter_name=inviter.name if inviter else "",
+        target_workspace_id=ws.id if ws else None,
+        target_workspace_name=ws.name if ws else None,
+        target_project_id=proj.id if proj else None,
+        target_project_name=proj.name if proj else None,
+        expires_at=i.expires_at,
+        email_matches=True,
+        requires_email_verification=needs_verif,
+        preview_revision=preview_revision,
+        eligible_workspaces=eligible_workspaces,
+    )
+
+
 @router.post("/invitations/accept")
 def accept_invite(body: AcceptIn, user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> dict:
+    _require_verified_email_for_new_grant(user)
     i = db.scalar(
         select(ClientInvitation)
         .where(ClientInvitation.token_hash == token_digest(body.token))
@@ -294,8 +404,18 @@ def accept_invite(body: AcceptIn, user: User = Depends(get_current_user), db: Db
         link = ClientProjectLink(project_id=p.id, workspace_id=wid, approver_id=user.id)
         db.add(link)
         db.flush()
-        db.add(ClientProjectMember(link_id=link.id, user_id=user.id, can_finance=True))
+        db.add(
+            ClientProjectMember(
+                link_id=link.id,
+                user_id=user.id,
+                can_finance=True,
+                can_review=True,
+                can_terms=True,
+            )
+        )
     i.used_at = datetime.now(UTC)
+    i.accepted_user_id = user.id
+    i.accepted_workspace_id = wid
     db.commit()
     return dict(workspace_id=wid, project_id=i.project_id)
 
@@ -320,7 +440,14 @@ def project_members(
     if link is None:
         return []
     return [
-        dict(id=g.user_id, name=u.name, can_finance=g.can_finance, approver=g.user_id == link.approver_id)
+        dict(
+            id=g.user_id,
+            name=u.name,
+            can_finance=g.can_finance,
+            can_review=bool(g.can_review or g.user_id == link.approver_id),
+            can_terms=bool(g.can_terms or g.user_id == link.approver_id),
+            approver=g.user_id == link.approver_id,
+        )
         for g, u in db.execute(
             select(ClientProjectMember, User).join(User).where(ClientProjectMember.link_id == link.id)
         )
@@ -333,20 +460,29 @@ def grant_project(
 ) -> dict:
     # same lock as reviews: an approver cannot be changed concurrently with a decision
     db.scalar(select(Project).where(Project.id == pid).with_for_update())
+    _require_verified_email_for_new_grant(user)
     link = require_manager(db, pid, user.id)
     target = member(db, link.workspace_id, body.user_id)
-    if body.approver and target.role == "viewer":
-        fail("열람자는 승인자가 될 수 없습니다")
+    if (body.approver or body.can_review or body.can_terms) and target.role == "viewer":
+        fail("열람자는 검수·합의·승인 권한을 가질 수 없습니다")
     grant = db.scalar(
         select(ClientProjectMember).where(
             ClientProjectMember.link_id == link.id, ClientProjectMember.user_id == body.user_id
         )
     )
     if grant is None:
-        grant = ClientProjectMember(link_id=link.id, user_id=body.user_id, can_finance=body.can_finance)
+        grant = ClientProjectMember(
+            link_id=link.id,
+            user_id=body.user_id,
+            can_finance=body.can_finance,
+            can_review=body.can_review or body.approver,
+            can_terms=body.can_terms or body.approver,
+        )
         db.add(grant)
     else:
         grant.can_finance = body.can_finance
+        grant.can_review = body.can_review or body.approver
+        grant.can_terms = body.can_terms or body.approver
     if body.approver:
         link.approver_id = body.user_id
     elif link.approver_id == body.user_id:
@@ -419,13 +555,33 @@ def submit_delivery(
                 payload=dict(record.payload),
             )
         )
+    task_snapshots = []
+    for tid in dict.fromkeys(body.task_ids):
+        task = db.get(Task, tid)
+        if task is None or task.project_id != pid:
+            raise not_found("task")
+        task_snapshots.append(
+            dict(
+                id=str(task.id),
+                title=task.title,
+                status=task.status,
+                due_date=task.due_date.isoformat() if task.due_date else None,
+            )
+        )
     d = db.get(ClientDelivery, body.delivery_id) if body.delivery_id else None
     if body.delivery_id and (d is None or d.project_id != pid):
         raise not_found("delivery")
+    ob_id = body.obligation_id
+    if ob_id is not None:
+        ob = db.get(ProjectObligation, ob_id)
+        if ob is None or ob.project_id != pid:
+            raise not_found("obligation")
     if d is None:
-        d = ClientDelivery(project_id=pid, title=body.title)
+        d = ClientDelivery(project_id=pid, title=body.title, obligation_id=ob_id)
         db.add(d)
         db.flush()
+    elif ob_id is not None and d.obligation_id is None:
+        d.obligation_id = ob_id
     count = (
         db.scalar(
             select(func.count())
@@ -437,12 +593,82 @@ def submit_delivery(
     v = ClientDeliveryVersion(
         delivery_id=d.id,
         seq=count + 1,
-        payload=dict(note=body.note, attachments=snapshots, professional_records=record_snapshots),
+        payload=dict(
+            note=body.note,
+            attachments=snapshots,
+            professional_records=record_snapshots,
+            tasks=task_snapshots,
+        ),
         due_date=body.due_date,
     )
     db.add(v)
+    sync_obligation_on_delivery_submit(db, d)
     db.commit()
     return {"id": v.id, "delivery_id": d.id, "seq": v.seq}
+
+
+@router.get("/projects/{pid}/drafts", response_model=DraftBoard)
+def project_drafts(
+    pid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> DraftBoard:
+    project_access(db, pid, user.id)
+    return draft_board(db, pid, with_history=True)
+
+
+@router.post("/projects/{pid}/drafts/{aid}/choose", status_code=201, response_model=DraftChoiceOut)
+def choose_project_draft(
+    pid: UUID,
+    aid: UUID,
+    body: DraftChooseIn,
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> DraftChoiceOut:
+    project, link, _ = project_access(db, pid, user.id, write=True)
+    if project.owner_id == user.id or link is None:
+        raise not_found("draft")
+    check_approver(db, link, user.id)
+    if project.status == "archived":
+        fail("보관된 프로젝트의 시안은 선택할 수 없습니다")
+    db.scalar(select(Project).where(Project.id == pid).with_for_update())
+    row = choose_draft(db, pid, aid, user.name, body.note)
+    db.commit()
+    db.refresh(row)
+    return DraftChoiceOut.model_validate(row, from_attributes=True)
+
+
+@router.post("/projects/{pid}/drafts/{aid}/pins", status_code=201, response_model=RevisionRequestOut)
+def submit_project_pins(
+    pid: UUID,
+    aid: UUID,
+    body: PinsIn,
+    idempotency_key: str = Depends(require_idempotency_key),
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> JSONResponse:
+    project, link, _ = project_access(db, pid, user.id, write=True)
+    if project.owner_id == user.id or link is None:
+        raise not_found("draft")
+    check_approver(db, link, user.id)
+    if project.status == "archived":
+        fail("보관된 프로젝트에는 수정 요청을 보낼 수 없습니다")
+
+    def handler() -> tuple[int, dict[str, Any]]:
+        db.scalar(select(Project).where(Project.id == pid).with_for_update())
+        attachment = pin_target(db, pid, aid)
+        request = add_revision_request(
+            db, pid, pin_summary(attachment.title, body.pins), user.name, attachment.task_id
+        )
+        save_pins(db, attachment, body.pins, user.name, request.id)
+        db.flush()
+        return 201, RevisionRequestOut.model_validate(request).model_dump(mode="json")
+
+    status, payload = run_idempotent(
+        db, user.id, idempotency_key,
+        {"operation": "client_draft_pins", "project_id": str(pid), "draft_id": str(aid), **body.model_dump()},
+        handler,
+    )
+    db.commit()
+    return JSONResponse(payload, status_code=status)
 
 
 @router.post("/versions/{vid}/reviews")
@@ -463,13 +689,19 @@ def review(
                 ProjectMessage.attachment_id == body.attachment_id,
             )
         )
-        if attachment is None or attachment.project_id != d.project_id or exchanged is None:
+        delivered = any(str(body.attachment_id) == item["id"] for item in v.payload.get("attachments", []))
+        if (
+            attachment is None
+            or attachment.project_id != d.project_id
+            or (exchanged is None and not delivered)
+        ):
             raise not_found("attachment")
     decision = body.kind in ("approved", "changes")
     if decision:
         if link is None or p.owner_id == user.id:
             raise AppError(403, "approver_required", "클라이언트 최종 승인자가 처리해야 합니다")
-        check_approver(db, link, user.id)
+        if not has_project_permission(db, link, user.id, "review"):
+            raise AppError(403, "approver_required", "최종 승인자 또는 검수 권한자만 처리할 수 있습니다")
         latest = db.scalar(
             select(func.max(ClientDeliveryVersion.seq)).where(ClientDeliveryVersion.delivery_id == d.id)
         )
@@ -486,6 +718,8 @@ def review(
                 and previous.actor_id == user.id
                 and previous.body == body.body
                 and previous.target_screen == ((body.target_screen or "").strip() or None)
+                and previous.target_page == body.target_page
+                and previous.target_seconds == body.target_seconds
                 and previous.device == ((body.device or "").strip() or None)
                 and previous.browser == ((body.browser or "").strip() or None)
                 and previous.attachment_id == body.attachment_id
@@ -501,12 +735,16 @@ def review(
         kind=body.kind,
         body=body.body,
         target_screen=(body.target_screen or "").strip() or None,
+        target_page=body.target_page,
+        target_seconds=body.target_seconds,
         device=(body.device or "").strip() or None,
         browser=(body.browser or "").strip() or None,
         attachment_id=body.attachment_id,
         revision_request_id=rev.id if rev else None,
     )
     db.add(event)
+    if decision:
+        sync_obligation_on_review_decision(db, d, v, body.kind, user.id)
     if body.kind == "changes":
         db.add(
             ProjectMessage(
@@ -532,6 +770,7 @@ def review(
 def client_file(
     pid: UUID,
     aid: UUID,
+    preview: bool = Query(default=False),
     user: User = Depends(get_current_user),
     db: Db = Depends(get_db),
     storage: FileStorage = Depends(get_storage),
@@ -553,12 +792,12 @@ def client_file(
                 ProjectMessage.project_id == pid, ProjectMessage.attachment_id == aid
             )
         )
-        if not published and not exchanged:
+        if not published and not exchanged and a.kind != "draft":
             raise not_found("file")
     f = db.get(StoredFile, a.file_id) if a.file_id else None
     if f is None:
         raise not_found("file")
-    return stream_file(f, storage, True)
+    return stream_file(f, storage, not (preview and f.mime_type in IMAGE_TYPES))
 
 
 @router.post("/extra-quotes/{qid}/accept")
@@ -675,25 +914,140 @@ def inquiry_access(db: Db, iid: UUID, user: User, write: bool = False) -> Client
     return i
 
 
-def inquiry_out(db: Db, i: ClientInquiry) -> dict:
+def _readiness_revision(quote_id: UUID, latest_quote_id: UUID | None, job_type: str | None) -> str:
+    raw = f"{quote_id}:{latest_quote_id or ''}:{job_type or ''}".encode()
+    return hashlib.sha256(raw).hexdigest()[:24]
+
+
+def _quote_view_url(
+    i: ClientInquiry,
+    quote_id: UUID | None,
+    *,
+    for_freelancer: bool,
+    action: str | None = None,
+) -> str:
+    if for_freelancer:
+        base = f"/client-requests?inquiry={i.id}"
+        if quote_id:
+            base += f"&quote={quote_id}"
+        if action:
+            base += f"&action={action}"
+        return base
+    base = f"/client/inquiries?workspace={i.workspace_id}&inquiry={i.id}"
+    if quote_id:
+        base += f"&quote={quote_id}"
+    return base
+
+
+def inquiry_out(db: Db, i: ClientInquiry, viewer: User | None = None) -> dict[str, Any]:
+    provider = required(db, User, i.freelancer_id)
+    workspace_row = required(db, Workspace, i.workspace_id)
+    quote_rows = list(
+        db.scalars(
+            select(ClientQuoteVersion)
+            .where(ClientQuoteVersion.inquiry_id == i.id)
+            .order_by(ClientQuoteVersion.seq)
+        )
+    )
+    quote_ids = [q.id for q in quote_rows]
+    preps = (
+        {
+            p.quote_id: p
+            for p in db.scalars(
+                select(ClientQuotePreparation).where(ClientQuotePreparation.quote_id.in_(quote_ids))
+            )
+        }
+        if quote_ids
+        else {}
+    )
+    latest_q = quote_rows[-1] if quote_rows else None
+    latest_qid = latest_q.id if latest_q else None
+
+    is_freelancer = viewer is not None and viewer.id == i.freelancer_id
+    can_client_manage = False
+    if viewer is not None and viewer.id == i.creator_id and viewer.id != i.freelancer_id:
+        wm = db.scalar(
+            select(WorkspaceMember).where(
+                WorkspaceMember.workspace_id == i.workspace_id,
+                WorkspaceMember.user_id == viewer.id,
+            )
+        )
+        can_client_manage = wm is not None and wm.role in ("owner", "admin")
+
+    profile_job_hint: str | None = None
+    if is_freelancer:
+        prof = db.get(FreelancerProfile, i.freelancer_id)
+        if prof and isinstance(prof.payload, dict):
+            raw_hint = prof.payload.get("job_type")
+            if isinstance(raw_hint, str) and raw_hint:
+                profile_job_hint = raw_hint
+
+    quotes_out: list[dict[str, Any]] = []
+    for q in quote_rows:
+        prep = preps.get(q.id)
+        is_latest = latest_qid == q.id
+        if q.accepted_at is not None:
+            prep_state = "contracted"
+            prep_job = prep.accepted_job_type if prep else None
+            prep_source = "accepted_snapshot" if prep_job else "unknown"
+        elif i.status == "contracted" or not is_latest:
+            prep_state = "superseded"
+            prep_job = None
+            prep_source = "unknown"
+        elif provider.job_type is not None:
+            prep_state = "ready"
+            prep_job = provider.job_type
+            prep_source = "user_default"
+        elif prep is not None and prep.requested_at is not None:
+            prep_state = "requested"
+            prep_job = None
+            prep_source = "unknown"
+        else:
+            prep_state = "required"
+            prep_job = None
+            prep_source = "unknown"
+
+        quotes_out.append(
+            dict(
+                id=q.id,
+                seq=q.seq,
+                payload=q.payload,
+                accepted_at=q.accepted_at,
+                accepted_by=q.accepted_by,
+                preparation=dict(
+                    state=prep_state,
+                    job_type=prep_job,
+                    source=prep_source,
+                    readiness_revision=_readiness_revision(q.id, latest_qid, provider.job_type),
+                    requested_at=prep.requested_at if prep else None,
+                    confirmed_at=prep.confirmed_at if prep else None,
+                    confirmed_job_type=prep.confirmed_job_type if prep else None,
+                    can_request=can_client_manage and prep_state in ("required", "requested"),
+                    can_confirm=is_freelancer and prep_state in ("required", "requested", "ready"),
+                    can_accept=can_client_manage and prep_state == "ready",
+                    profile_job_type_hint=profile_job_hint if is_freelancer else None,
+                ),
+            )
+        )
+
+    view_url = (
+        _quote_view_url(i, latest_qid, for_freelancer=is_freelancer)
+        if viewer is not None
+        else None
+    )
     return dict(
         id=i.id,
         workspace_id=i.workspace_id,
         freelancer_id=i.freelancer_id,
-        freelancer_name=required(db, User, i.freelancer_id).name,
+        freelancer_name=provider.name,
         creator_id=i.creator_id,
-        client_name=required(db, Workspace, i.workspace_id).name,
+        client_name=workspace_row.name,
         payload=i.payload,
         status=i.status,
         project_id=i.project_id,
-        quotes=[
-            dict(id=q.id, seq=q.seq, payload=q.payload, accepted_at=q.accepted_at, accepted_by=q.accepted_by)
-            for q in db.scalars(
-                select(ClientQuoteVersion)
-                .where(ClientQuoteVersion.inquiry_id == i.id)
-                .order_by(ClientQuoteVersion.seq)
-            )
-        ],
+        latest_quote_id=latest_qid,
+        view_url=view_url,
+        quotes=quotes_out,
         messages=[
             dict(id=m.id, actor_name=m.actor_name, body=m.body, created_at=m.created_at)
             for m in db.scalars(
@@ -708,7 +1062,7 @@ def inquiry_out(db: Db, i: ClientInquiry) -> dict:
 @router.get("/inquiries")
 def inquiries(
     wid: UUID | None = None, user: User = Depends(get_current_user), db: Db = Depends(get_db)
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     if wid:
         member(db, wid, user.id)
         stmt = select(ClientInquiry).where(
@@ -718,7 +1072,105 @@ def inquiries(
         stmt = select(ClientInquiry).where(
             ClientInquiry.freelancer_id == user.id, ClientInquiry.status != "draft"
         )
-    return [inquiry_out(db, i) for i in db.scalars(stmt.order_by(ClientInquiry.created_at.desc()))]
+    return [inquiry_out(db, i, user) for i in db.scalars(stmt.order_by(ClientInquiry.created_at.desc()))]
+
+
+@router.get("/inquiries/{iid}")
+def read_inquiry(
+    iid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> dict[str, Any]:
+    i = inquiry_access(db, iid, user)
+    return inquiry_out(db, i, user)
+
+
+@router.get("/inquiry-actions")
+def inquiry_actions(user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+
+    # 1) Freelancer side: latest quote has a client job_type request still needing confirmation
+    provider_inquiries = list(
+        db.scalars(
+            select(ClientInquiry)
+            .where(ClientInquiry.freelancer_id == user.id, ClientInquiry.status == "quoted")
+            .order_by(ClientInquiry.created_at.desc())
+        )
+    )
+    for i in provider_inquiries:
+        latest_q = db.scalar(
+            select(ClientQuoteVersion)
+            .where(ClientQuoteVersion.inquiry_id == i.id)
+            .order_by(ClientQuoteVersion.seq.desc())
+            .limit(1)
+        )
+        if latest_q is None or latest_q.accepted_at is not None:
+            continue
+        prep = db.get(ClientQuotePreparation, latest_q.id)
+        if prep is None or prep.requested_at is None or user.job_type is not None:
+            continue
+        ws = required(db, Workspace, i.workspace_id)
+        items.append(
+            dict(
+                inquiry_id=i.id,
+                quote_id=latest_q.id,
+                quote_seq=latest_q.seq,
+                title=i.payload.get("title", ""),
+                counterparty_name=ws.name,
+                workspace_id=i.workspace_id,
+                side="freelancer",
+                preparation_state="requested",
+                next_action="기본 업무 종류 확인",
+                view_url=_quote_view_url(i, latest_q.id, for_freelancer=True, action="job-type"),
+            )
+        )
+
+    # 2) Client side: inquiries created by user where user is still owner/admin and requested job_type
+    client_inquiries = list(
+        db.scalars(
+            select(ClientInquiry)
+            .where(ClientInquiry.creator_id == user.id, ClientInquiry.status == "quoted")
+            .order_by(ClientInquiry.created_at.desc())
+        )
+    )
+    for i in client_inquiries:
+        if i.freelancer_id == user.id:
+            continue
+        wm = db.scalar(
+            select(WorkspaceMember).where(
+                WorkspaceMember.workspace_id == i.workspace_id,
+                WorkspaceMember.user_id == user.id,
+            )
+        )
+        if wm is None or wm.role not in ("owner", "admin"):
+            continue
+        latest_q = db.scalar(
+            select(ClientQuoteVersion)
+            .where(ClientQuoteVersion.inquiry_id == i.id)
+            .order_by(ClientQuoteVersion.seq.desc())
+            .limit(1)
+        )
+        if latest_q is None or latest_q.accepted_at is not None:
+            continue
+        prep = db.get(ClientQuotePreparation, latest_q.id)
+        if prep is None or prep.requested_at is None:
+            continue
+        provider = required(db, User, i.freelancer_id)
+        state = "ready" if provider.job_type is not None else "requested"
+        items.append(
+            dict(
+                inquiry_id=i.id,
+                quote_id=latest_q.id,
+                quote_seq=latest_q.seq,
+                title=i.payload.get("title", ""),
+                counterparty_name=provider.name,
+                workspace_id=i.workspace_id,
+                side="client",
+                preparation_state=state,
+                next_action="견적 다시 확인·수락" if state == "ready" else "전문가 보완 대기 중",
+                view_url=_quote_view_url(i, latest_q.id, for_freelancer=False),
+            )
+        )
+
+    return items
 
 
 @router.post("/workspaces/{wid}/inquiries", status_code=201)
@@ -742,36 +1194,38 @@ def create_inquiry(
     )
     db.add(i)
     db.commit()
-    return inquiry_out(db, i)
+    return inquiry_out(db, i, user)
 
 
 @router.post("/inquiries/{iid}/send")
-def send_inquiry(iid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> dict:
+def send_inquiry(
+    iid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> dict[str, Any]:
     i = inquiry_access(db, iid, user, write=True)
     if i.creator_id != user.id:
         raise not_found("inquiry")
     if i.status == "draft":
         i.status = "sent"
     db.commit()
-    return inquiry_out(db, i)
+    return inquiry_out(db, i, user)
 
 
 @router.post("/inquiries/{iid}/messages")
 def inquiry_message(
     iid: UUID, body: MessageIn, user: User = Depends(get_current_user), db: Db = Depends(get_db)
-) -> dict:
+) -> dict[str, Any]:
     i = inquiry_access(db, iid, user, write=True)
     db.add(ClientInquiryMessage(inquiry_id=i.id, actor_id=user.id, actor_name=user.name, body=body.body))
     if i.status == "sent":
         i.status = "negotiating"
     db.commit()
-    return inquiry_out(db, i)
+    return inquiry_out(db, i, user)
 
 
 @router.post("/inquiries/{iid}/quotes", status_code=201)
 def propose_quote(
     iid: UUID, body: QuoteIn, user: User = Depends(get_current_user), db: Db = Depends(get_db)
-) -> dict:
+) -> dict[str, Any]:
     db.scalar(select(ClientInquiry).where(ClientInquiry.id == iid).with_for_update())
     i = inquiry_access(db, iid, user, write=True)
     if i.freelancer_id != user.id:
@@ -789,28 +1243,236 @@ def propose_quote(
     db.add(ClientQuoteVersion(inquiry_id=iid, seq=seq + 1, payload=body.model_dump(mode="json")))
     i.status = "quoted"
     db.commit()
-    return inquiry_out(db, i)
+    return inquiry_out(db, i, user)
+
+
+def _lock_quote_context(
+    db: Db, qid: UUID
+) -> tuple[User, ClientInquiry, ClientQuoteVersion, ClientQuoteVersion, ClientQuotePreparation | None]:
+    q0 = db.get(ClientQuoteVersion, qid)
+    if q0 is None:
+        raise not_found("quote")
+    i0 = db.get(ClientInquiry, q0.inquiry_id)
+    if i0 is None:
+        raise not_found("quote")
+    provider = db.scalar(
+        select(User)
+        .where(User.id == i0.freelancer_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if provider is None:
+        raise not_found("quote")
+    i = db.scalar(
+        select(ClientInquiry)
+        .where(ClientInquiry.id == i0.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if i is None:
+        raise not_found("quote")
+    q = db.scalar(
+        select(ClientQuoteVersion)
+        .where(ClientQuoteVersion.id == qid)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if q is None:
+        raise not_found("quote")
+    latest_q = db.scalar(
+        select(ClientQuoteVersion)
+        .where(ClientQuoteVersion.inquiry_id == i.id)
+        .order_by(ClientQuoteVersion.seq.desc())
+        .limit(1)
+    )
+    if latest_q is None:
+        raise not_found("quote")
+    prep = db.scalar(
+        select(ClientQuotePreparation)
+        .where(ClientQuotePreparation.quote_id == q.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return provider, i, q, latest_q, prep
+
+
+@router.post("/quotes/{qid}/job-type-requests")
+def request_quote_job_type(
+    qid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> JSONResponse:
+    provider, i, q, latest_q, prep = _lock_quote_context(db, qid)
+    inquiry_access(db, i.id, user, write=True)
+    if i.creator_id != user.id or i.freelancer_id == user.id:
+        raise not_found("quote")
+    m = member(db, i.workspace_id, user.id)
+    if m.role not in ("owner", "admin"):
+        fail("견적 확정은 의뢰를 작성한 소유자 또는 관리자만 할 수 있습니다")
+    if i.status == "contracted":
+        return JSONResponse(
+            content=jsonable_encoder({**inquiry_out(db, i, user), "request_outcome": "contracted"}),
+            status_code=200,
+        )
+    if q.id != latest_q.id:
+        raise conflict(
+            "quote_superseded",
+            "최신 견적을 확인하세요",
+            {
+                "latest_quote_id": latest_q.id,
+                "view_url": _quote_view_url(i, latest_q.id, for_freelancer=False),
+            },
+        )
+    if provider.job_type is not None:
+        return JSONResponse(
+            content=jsonable_encoder({**inquiry_out(db, i, user), "request_outcome": "already_ready"}),
+            status_code=200,
+        )
+    if prep is not None and prep.requested_at is not None:
+        return JSONResponse(
+            content=jsonable_encoder({**inquiry_out(db, i, user), "request_outcome": "existing"}),
+            status_code=200,
+        )
+    msg = ClientInquiryMessage(
+        inquiry_id=i.id,
+        actor_id=user.id,
+        actor_name=user.name,
+        body=f"고객이 견적 v{q.seq} 수락을 위해 기본 업무 종류 확인을 요청했습니다.",
+    )
+    db.add(msg)
+    db.flush()
+    if prep is None:
+        prep = ClientQuotePreparation(quote_id=q.id)
+        db.add(prep)
+    prep.requested_by = user.id
+    prep.requested_at = datetime.now(UTC)
+    prep.request_message_id = msg.id
+    db.commit()
+    return JSONResponse(
+        content=jsonable_encoder({**inquiry_out(db, i, user), "request_outcome": "created"}),
+        status_code=201,
+    )
+
+
+@router.post("/quotes/{qid}/job-type-confirmation")
+def confirm_quote_job_type(
+    qid: UUID,
+    body: QuoteJobTypeConfirmIn,
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> dict[str, Any]:
+    provider, i, q, latest_q, prep = _lock_quote_context(db, qid)
+    if i.freelancer_id != user.id or i.status == "draft":
+        raise not_found("quote")
+    if i.status == "contracted" or q.id != latest_q.id:
+        raise conflict(
+            "quote_superseded",
+            "최신 견적을 확인하세요",
+            {
+                "latest_quote_id": latest_q.id,
+                "view_url": _quote_view_url(i, latest_q.id, for_freelancer=True),
+            },
+        )
+    # Idempotent retry for the same provider confirmation when current job_type still matches
+    if (
+        prep is not None
+        and prep.confirmed_by == user.id
+        and prep.confirmed_job_type == body.job_type
+        and provider.job_type == body.job_type
+    ):
+        return inquiry_out(db, i, user)
+    if provider.job_type is not None and (
+        provider.job_type != body.observed_job_type or provider.job_type != body.job_type
+    ):
+        raise conflict(
+            "provider_job_type_changed",
+            "현재 기본 업무 종류가 달라졌습니다. 현재 값을 확인해 주세요.",
+            {
+                "current_job_type": provider.job_type,
+                "view_url": _quote_view_url(i, q.id, for_freelancer=True),
+            },
+        )
+    if provider.job_type is None:
+        provider.job_type = body.job_type
+    if prep is None:
+        prep = ClientQuotePreparation(quote_id=q.id)
+        db.add(prep)
+    if prep.confirmed_at is None:
+        msg = ClientInquiryMessage(
+            inquiry_id=i.id,
+            actor_id=user.id,
+            actor_name=user.name,
+            body=f"프리랜서가 기본 업무 종류를 확인했습니다. 고객은 견적 v{q.seq}을 다시 확인해 주세요.",
+        )
+        db.add(msg)
+        db.flush()
+        prep.confirmed_by = user.id
+        prep.confirmed_at = datetime.now(UTC)
+        prep.confirmed_job_type = body.job_type
+        prep.confirmation_message_id = msg.id
+    db.commit()
+    return inquiry_out(db, i, user)
 
 
 @router.post("/quotes/{qid}/accept")
-def accept_quote(qid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> dict:
-    q = db.get(ClientQuoteVersion, qid)
-    if q is None:
-        raise not_found("quote")
-    db.scalar(select(ClientInquiry).where(ClientInquiry.id == q.inquiry_id).with_for_update())
-    i = inquiry_access(db, q.inquiry_id, user, write=True)
+def accept_quote(
+    qid: UUID,
+    body: QuoteAcceptIn | None = Body(default=None),
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> dict[str, Any]:
+    provider, i, q, latest_q, prep = _lock_quote_context(db, qid)
+    inquiry_access(db, i.id, user, write=True)
     if i.creator_id != user.id or i.freelancer_id == user.id:
         raise not_found("quote")
     if i.status == "contracted":
         if q.accepted_at:
-            return inquiry_out(db, i)
-        fail("이미 다른 견적 버전으로 확정되었습니다")
-    latest = db.scalar(select(func.max(ClientQuoteVersion.seq)).where(ClientQuoteVersion.inquiry_id == i.id))
-    if q.seq != latest:
-        fail("최신 견적을 확인하세요")
+            return inquiry_out(db, i, user)
+        raise conflict(
+            "quote_superseded",
+            "이미 다른 견적 버전으로 확정되었습니다",
+            {
+                "latest_quote_id": latest_q.id,
+                "view_url": _quote_view_url(i, latest_q.id, for_freelancer=False),
+            },
+        )
+    if q.id != latest_q.id:
+        raise conflict(
+            "quote_superseded",
+            "최신 견적을 확인하세요",
+            {
+                "latest_quote_id": latest_q.id,
+                "view_url": _quote_view_url(i, latest_q.id, for_freelancer=False),
+            },
+        )
     m = member(db, i.workspace_id, user.id)
     if m.role not in ("owner", "admin"):
         fail("견적 확정은 의뢰를 작성한 소유자 또는 관리자만 할 수 있습니다")
+    if provider.job_type is None:
+        prep_state = "requested" if (prep is not None and prep.requested_at is not None) else "required"
+        raise conflict(
+            "provider_job_type_required",
+            "전문가의 기본 업무 종류가 설정되지 않아 프로젝트를 만들지 못했습니다.",
+            {
+                "inquiry_id": i.id,
+                "quote_id": q.id,
+                "latest_quote_id": latest_q.id,
+                "preparation_state": prep_state,
+                "can_request": True,
+                "view_url": _quote_view_url(i, q.id, for_freelancer=False),
+            },
+        )
+    expected_rev = _readiness_revision(q.id, latest_q.id, provider.job_type)
+    if body is not None and body.readiness_revision is not None and body.readiness_revision != expected_rev:
+        raise conflict(
+            "quote_recheck_required",
+            "견적 준비 상태가 변경되었습니다. 최신 조건을 다시 확인해 주세요.",
+            {
+                "inquiry_id": i.id,
+                "quote_id": q.id,
+                "latest_quote_id": latest_q.id,
+                "readiness_revision": expected_rev,
+                "view_url": _quote_view_url(i, q.id, for_freelancer=False),
+            },
+        )
     w = required(db, Workspace, i.workspace_id)
     c = Client(owner_id=i.freelancer_id, name=w.name)
     db.add(c)
@@ -820,40 +1482,52 @@ def accept_quote(qid: UUID, user: User = Depends(get_current_user), db: Db = Dep
         owner_id=i.freelancer_id,
         client_id=c.id,
         name=i.payload["title"],
-        job_type=required(db, User, i.freelancer_id).job_type,
+        job_type=provider.job_type,
         due_date=date.fromisoformat(q.payload["due_date"]),
         contract_amount=Decimal(q.payload["amount"]),
         included_revisions=q.payload["revisions"],
     )
     db.add(p)
     db.flush()
-    db.add(
-        Task(
-            project_id=p.id,
-            title="클라이언트 자료 제공",
-            label="고객 자료",
-            due_date=date.fromisoformat(q.payload["client_due_date"]),
-            client_visible=True,
-        )
+    mat_task = Task(
+        project_id=p.id,
+        title="클라이언트 자료 제공",
+        label="고객 자료",
+        due_date=date.fromisoformat(q.payload["client_due_date"]),
+        client_visible=True,
     )
-    db.add(
-        Task(
-            project_id=p.id,
-            title="계약 결과물 납품",
-            due_date=date.fromisoformat(q.payload["due_date"]),
-            client_visible=True,
-        )
+    del_task = Task(
+        project_id=p.id,
+        title="계약 결과물 납품",
+        due_date=date.fromisoformat(q.payload["due_date"]),
+        client_visible=True,
     )
+    db.add(mat_task)
+    db.add(del_task)
+    db.flush()
+    project_initial_scope_from_quote(db, p, q, user.id, material_task=mat_task, delivery_task=del_task)
     link = ClientProjectLink(project_id=p.id, workspace_id=w.id, approver_id=user.id)
     db.add(link)
     db.flush()
-    db.add(ClientProjectMember(link_id=link.id, user_id=user.id, can_finance=True))
+    db.add(
+        ClientProjectMember(
+            link_id=link.id,
+            user_id=user.id,
+            can_finance=True,
+            can_review=True,
+            can_terms=True,
+        )
+    )
+    if prep is None:
+        prep = ClientQuotePreparation(quote_id=q.id)
+        db.add(prep)
+    prep.accepted_job_type = provider.job_type
     q.accepted_at = datetime.now(UTC)
     q.accepted_by = user.id
     i.project_id = p.id
     i.status = "contracted"
     db.commit()
-    return inquiry_out(db, i)
+    return inquiry_out(db, i, user)
 
 
 @router.get("/projects/{pid}/owner-attachments")
@@ -899,72 +1573,446 @@ def edit_draft(
     if body.send:
         i.status = "sent"
     db.commit()
-    return inquiry_out(db, i)
+    return inquiry_out(db, i, user)
+
+
+@router.get("/action-queue")
+def action_queue(
+    user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> list[dict[str, Any]]:
+    """Stage 3: Unified 'My Turn' action queue across all inquiries and projects."""
+    return build_action_queue(db, user)
 
 
 @router.get("/inbox")
-def freelancer_inbox(user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> list[dict]:
-    """Counterparty actions requiring a freelancer response; no fabricated unread state."""
-    params = {"uid": user.id, "now": datetime.now(UTC)}
-    items = []
-    for row in db.execute(
-        text("""
-        SELECT p.id, p.name, s.id AS event_id, s.topic AS detail
-        FROM project_chat_sessions s JOIN projects p ON p.id=s.project_id
-        WHERE p.owner_id=:uid AND s.requested_by<>:uid AND s.state='pending' AND s.expires_at>:now
-        ORDER BY s.created_at
-    """),
-        params,
-    ).mappings():
-        items.append(
-            dict(
-                project_id=row["id"],
-                project_name=row["name"],
-                event_id=row["event_id"],
-                kind="conversation",
-                title="고객의 실시간 대화 요청",
-                detail=row["detail"],
-            )
+def collaboration_inbox(user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> list[dict]:
+    """Derive actionable and counterpart-waiting rows from the original project records."""
+    owned = list(db.scalars(select(Project).where(Project.owner_id == user.id)))
+    joined = list(
+        db.scalars(
+            select(Project)
+            .join(ClientProjectLink, ClientProjectLink.project_id == Project.id)
+            .join(ClientProjectMember, ClientProjectMember.link_id == ClientProjectLink.id)
+            .join(WorkspaceMember, WorkspaceMember.workspace_id == ClientProjectLink.workspace_id)
+            .where(ClientProjectMember.user_id == user.id, WorkspaceMember.user_id == user.id)
         )
-    for row in db.execute(
-        text("""
-        SELECT p.id, p.name, count(m.id) AS count
-        FROM project_messages m JOIN projects p ON p.id=m.project_id
-        WHERE p.owner_id=:uid AND m.actor_side='client' AND m.session_id IS NULL AND m.task_id IS NULL
-        GROUP BY p.id, p.name ORDER BY p.name
-    """),
-        params,
-    ).mappings():
-        items.append(
-            dict(
-                project_id=row["id"],
-                project_name=row["name"],
-                event_id=row["id"],
-                kind="conversation",
-                title="고객 요청사항 확인",
-                detail=f"작업 미등록 요청사항 {row['count']}건",
+    )
+    projects = {p.id: p for p in [*owned, *joined]}
+    items: list[dict[str, Any]] = []
+    for project in projects.values():
+        owner = project.owner_id == user.id
+        _, link, membership = project_access(db, project.id, user.id)
+        can_write = owner or bool(membership and membership.role != "viewer")
+        can_approve = bool(link and link.approver_id == user.id and can_write)
+        side = "freelancer" if owner else "client"
+
+        def add(
+            kind: str,
+            event_id: UUID,
+            title: str,
+            detail: str,
+            turn: str,
+            _project: Project = project,
+            _side: str = side,
+            _can_act: bool = owner or can_approve,
+            _can_write: bool = can_write,
+        ) -> None:
+            can_act = _can_act or (kind in ("tasks", "conversation") and _can_write)
+            items.append(
+                dict(
+                    project_id=_project.id,
+                    project_name=_project.name,
+                    event_id=event_id,
+                    kind=kind,
+                    title=title,
+                    detail=detail,
+                    bucket="mine" if turn == _side and can_act else "waiting",
+                    side=_side,
+                )
             )
-        )
-    for row in db.execute(
-        text("""
-        SELECT p.id, p.name, v.id AS event_id, d.title
-        FROM client_delivery_versions v JOIN client_deliveries d ON d.id=v.delivery_id
-        JOIN projects p ON p.id=d.project_id JOIN client_review_events e ON e.version_id=v.id
-        WHERE p.owner_id=:uid AND e.kind='changes'
-        AND NOT EXISTS (SELECT 1 FROM client_delivery_versions newer WHERE newer.delivery_id=d.id
-                            AND newer.seq>v.seq)
-        ORDER BY e.created_at
-    """),
-        params,
-    ).mappings():
-        items.append(
-            dict(
-                project_id=row["id"],
-                project_name=row["name"],
-                event_id=row["event_id"],
-                kind="deliveries",
-                title="고객 수정 요청 처리",
-                detail=row["title"],
+
+        for delivery in db.scalars(select(ClientDelivery).where(ClientDelivery.project_id == project.id)):
+            version = db.scalar(
+                select(ClientDeliveryVersion)
+                .where(ClientDeliveryVersion.delivery_id == delivery.id)
+                .order_by(ClientDeliveryVersion.seq.desc())
+                .limit(1)
             )
-        )
+            if version is None:
+                continue
+            decision = db.scalar(
+                select(ClientReviewEvent.kind).where(
+                    ClientReviewEvent.version_id == version.id,
+                    ClientReviewEvent.kind.in_(("approved", "changes")),
+                )
+            )
+            if decision == "changes":
+                add(
+                    "deliveries", version.id, "고객 수정 요청 처리",
+                    f"{delivery.title} · v{version.seq}", "freelancer",
+                )
+            elif decision is None:
+                add(
+                    "deliveries", version.id, "결과물 검수 대기",
+                    f"{delivery.title} · v{version.seq}", "client",
+                )
+
+        for event in db.scalars(
+            select(ProjectCalendarEvent).where(
+                ProjectCalendarEvent.project_id == project.id,
+                ProjectCalendarEvent.visibility == "shared",
+                ProjectCalendarEvent.state == "pending",
+            )
+        ):
+            add(
+                "schedule", event.id,
+                "일정 변경안 확인" if event.supersedes_event_id else "공유 일정 확인",
+                event.title, "client",
+            )
+
+        for record in db.scalars(
+            select(ProfessionalRecord).where(
+                ProfessionalRecord.project_id == project.id,
+                ProfessionalRecord.kind == "data_request",
+                ProfessionalRecord.state.in_(("submitted", "accepted")),
+            )
+        ):
+            turn = "client" if record.state == "submitted" else "freelancer"
+            title = "자료 요청 확인" if turn == "client" else "자료 수신 확인"
+            add("professional", record.id, title, record.title, turn)
+
+        for task in db.scalars(
+            select(Task).where(
+                Task.project_id == project.id, Task.label == "고객 자료", Task.status != "done"
+            )
+        ):
+            if not owner and not (task.client_visible or task.due_date is not None):
+                continue
+            add("tasks", task.id, "고객 자료 제공", task.title, "client")
+
+        if owner:
+            unregistered_ids = list(db.scalars(
+                select(ProjectMessage.id)
+                .where(
+                    ProjectMessage.project_id == project.id,
+                    ProjectMessage.actor_side == "client",
+                    ProjectMessage.session_id.is_(None),
+                    ProjectMessage.task_id.is_(None),
+                    ~ProjectMessage.body.like("[공식 수정 요청]%"),
+                )
+                .order_by(ProjectMessage.created_at.desc(), ProjectMessage.id.desc())
+            ))
+            if unregistered_ids:
+                add(
+                    "conversation", unregistered_ids[0], "고객 요청사항 확인",
+                    f"작업 미등록 요청사항 {len(unregistered_ids)}건", "freelancer",
+                )
+
+        for session in db.scalars(
+            select(ProjectChatSession).where(
+                ProjectChatSession.project_id == project.id,
+                ProjectChatSession.state == "pending",
+                ProjectChatSession.expires_at > datetime.now(UTC),
+            )
+        ):
+            turn = "client" if session.requested_by == project.owner_id else "freelancer"
+            add("conversation", session.id, "실시간 대화 요청", session.topic, turn)
     return items
+
+
+@router.get("/notification-settings")
+def notification_settings(
+    user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> dict[str, bool]:
+    row = db.get(NotificationPreference, user.id)
+    return {
+        "email_enabled": bool(row and row.email_enabled),
+        "email_available": email_available(get_settings()),
+    }
+
+
+@router.put("/notification-settings")
+def update_notification_settings(
+    body: NotificationSettingIn,
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> dict[str, bool]:
+    available = email_available(get_settings())
+    if body.email_enabled and not available:
+        fail("이메일 알림 제공자가 연결된 뒤 사용할 수 있습니다")
+    row = db.get(NotificationPreference, user.id)
+    if row is None:
+        row = NotificationPreference(user_id=user.id, email_enabled=body.email_enabled)
+        db.add(row)
+    else:
+        row.email_enabled = body.email_enabled
+    if not body.email_enabled:
+        db.execute(delete(NotificationDelivery).where(
+            NotificationDelivery.user_id == user.id,
+            NotificationDelivery.sent_at.is_(None),
+        ))
+    db.commit()
+    return {"email_enabled": row.email_enabled, "email_available": available}
+
+
+@router.get("/notification-history")
+def notification_history(
+    user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> dict[str, Any]:
+    sent_count = db.scalar(
+        select(func.count()).select_from(NotificationDelivery).where(
+            NotificationDelivery.user_id == user.id,
+            NotificationDelivery.sent_at.is_not(None),
+        )
+    ) or 0
+    latest = list(db.scalars(
+        select(NotificationDelivery)
+        .where(NotificationDelivery.user_id == user.id, NotificationDelivery.sent_at.is_not(None))
+        .order_by(NotificationDelivery.sent_at.desc())
+        .limit(5)
+    ))
+    return {
+        "sent_count": sent_count,
+        "latest": [
+            {"project_name": item.project_name, "title": item.title, "sent_at": item.sent_at}
+            for item in latest
+        ],
+    }
+
+
+class ManagerRecoveryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposed_manager_id: UUID
+    reason: str = Field(default="", max_length=1000)
+
+
+class ManagerRecoveryDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: str = Field(pattern="^(approved|rejected)$")
+
+
+@router.get("/workspaces/{wid}/manager-recovery")
+def list_workspace_manager_recovery(
+    wid: UUID,
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> dict[str, Any]:
+    """D1: Content-separated metadata view for workspace owners/admins to recover vacant managers."""
+    member(db, wid, user.id, manage=True)
+    links = list(db.scalars(select(ClientProjectLink).where(ClientProjectLink.workspace_id == wid)))
+    vacant_projects: list[dict[str, Any]] = []
+    for link in links:
+        p = db.get(Project, link.project_id)
+        if p is None:
+            continue
+        active_members = list(
+            db.scalars(
+                select(ClientProjectMember).where(ClientProjectMember.link_id == link.id)
+            )
+        )
+        has_manager = any(
+            (m.user_id == link.approver_id or m.can_terms) for m in active_members
+        )
+        vacant_projects.append(
+            dict(
+                project_id=p.id,
+                project_name=p.name,
+                vacant=not has_manager,
+                active_member_count=len(active_members),
+            )
+        )
+    reqs = list(
+        db.scalars(
+            select(ProjectManagerRecoveryRequest)
+            .where(ProjectManagerRecoveryRequest.workspace_id == wid)
+            .order_by(ProjectManagerRecoveryRequest.created_at.desc())
+        )
+    )
+    out_reqs: list[dict[str, Any]] = []
+    for r in reqs:
+        p = db.get(Project, r.project_id)
+        prop_u = db.get(User, r.proposed_manager_id)
+        req_u = db.get(User, r.requested_by)
+        out_reqs.append(
+            dict(
+                id=r.id,
+                project_id=r.project_id,
+                project_name=p.name if p else "",
+                workspace_id=r.workspace_id,
+                requested_by=r.requested_by,
+                requested_by_name=req_u.name if req_u else "",
+                proposed_manager_id=r.proposed_manager_id,
+                proposed_manager_name=prop_u.name if prop_u else "",
+                reason=r.reason,
+                status=r.status,
+                decided_by=r.decided_by,
+                decided_at=r.decided_at,
+                created_at=r.created_at,
+            )
+        )
+    return dict(projects=vacant_projects, requests=out_reqs)
+
+
+@router.post("/workspaces/{wid}/projects/{pid}/manager-recovery", status_code=201)
+def request_manager_recovery(
+    wid: UUID,
+    pid: UUID,
+    body: ManagerRecoveryIn,
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> dict[str, Any]:
+    """D1: Workspace owner/admin nominates a replacement project manager without accessing content."""
+    member(db, wid, user.id, manage=True)
+    link = db.scalar(
+        select(ClientProjectLink).where(
+            ClientProjectLink.workspace_id == wid,
+            ClientProjectLink.project_id == pid,
+        )
+    )
+    if link is None:
+        raise not_found("project")
+    target_wm = member(db, wid, body.proposed_manager_id)
+    if target_wm.role == "viewer":
+        fail("열람자는 프로젝트 담당자로 지정할 수 없습니다")
+
+    req = ProjectManagerRecoveryRequest(
+        project_id=pid,
+        workspace_id=wid,
+        requested_by=user.id,
+        proposed_manager_id=body.proposed_manager_id,
+        reason=body.reason.strip(),
+        status="pending",
+    )
+    db.add(req)
+    db.flush()
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="client_service.manager_recovery.requested",
+        target_type="project",
+        target_id=pid,
+        recovery_request_id=str(req.id),
+        proposed_manager_id=str(body.proposed_manager_id),
+    )
+    db.commit()
+    return dict(
+        id=req.id,
+        project_id=req.project_id,
+        workspace_id=req.workspace_id,
+        proposed_manager_id=req.proposed_manager_id,
+        status=req.status,
+    )
+
+
+@router.get("/projects/{pid}/manager-recovery")
+def list_project_manager_recovery(
+    pid: UUID,
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """D1: Freelancer (project owner) lists pending/past manager recovery requests for their project."""
+    p = db.get(Project, pid)
+    if p is None or p.owner_id != user.id:
+        raise not_found("project")
+    reqs = list(
+        db.scalars(
+            select(ProjectManagerRecoveryRequest)
+            .where(ProjectManagerRecoveryRequest.project_id == pid)
+            .order_by(ProjectManagerRecoveryRequest.created_at.desc())
+        )
+    )
+    out: list[dict[str, Any]] = []
+    for r in reqs:
+        prop_u = db.get(User, r.proposed_manager_id)
+        req_u = db.get(User, r.requested_by)
+        out.append(
+            dict(
+                id=r.id,
+                project_id=r.project_id,
+                workspace_id=r.workspace_id,
+                requested_by_name=req_u.name if req_u else "",
+                proposed_manager_id=r.proposed_manager_id,
+                proposed_manager_name=prop_u.name if prop_u else "",
+                reason=r.reason,
+                status=r.status,
+                decided_at=r.decided_at,
+                created_at=r.created_at,
+            )
+        )
+    return out
+
+
+@router.post("/projects/{pid}/manager-recovery/{rid}/decide")
+def decide_manager_recovery(
+    pid: UUID,
+    rid: UUID,
+    body: ManagerRecoveryDecisionIn,
+    user: User = Depends(get_current_user),
+    db: Db = Depends(get_db),
+) -> dict[str, Any]:
+    """D1: Freelancer approves/rejects a manager recovery request; approval grants member + approver."""
+    p = db.scalar(select(Project).where(Project.id == pid).with_for_update())
+    if p is None or p.owner_id != user.id:
+        raise not_found("project")
+    req = db.scalar(
+        select(ProjectManagerRecoveryRequest)
+        .where(
+            ProjectManagerRecoveryRequest.id == rid,
+            ProjectManagerRecoveryRequest.project_id == pid,
+        )
+        .with_for_update()
+    )
+    if req is None:
+        raise not_found("manager_recovery_request")
+    if req.status != "pending":
+        raise conflict("already_decided", "이미 처리된 담당자 복구 요청입니다.")
+
+    link = db.scalar(
+        select(ClientProjectLink).where(
+            ClientProjectLink.project_id == pid,
+            ClientProjectLink.workspace_id == req.workspace_id,
+        )
+    )
+    if link is None:
+        raise not_found("project")
+
+    req.status = body.decision
+    req.decided_by = user.id
+    req.decided_at = datetime.now(UTC)
+
+    if body.decision == "approved":
+        grant = db.scalar(
+            select(ClientProjectMember).where(
+                ClientProjectMember.link_id == link.id,
+                ClientProjectMember.user_id == req.proposed_manager_id,
+            )
+        )
+        if grant is None:
+            db.add(
+                ClientProjectMember(
+                    link_id=link.id,
+                    user_id=req.proposed_manager_id,
+                    can_finance=True,
+                    can_review=True,
+                    can_terms=True,
+                )
+            )
+        else:
+            grant.can_finance = True
+            grant.can_review = True
+            grant.can_terms = True
+        link.approver_id = req.proposed_manager_id
+
+    record_audit(
+        db,
+        actor_id=user.id,
+        action=f"client_service.manager_recovery.{body.decision}",
+        target_type="project",
+        target_id=pid,
+        recovery_request_id=str(req.id),
+        proposed_manager_id=str(req.proposed_manager_id),
+    )
+    db.commit()
+    return dict(id=req.id, status=req.status, approver_id=link.approver_id)

@@ -3,7 +3,7 @@
 from uuid import uuid4
 
 from app.core.clock import today
-from tests.test_client_service import P, actor, attachment, connected, delivery, post, team
+from tests.test_client_service import P, actor, attachment, connected, delivery, post, project, team
 
 
 def test_client_request_becomes_one_task_and_both_sides_see_progress(client):
@@ -73,6 +73,115 @@ def test_official_revision_creates_one_shared_work_request_without_double_counti
     assert f.get(P + f"/projects/{pid}").json()["deliveries"][-1]["state"] == "approved"
 
 
+def test_delivery_keeps_task_status_from_submission_time(client):
+    f, _, a, _, _, pid = connected(client)
+    created = f.post(
+        f"/api/v1/projects/{pid}/tasks",
+        json={"title": "홈 화면 구현", "status": "doing"},
+    )
+    assert created.status_code == 201, created.text
+    task_id = created.json()["id"]
+    version = post(
+        f, f"/projects/{pid}/deliveries",
+        dict(title="웹 납품본", attachment_ids=[attachment(f, pid)], task_ids=[task_id]),
+    )
+    task_snapshot = a.get(P + f"/projects/{pid}").json()["deliveries"][0]["payload"]["tasks"]
+    assert task_snapshot == [{"id": task_id, "title": "홈 화면 구현", "status": "doing", "due_date": None}]
+    moved = f.post(f"/api/v1/tasks/{task_id}/move", json=dict(status="done", index=0))
+    assert moved.status_code == 200, moved.text
+    assert a.get(P + f"/projects/{pid}").json()["deliveries"][0]["payload"]["tasks"] == task_snapshot
+    assert version["seq"] == 1
+
+
+def test_delivery_and_dependency_reject_tasks_from_another_project(client):
+    f, _, _, _, _, pid = connected(client)
+    other_id = project(f)
+    other = f.post(f"/api/v1/projects/{other_id}/tasks", json={"title": "비공개 작업"})
+    own = f.post(f"/api/v1/projects/{pid}/tasks", json={"title": "납품 작업"})
+    assert other.status_code == 201 and own.status_code == 201
+    aid = attachment(f, pid)
+    denied = f.post(
+        P + f"/projects/{pid}/deliveries",
+        json={"title": "납품본", "attachment_ids": [aid], "task_ids": [other.json()["id"]]},
+    )
+    assert denied.status_code == 404
+    denied_dependency = f.patch(
+        f"/api/v1/tasks/{own.json()['id']}",
+        json={"depends_on_task_id": other.json()["id"]},
+    )
+    assert denied_dependency.status_code == 404
+
+
+def test_authenticated_client_submits_one_revision_for_multiple_image_pins(client):
+    f, _, a, _, _, pid = connected(client)
+    upload = f.post(
+        f"/api/v1/projects/{pid}/attachments/file",
+        data={"kind": "draft"},
+        files={"file": ("concept.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+    )
+    assert upload.status_code == 201, upload.text
+    aid = upload.json()["id"]
+    board = a.get(P + f"/projects/{pid}/drafts")
+    assert board.status_code == 200 and board.json()["drafts"][0]["id"] == aid
+    assert a.get(P + f"/projects/{pid}/attachments/{aid}/file?preview=true").status_code == 200
+    body = {"pins": [
+        {"x": 25, "y": 35, "body": "제목을 키워 주세요"},
+        {"x": 70, "y": 60, "body": "대비를 높여 주세요"},
+    ]}
+    headers = {"Idempotency-Key": uuid4().hex}
+    assert f.post(P + f"/projects/{pid}/drafts/{aid}/pins", json=body, headers=headers).status_code == 404
+    submitted = a.post(P + f"/projects/{pid}/drafts/{aid}/pins", json=body, headers=headers)
+    assert submitted.status_code == 201, submitted.text
+    repeated = a.post(P + f"/projects/{pid}/drafts/{aid}/pins", json=body, headers=headers)
+    assert repeated.status_code == 201 and repeated.json()["id"] == submitted.json()["id"]
+    pins = f.get(P + f"/projects/{pid}/drafts").json()["drafts"][0]["pins"]
+    assert len(pins) == 2 and pins[0]["revision_request_id"] == pins[1]["revision_request_id"]
+    assert a.get(P + f"/projects/{pid}").json()["revisions"]["used"] == 1
+
+
+def test_client_review_keeps_pdf_page_and_video_second_on_delivery_version(client):
+    f, _, a, _, _, pid = connected(client)
+    pdf = attachment(f, pid)
+    video = attachment(f, pid)
+    version = post(f, f"/projects/{pid}/deliveries", {
+        "title": "검수 자료", "attachment_ids": [pdf, video],
+    })
+    page = a.post(P + f"/versions/{version['id']}/reviews", json={
+        "kind": "comment", "body": "이 페이지의 표를 확인해 주세요", "attachment_id": pdf, "target_page": 2,
+    })
+    second = a.post(P + f"/versions/{version['id']}/reviews", json={
+        "kind": "comment", "body": "이 시점의 자막을 수정해 주세요", "attachment_id": video,
+        "target_seconds": 12,
+    })
+    assert page.status_code == 200 and second.status_code == 200
+    events = a.get(P + f"/projects/{pid}").json()["deliveries"][0]["events"]
+    assert [(event["target_page"], event["target_seconds"]) for event in events] == [(2, None), (None, 12)]
+    invalid = a.post(P + f"/versions/{version['id']}/reviews", json={
+        "kind": "comment", "body": "파일 없음", "target_page": 1,
+    })
+    assert invalid.status_code == 422
+
+
+def test_task_delay_moves_only_opted_in_dependents_and_rejects_cycles(client):
+    f, _, a, _, _, pid = connected(client)
+    first = f.post(f"/api/v1/projects/{pid}/tasks", json={"title": "시안 제작", "due_date": "2026-12-12"})
+    second = f.post(f"/api/v1/projects/{pid}/tasks", json={"title": "고객 검수", "due_date": "2026-12-16"})
+    assert first.status_code == 201 and second.status_code == 201
+    first_id, second_id = first.json()["id"], second.json()["id"]
+    linked = f.patch(f"/api/v1/tasks/{second_id}", json={"depends_on_task_id": first_id})
+    assert linked.status_code == 200, linked.text
+    cycle = f.patch(f"/api/v1/tasks/{first_id}", json={"depends_on_task_id": second_id})
+    assert cycle.status_code == 422
+    moved = f.patch(
+        f"/api/v1/tasks/{first_id}",
+        json={"due_date": "2026-12-15", "shift_dependents": True},
+    )
+    assert moved.status_code == 200, moved.text
+    tasks = f.get(f"/api/v1/projects/{pid}/tasks").json()
+    assert next(t for t in tasks if t["id"] == second_id)["due_date"] == "2026-12-19"
+    assert a.get(P + f"/projects/{pid}").json()["tasks"][0]["due_date"] == "2026-12-15"
+
+
 def test_only_finance_granted_clients_see_issued_invoices_and_recorded_payments(client):
     f, _, a, _, w, pid = connected(client)
     viewer, vid = actor(client, "finance-viewer@example.com")
@@ -139,7 +248,13 @@ def test_dashboard_inbox_routes_counterparty_actions_and_clears_processed_items(
     assert f.get(P + "/inbox").json() == []
     assert a.get(P + f"/projects/{pid}").json()["tasks"][0]["title"] == "고객 요청 처리"
     v = delivery(f, pid, attachment(f, pid))
+    freelancer_items = f.get(P + "/inbox").json()
+    client_items = a.get(P + "/inbox").json()
+    assert any(item["kind"] == "deliveries" and item["bucket"] == "waiting" for item in freelancer_items)
+    assert any(item["kind"] == "deliveries" and item["bucket"] == "mine" for item in client_items)
     post(a, f"/versions/{v['id']}/reviews", dict(kind="changes", body="로고 크기 변경"))
-    assert any(item["kind"] == "deliveries" for item in f.get(P + "/inbox").json())
+    freelancer_items = f.get(P + "/inbox").json()
+    assert any(item["kind"] == "deliveries" and item["bucket"] == "mine" for item in freelancer_items)
     delivery(f, pid, attachment(f, pid), v["delivery_id"])
-    assert not any(item["kind"] == "deliveries" for item in f.get(P + "/inbox").json())
+    freelancer_items = f.get(P + "/inbox").json()
+    assert not any(item["kind"] == "deliveries" and item["bucket"] == "mine" for item in freelancer_items)

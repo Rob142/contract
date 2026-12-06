@@ -1,3 +1,4 @@
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
@@ -28,8 +29,25 @@ def update_task(
     task_id: UUID, body: TaskUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> Task:
     task = get_owned_task(db, user.id, task_id)
+    get_owned_project(db, user.id, task.project_id, lock=True)
+    db.refresh(task)
     assert_version(task.updated_at, body.version)
-    changes = body.model_dump(exclude_unset=True, exclude={"version"})
+    changes = body.model_dump(exclude_unset=True, exclude={"version", "shift_dependents"})
+    siblings = list(db.scalars(select(Task).where(Task.project_id == task.project_id)))
+    by_id = {item.id: item for item in siblings}
+    if "depends_on_task_id" in changes and changes["depends_on_task_id"] is not None:
+        predecessor_id = changes["depends_on_task_id"]
+        if predecessor_id not in by_id:
+            raise not_found("task")
+        visited = {task.id}
+        while predecessor_id is not None:
+            if predecessor_id in visited:
+                raise AppError(422, "task_dependency_cycle", "작업의 선후 관계가 순환할 수 없습니다")
+            visited.add(predecessor_id)
+            predecessor_id = by_id[predecessor_id].depends_on_task_id
+            if predecessor_id is not None and predecessor_id not in by_id:
+                raise not_found("task")
+    previous_due = task.due_date
     if changes.get("shoot_offset_days") is not None:
         # 촬영일 기준: 마감일은 촬영일 + N일. 촬영일이 아직 없으면 기존 마감일을 둔다
         project = get_owned_project(db, user.id, task.project_id)
@@ -38,12 +56,29 @@ def update_task(
     elif "due_date" in changes:
         # 마감일을 직접 고치면 촬영일 기준을 푼다
         changes["shoot_offset_days"] = None
+    next_due = changes.get("due_date", previous_due)
+    shift_days = (next_due - previous_due).days if next_due and previous_due else 0
+    descendants: list[Task] = []
+    if body.shift_dependents:
+        if not next_due or not previous_due:
+            raise AppError(422, "missing_task_date", "후속 일정을 이동하려면 기존·새 마감일이 필요합니다")
+        frontier = [task.id]
+        while frontier:
+            next_frontier = [item for item in siblings if item.depends_on_task_id in frontier]
+            descendants.extend(next_frontier)
+            frontier = [item.id for item in next_frontier]
+        if shift_days and any(item.shoot_offset_days is not None for item in descendants):
+            raise AppError(409, "shoot_schedule_locked", "촬영일 기준 작업은 촬영일에서 조정해 주세요")
     for field, value in changes.items():
         if isinstance(value, str):
             value = value.strip() or None  # 빈 라벨은 비움
         if field == "title" and value is None:
             raise AppError(422, "validation_error", "title cannot be empty", {"fields": ["title"]})
         setattr(task, field, value)
+    if shift_days and body.shift_dependents:
+        for dependent in descendants:
+            if dependent.due_date is not None:
+                dependent.due_date += timedelta(days=shift_days)
     db.commit()
     db.refresh(task)
     return task

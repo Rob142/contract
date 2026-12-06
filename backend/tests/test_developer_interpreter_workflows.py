@@ -185,9 +185,15 @@ def test_delivery_feedback_keeps_screen_device_and_shared_attachment(client):
     assert (event["target_screen"], event["device"], event["browser"], event["attachment_id"]) == (
         "/checkout", "Android 15", "Chrome", evidence,
     )
+    delivered_file = approver.post(
+        P + f"/versions/{version['id']}/reviews",
+        json=dict(kind="comment", body="납품 파일 의견", attachment_id=deliverable),
+    )
+    assert delivered_file.status_code == 200
+    unshared = attachment(freelancer, pid)
     not_shared = approver.post(
         P + f"/versions/{version['id']}/reviews",
-        json=dict(kind="comment", body="다른 파일", attachment_id=deliverable),
+        json=dict(kind="comment", body="제출하지 않은 파일", attachment_id=unshared),
     )
     assert not_shared.status_code == 404
     protected = freelancer.delete(f"/api/v1/projects/{pid}")

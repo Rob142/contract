@@ -120,6 +120,8 @@ def versions_out(db: Session, project_id: UUID) -> list[dict[str, Any]]:
                             kind=e.kind,
                             body=e.body,
                             target_screen=e.target_screen,
+                            target_page=e.target_page,
+                            target_seconds=e.target_seconds,
                             device=e.device,
                             browser=e.browser,
                             attachment_id=e.attachment_id,
@@ -147,7 +149,10 @@ def project_out(db: Session, project_id: UUID, user_id: UUID) -> dict[str, Any]:
         else None
     )
     finance = owner or bool(grant and grant.can_finance)
-    tasks = db.scalars(select(Task).where(Task.project_id == p.id).order_by(Task.due_date, Task.position))
+    tasks = list(
+        db.scalars(select(Task).where(Task.project_id == p.id).order_by(Task.due_date, Task.position))
+    )
+    visible_task_ids = {t.id for t in tasks if owner or t.client_visible or t.due_date is not None}
     extras = list(db.scalars(select(ExtraQuote).where(ExtraQuote.project_id == p.id))) if finance else []
     quote = (
         db.scalar(
@@ -207,6 +212,7 @@ def project_out(db: Session, project_id: UUID, user_id: UUID) -> dict[str, Any]:
             dict(
                 id=t.id,
                 title=t.title,
+                depends_on_task_id=t.depends_on_task_id if t.depends_on_task_id in visible_task_ids else None,
                 due_date=t.due_date,
                 status=t.status,
                 label=t.label,

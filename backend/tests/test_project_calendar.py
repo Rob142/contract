@@ -101,3 +101,51 @@ def test_owner_can_cancel_pending_calendar_proposal(client):
     assert owner.post(cancel).json()["state"] == "cancelled"
     assert owner.post(cancel).status_code == 409
     assert approver.get(CAL + f"&project_id={project_id}").json() == []
+
+
+def test_schedule_source_task_keeps_customer_agreement_separate_from_task_date(client):
+    owner, _, approver, _, _, project_id = connected(client)
+    url = f"/api/v1/projects/{project_id}/calendar-events"
+    task = owner.post(
+        f"/api/v1/projects/{project_id}/tasks",
+        json={"title": "화면 구현", "due_date": "2026-12-11"},
+    ).json()
+    private_task = owner.post(
+        f"/api/v1/projects/{project_id}/tasks", json={"title": "내부 준비"},
+    ).json()
+    other_id = project(owner)
+    other_task = owner.post(
+        f"/api/v1/projects/{other_id}/tasks", json={"title": "다른 고객 작업"},
+    ).json()
+    other_response = owner.post(
+        url, json={**event("Invalid", "private"), "source_task_id": other_task["id"]}
+    )
+    assert other_response.status_code == 422
+    private_response = owner.post(
+        url, json={**event("Invalid", "shared"), "source_task_id": private_task["id"]}
+    )
+    assert private_response.status_code == 422
+
+    created = owner.post(url, json={**event("화면 검수", "shared"), "source_task_id": task["id"]})
+    assert created.status_code == 201, created.text
+    event_id = created.json()["id"]
+    assert created.json()["source_task_title"] == "화면 구현"
+    approver.post(url + f"/{event_id}/decision", json={"decision": "accepted"})
+    changed = owner.patch(
+        f"/api/v1/tasks/{task['id']}",
+        json={"due_date": "2026-12-14", "version": task["version"]},
+    )
+    assert changed.status_code == 200, changed.text
+    agreed = approver.get(CAL + f"&project_id={project_id}").json()[0]
+    assert agreed["starts_at"].startswith("2026-12-11") or agreed["starts_at"].startswith("2026-12-11T00")
+    assert agreed["source_task_due_date"] == "2026-12-14"
+    proposed = owner.post(
+        url + f"/{event_id}/revision",
+        json={
+            **event("화면 검수 변경", "shared"),
+            "starts_at": "2026-12-14T09:00:00+09:00",
+            "ends_at": "2026-12-14T10:00:00+09:00",
+        },
+    )
+    assert proposed.status_code == 201, proposed.text
+    assert proposed.json()["source_task_id"] == task["id"]

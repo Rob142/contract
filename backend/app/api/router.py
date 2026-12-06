@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.routes import (
+    ai_assist,
     analysis,
     attachments,
     auth,
@@ -9,6 +10,7 @@ from app.api.routes import (
     contracts,
     conversations,
     dashboard,
+    deal_engine,
     health,
     invoices,
     jobs,
@@ -48,3 +50,5 @@ api_router.include_router(conversations.router)
 api_router.include_router(personal_calendar.router)
 
 api_router.include_router(professional_workflows.router)
+api_router.include_router(deal_engine.router)
+api_router.include_router(ai_assist.router)

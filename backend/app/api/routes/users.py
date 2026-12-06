@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session_token
@@ -122,6 +122,8 @@ def update_me(
         changes["local_llm_api_base"] = validate_api_base(
             changes["local_llm_api_base"], mode="local", field="local_llm_api_base"
         )
+    if "job_type" in changes:
+        db.scalar(select(User).where(User.id == user.id).with_for_update())
     for field, value in changes.items():
         if isinstance(value, str):
             stripped = value.strip()

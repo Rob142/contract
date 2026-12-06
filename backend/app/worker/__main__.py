@@ -11,6 +11,7 @@ from types import FrameType
 from sqlalchemy.orm import Session
 
 from app.analysis.llm import LlmOutputError, LlmTransientError, LlmUnavailableError
+from app.api.routes.client_service import collaboration_inbox
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.storage import get_storage
@@ -18,6 +19,7 @@ from app.db.models import AnalysisJob
 from app.db.session import get_sessionmaker
 from app.extraction.extractor import ExtractionCancelledError
 from app.extraction.ocr import OcrError, get_ocr_engine
+from app.services.notifications import email_available, send_next, sync_notifications
 from app.worker.analyze_job import run_analyze
 from app.worker.extract_job import PermanentJobError, mark_version, run_extract
 from app.worker.queue import (
@@ -129,7 +131,18 @@ def main() -> None:
     logger.info("worker started (ocr=%s)", settings.ocr_engine)
 
     maker = get_sessionmaker()
+    next_notification_scan = 0.0
     while not _stopping:
+        if email_available(settings) and time.monotonic() >= next_notification_scan:
+            next_notification_scan = time.monotonic() + 30
+            try:
+                with maker() as db:
+                    sync_notifications(db, collaboration_inbox)
+                    for _ in range(3):
+                        if not send_next(db, settings):
+                            break
+            except Exception:
+                logger.exception("notification delivery scan failed; retrying later")
         try:
             with maker() as db:
                 reaped = reap_expired(db)

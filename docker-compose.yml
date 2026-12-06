@@ -7,6 +7,13 @@ x-backend-env: &backend-env
   FH_ALLOWED_ORIGINS: '["http://localhost:${WEB_PORT:-5173}","http://127.0.0.1:${WEB_PORT:-5173}"]'
   FH_STORAGE_ROOT: /data/files
   FH_SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
+  FH_SMTP_HOST: ${SMTP_HOST:-}
+  FH_SMTP_PORT: ${SMTP_PORT:-587}
+  FH_SMTP_USERNAME: ${SMTP_USERNAME:-}
+  FH_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  FH_SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+  FH_SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+  FH_APP_BASE_URL: ${APP_BASE_URL:-}
   TZ: Asia/Seoul
   # 윈도우에서는 코드 수정이 컨테이너에 알림으로 전달되지 않아 폴링으로 감지한다 (.env의 FILE_POLLING=true)
   WATCHFILES_FORCE_POLLING: ${FILE_POLLING:-false}

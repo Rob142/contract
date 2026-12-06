@@ -1,0 +1,377 @@
+"""Stage 1 Core Transaction Engine tests (A2/B2/R1-R11, A-T01~05, B-T01~07)."""
+
+from datetime import date, timedelta
+
+from tests.test_client_service import PROFILE, P, actor, delivery, post, workspace
+
+QUOTE_40_30_30 = dict(
+    amount="6000000",
+    vat="excluded",
+    scope="랜딩 페이지 + 예약/결제 UI 개발",
+    deliverables="1차: 랜딩·예약 UI\n2차: 결제 연동 및 최종 배포",
+    exclusions="외부 PG 심사 대행 제외",
+    revisions=2,
+    due_date="2026-12-22",
+    client_due_date="2026-12-08",
+    payment="40/30/30",
+    rights="상업적 사용권",
+    originals="Git 저장소 이관",
+)
+
+
+def _setup_quote_project(client):
+    f, fid = actor(client, "eng-f@example.com", "freelancer")
+    c, cid = actor(client, "eng-c@example.com", "client")
+    # Set freelancer issuer info for invoice issuing
+    assert (
+        f.patch(
+            "/api/v1/users/me",
+            json=dict(
+                issuer_name="Studio F",
+                issuer_contact="010-1234-5678",
+                bank_name="KB",
+                bank_account="111-222-333",
+            ),
+        ).status_code
+        == 200
+    )
+    w = workspace(c, "Mono Corp")
+    assert f.put(P + "/profile", json={**PROFILE, "published": True}).status_code == 200
+    inq = post(
+        c,
+        f"/workspaces/{w}/inquiries",
+        dict(
+            freelancer_id=fid,
+            title="Web Revamp",
+            purpose="Rebrand",
+            scope="Full site",
+            deliverables="2 milestones",
+            budget="6000000",
+            send=True,
+        ),
+    )
+    quoted = post(f, f"/inquiries/{inq['id']}/quotes", QUOTE_40_30_30)
+    qid = quoted["quotes"][0]["id"]
+    rev = quoted["quotes"][0]["preparation"]["readiness_revision"]
+    acc = post(c, f"/quotes/{qid}/accept", dict(readiness_revision=rev))
+    pid = acc["project_id"]
+    att = f.post(
+        f"/api/v1/projects/{pid}/attachments/link",
+        json=dict(title="Build v1", kind="deliverable", url="https://example.com/v1"),
+    ).json()["id"]
+    return f, fid, c, cid, w, pid, att
+
+
+def test_stage1_quote_projects_scope_obligations_and_deposit_vs_milestone(client):
+    f, _, c, _, _, pid, att = _setup_quote_project(client)
+
+    eng = f.get(f"/api/v1/projects/{pid}/engine").json()
+    assert len(eng["scope_versions"]) == 1
+    assert eng["scope_versions"][0]["source_kind"] == "quote_acceptance"
+    assert eng["scope_versions"][0]["total_amount"] == "6000000"
+
+    # 1 material + 2 deliverables auto-created
+    obs = eng["obligations"]
+    assert [o["kind"] for o in obs] == ["material", "deliverable", "deliverable"]
+    assert obs[0]["status"] == "requested"
+    assert eng["states"]["derived_flags"]["materials_missing"] is True
+
+    # 3 billing entitlements: deposit (40% = 2,400,000 eligible immediately!), 2 milestones (blocked)
+    ents = eng["entitlements"]
+    assert len(ents) == 3
+    dep, m1, m2 = ents
+    assert dep["kind"] == "deposit"
+    assert dep["amount"] == "2400000"
+    assert dep["eligibility_status"] == "eligible"
+    assert m1["kind"] == "milestone_approval"
+    assert m1["amount"] == "1800000"
+    assert m1["eligibility_status"] == "blocked"
+    assert m1["block_reasons"][0]["code"] == "obligation_not_approved"
+
+    # B-T07: Deposit can be drafted & issued immediately without delivery approval!
+    draft = f.post(f"/api/v1/projects/{pid}/engine/entitlements/{dep['id']}/draft-invoice", json={})
+    assert draft.status_code == 201
+    inv_id = draft.json()["id"]
+    issued = f.post(
+        f"/api/v1/invoices/{inv_id}/issue",
+        json={},
+        headers={"Idempotency-Key": "dep-issue-0001"},
+    )
+    assert issued.status_code == 200
+
+    # Milestone 1 is blocked until Obligation 1 is delivered & approved
+    blocked_draft = f.post(
+        f"/api/v1/projects/{pid}/engine/entitlements/{m1['id']}/draft-invoice", json={}
+    )
+    assert blocked_draft.status_code == 409
+    assert blocked_draft.json()["error"]["code"] == "entitlement_blocked"
+
+    # Deliver & approve Obligation 1 -> Milestone 1 becomes eligible while Milestone 2 stays blocked (B-T01)
+    v1 = f.post(
+        P + f"/projects/{pid}/deliveries",
+        json=dict(
+            title="1차 납품",
+            note="v1",
+            attachment_ids=[att],
+            obligation_id=obs[1]["id"],
+        ),
+    ).json()
+    assert c.post(P + f"/versions/{v1['id']}/reviews", json=dict(kind="approved")).status_code == 200
+
+    eng2 = f.get(f"/api/v1/projects/{pid}/engine").json()
+    assert eng2["entitlements"][0]["eligibility_status"] == "exhausted"
+    assert eng2["entitlements"][1]["eligibility_status"] == "eligible"
+    assert eng2["entitlements"][2]["eligibility_status"] == "blocked"
+
+
+def test_stage1_material_sufficiency_and_external_po_conflict_isolation(client):
+    f, _, c, _, _, pid, _ = _setup_quote_project(client)
+    eng = f.get(f"/api/v1/projects/{pid}/engine").json()
+    mat_id = eng["obligations"][0]["id"]
+    dep_id = eng["entitlements"][0]["id"]
+    m1_id = eng["entitlements"][1]["id"]
+
+    # R2: Client submits material -> NOT yet sufficient
+    sub = c.post(
+        f"/api/v1/projects/{pid}/engine/obligations/{mat_id}/submit-material",
+        json=dict(note="로고 파일 첨부"),
+    )
+    assert sub.status_code == 200
+    assert sub.json()["obligations"][0]["status"] == "submitted"
+    assert sub.json()["states"]["derived_flags"]["materials_missing"] is True
+
+    # Freelancer marks needs_more -> still missing; then marks sufficient -> cleared!
+    nm = f.post(
+        f"/api/v1/projects/{pid}/engine/obligations/{mat_id}/confirm-material",
+        json=dict(decision="needs_more", note="원본 AI 파일 누락"),
+    )
+    assert nm.json()["obligations"][0]["status"] == "needs_more"
+    assert nm.json()["states"]["derived_flags"]["materials_missing"] is True
+
+    ok = f.post(
+        f"/api/v1/projects/{pid}/engine/obligations/{mat_id}/confirm-material",
+        json=dict(decision="sufficient", note="확인 완료"),
+    )
+    assert ok.json()["obligations"][0]["status"] == "sufficient"
+    assert ok.json()["states"]["derived_flags"]["materials_missing"] is False
+
+    # A-T02: External PO conflict on Milestone 1 blocks ONLY Milestone 1 (Deposit remains eligible!)
+    conf = f.post(
+        f"/api/v1/projects/{pid}/engine/external-conflicts",
+        json=dict(
+            external_source_ref="Mono_PO2026-12.pdf",
+            entitlement_id=m1_id,
+            external_amount="2000000",
+            note="PO에는 1차 중도금이 200만원으로 기재됨",
+        ),
+    )
+    assert conf.status_code == 201
+    ents = conf.json()["entitlements"]
+    assert ents[0]["id"] == dep_id and ents[0]["eligibility_status"] == "eligible"
+    assert ents[1]["id"] == m1_id and ents[1]["conflict_status"] == "blocked_external_conflict"
+    assert any(r["code"] == "external_conflict" for r in ents[1]["block_reasons"])
+
+    # Resolve conflict by adopting external amount -> contract total & entitlement updated
+    res = c.post(
+        f"/api/v1/projects/{pid}/engine/entitlements/{m1_id}/resolve-conflict",
+        json=dict(resolution="adopt_external", note="PO 기준 200만원 적용 합의"),
+    )
+    assert res.status_code == 200
+    assert res.json()["entitlements"][1]["amount"] == "2000000"
+    assert res.json()["entitlements"][1]["conflict_status"] == "resolved"
+    assert res.json()["scope_versions"][0]["total_amount"] == "6200000"
+
+
+def test_stage1_change_proposal_4_permissions_and_atomic_single_apply(client):
+    f, _, c, cid, w, pid, _ = _setup_quote_project(client)
+    reviewer, rid = actor(client, "eng-rev@example.com", "client")
+
+    # Add reviewer to workspace & project with ONLY can_review (NO can_terms!)
+    inv = post(c, f"/workspaces/{w}/invitations", dict(email="eng-rev@example.com", role="member"))
+    post(reviewer, "/invitations/accept", dict(token=inv["token"]))
+    assert (
+        c.post(
+            P + f"/projects/{pid}/members",
+            json=dict(user_id=rid, can_finance=False, can_review=True, can_terms=False, approver=False),
+        ).status_code
+        == 200
+    )
+
+    eng0 = f.get(f"/api/v1/projects/{pid}/engine").json()
+    base_sv = eng0["active_scope_version_id"]
+
+    # Create two change proposals anchored to ScopeVersion v1
+    p1 = f.post(
+        f"/api/v1/projects/{pid}/engine/change-proposals",
+        json=dict(
+            title="결제 API + 소셜 로그인 추가",
+            reason="클라이언트 추가 요청",
+            after_scope="기존 범위 + 소셜 로그인",
+            amount_delta="900000",
+            due_date_delta_days=3,
+            base_scope_version_id=base_sv,
+        ),
+    )
+    assert p1.status_code == 201
+    cp1_id = p1.json()["change_proposals"][0]["id"]
+
+    p2 = f.post(
+        f"/api/v1/projects/{pid}/engine/change-proposals",
+        json=dict(
+            title="관리자 엑셀 내보내기",
+            after_scope="기존 범위 + 엑셀",
+            amount_delta="300000",
+            base_scope_version_id=base_sv,
+        ),
+    )
+    assert p2.status_code == 201
+    cp2_id = p2.json()["change_proposals"][0]["id"]
+
+    # Freelancer cannot self-accept; reviewer without can_terms cannot accept (A-T03)
+    assert (
+        f.post(
+            f"/api/v1/projects/{pid}/engine/change-proposals/{cp1_id}/decide",
+            json=dict(decision="accepted"),
+        ).status_code
+        == 403
+    )
+    assert (
+        reviewer.post(
+            f"/api/v1/projects/{pid}/engine/change-proposals/{cp1_id}/decide",
+            json=dict(decision="accepted"),
+        ).status_code
+        == 403
+    )
+
+    # Terms lead accepts cp1 -> ScopeVersion v2 created, +900,000 entitlement eligible!
+    acc1 = c.post(
+        f"/api/v1/projects/{pid}/engine/change-proposals/{cp1_id}/decide",
+        json=dict(decision="accepted"),
+    )
+    assert acc1.status_code == 200
+    assert acc1.json()["scope_versions"][0]["seq"] == 2
+    assert acc1.json()["scope_versions"][0]["total_amount"] == "6900000"
+    extra_ents = [e for e in acc1.json()["entitlements"] if e["kind"] == "extra_change"]
+    assert len(extra_ents) == 1
+    assert extra_ents[0]["amount"] == "900000"
+    assert extra_ents[0]["eligibility_status"] == "eligible"
+
+    # A-T05: Second proposal anchored to stale ScopeVersion v1 is blocked with scope_version_conflict!
+    stale = c.post(
+        f"/api/v1/projects/{pid}/engine/change-proposals/{cp2_id}/decide",
+        json=dict(decision="accepted"),
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "scope_version_conflict"
+
+
+def test_stage1_unaccepted_extra_quote_blocked_on_client_linked_project(client):
+    f, _, c, _, _, pid, _ = _setup_quote_project(client)
+    eq = f.post(
+        f"/api/v1/projects/{pid}/extra-quotes",
+        json=dict(title="긴급 배너 추가", amount="200000"),
+    ).json()
+    draft = f.post(
+        "/api/v1/invoices",
+        json=dict(
+            project_id=pid,
+            title="추가 작업 청구",
+            due_date=(date.today() + timedelta(days=7)).isoformat(),
+            items=[
+                dict(
+                    kind="extra",
+                    description="긴급 배너 추가",
+                    quantity="1",
+                    unit_price="200000",
+                    extra_quote_id=eq["id"],
+                )
+            ],
+        ),
+    ).json()
+
+    # R9: Issuing unaccepted ExtraQuote on a client-linked project is blocked!
+    res = f.post(
+        f"/api/v1/invoices/{draft['id']}/issue",
+        json={},
+        headers={"Idempotency-Key": "eq-block-0001"},
+    )
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "extra_quote_unaccepted"
+
+    # Once client accepts extra quote, issuing succeeds cleanly!
+    assert c.post(P + f"/extra-quotes/{eq['id']}/accept").status_code == 200
+    ok = f.post(
+        f"/api/v1/invoices/{draft['id']}/issue",
+        json={},
+        headers={"Idempotency-Key": "eq-ok-0001"},
+    )
+    assert ok.status_code == 200
+
+
+def test_stage1_subsequent_version_and_split_work_settlement_closure(client):
+    f, _, c, _, _, pid, att = _setup_quote_project(client)
+    eng = f.get(f"/api/v1/projects/{pid}/engine").json()
+    ob1_id = eng["obligations"][1]["id"]
+    ob2_id = eng["obligations"][2]["id"]
+    m1_id = eng["entitlements"][1]["id"]
+
+    # Approve ob1 (v1) and issue Milestone 1 invoice
+    v1 = f.post(
+        P + f"/projects/{pid}/deliveries",
+        json=dict(title="1차 납품", note="v1", attachment_ids=[att], obligation_id=ob1_id),
+    ).json()
+    assert c.post(P + f"/versions/{v1['id']}/reviews", json=dict(kind="approved")).status_code == 200
+    inv1 = f.post(
+        f"/api/v1/projects/{pid}/engine/entitlements/{m1_id}/draft-invoice", json={}
+    ).json()
+    res_iss = f.post(
+        f"/api/v1/invoices/{inv1['id']}/issue",
+        json={},
+        headers={"Idempotency-Key": "m1-issue-0001"},
+    )
+    assert res_iss.status_code == 200
+
+    # B-T03 / R7: Subsequent version v2 on ob1 marks ob1 recheck_required while preserving issued invoice!
+    v2 = delivery(f, pid, att, v1["delivery_id"])
+    eng_after_v2 = f.get(f"/api/v1/projects/{pid}/engine").json()
+    ob1_state = next(o["status"] for o in eng_after_v2["obligations"] if o["id"] == ob1_id)
+    assert ob1_state == "recheck_required"
+    assert f.get(f"/api/v1/invoices/{inv1['id']}").json()["status"] == "issued"
+
+    # Normal work closure blocked while ob1 is recheck_required & ob2 is pending
+    blk = f.post(f"/api/v1/projects/{pid}/engine/close-work", json=dict(reason="normal"))
+    assert blk.status_code == 409
+    assert blk.json()["error"]["code"] == "work_closure_blocked"
+
+    # Approve ob1 (v2) and ob2 (v1)
+    assert c.post(P + f"/versions/{v2['id']}/reviews", json=dict(kind="approved")).status_code == 200
+    v_ob2 = f.post(
+        P + f"/projects/{pid}/deliveries",
+        json=dict(title="2차 납품", note="v1", attachment_ids=[att], obligation_id=ob2_id),
+    ).json()
+    assert c.post(P + f"/versions/{v_ob2['id']}/reviews", json=dict(kind="approved")).status_code == 200
+
+    # B-T05 / R11: Close work succeeds even though Milestone 1 invoice is still unpaid!
+    closed_work = f.post(f"/api/v1/projects/{pid}/engine/close-work", json=dict(reason="normal"))
+    assert closed_work.status_code == 200
+    assert closed_work.json()["states"]["lifecycle"] == "work_closed"
+    assert closed_work.json()["states"]["derived_flags"]["receivable_outstanding"] is True
+
+    # Settlement closure blocked until receivable is paid
+    blk_settle = f.post(f"/api/v1/projects/{pid}/engine/close-settlement", json=dict(reason="normal"))
+    assert blk_settle.status_code == 409
+    assert blk_settle.json()["error"]["code"] == "settlement_closure_blocked"
+
+    # Record full payment -> settlement closure succeeds -> lifecycle == 'closed'
+    assert (
+        f.post(
+            f"/api/v1/invoices/{inv1['id']}/payments",
+            json=dict(amount="1800000", paid_on=date.today().isoformat(), method="bank_transfer"),
+            headers={"Idempotency-Key": "pay-m1-0001"},
+        ).status_code
+        == 201
+    )
+    settled = f.post(f"/api/v1/projects/{pid}/engine/close-settlement", json=dict(reason="normal"))
+    assert settled.status_code == 200
+    assert settled.json()["states"]["lifecycle"] == "closed"
+    assert settled.json()["states"]["settlement_closed_at"] is not None

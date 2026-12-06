@@ -117,7 +117,21 @@ class ExtraQuoteCandidate(BaseModel):
     amount: Won
     billed_amount: Won = Decimal(0)
     drafted_amount: AggregatedWon = Decimal(0)
+    accepted: bool = False
     created_at: datetime
+
+
+class EntitlementCandidate(BaseModel):
+    entitlement_id: UUID
+    seq: int
+    kind: str
+    label: str
+    amount: Won
+    billed_amount: Won = Decimal(0)
+    drafted_amount: AggregatedWon = Decimal(0)
+    remaining_amount: Won = Decimal(0)
+    eligibility_status: str
+    block_reasons: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class BillingCandidates(BaseModel):
@@ -127,6 +141,7 @@ class BillingCandidates(BaseModel):
     payment_terms: list[TermCandidate]
     tasks: list[TaskCandidate]
     extra_quotes: list[ExtraQuoteCandidate] = Field(default_factory=list)
+    entitlements: list[EntitlementCandidate] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------- 인보이스
@@ -145,6 +160,8 @@ class InvoiceItemIn(BaseModel):
     basis_note: str | None = Field(default=None, max_length=200)
     basis_confirmed: bool = False
     approval_version_id: UUID | None = None
+    entitlement_id: UUID | None = None
+    external_exception_reason: str | None = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
     def _validate(self) -> Self:

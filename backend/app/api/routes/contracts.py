@@ -64,6 +64,7 @@ from app.services.contracts import (
     summary_select,
     to_summary,
 )
+from app.services.deal_engine import project_initial_scope_from_contract
 from app.services.payment_terms import parse_payment_terms
 from app.services.projects import ensure_contract_detachable, get_owned_client, get_owned_project
 from app.services.projects import get_detail as get_project_detail
@@ -630,21 +631,22 @@ def create_project_from_contract(
         # 확인한 지급 단계로 교체 (아직 어떤 인보이스도 이 버전을 참조하지 않는다)
         db.execute(delete(PaymentTerm).where(PaymentTerm.contract_version_id == version.id))
         now = now_utc()
+        created_terms: list[PaymentTerm] = []
         for seq, term in enumerate(body.payment_terms, start=1):
-            db.add(
-                PaymentTerm(
-                    contract_version_id=version.id,
-                    seq=seq,
-                    stage=term.stage,
-                    label=term.label.strip(),
-                    ratio=term.ratio,
-                    amount=term.amount,
-                    requirement=(term.requirement or "").strip() or None,
-                    due_date=term.due_date,
-                    confirmed_by=user.id,
-                    confirmed_at=now,
-                )
+            pt = PaymentTerm(
+                contract_version_id=version.id,
+                seq=seq,
+                stage=term.stage,
+                label=term.label.strip(),
+                ratio=term.ratio,
+                amount=term.amount,
+                requirement=(term.requirement or "").strip() or None,
+                due_date=term.due_date,
+                confirmed_by=user.id,
+                confirmed_at=now,
             )
+            db.add(pt)
+            created_terms.append(pt)
 
         first_position = 0
         replaced_version = existing.contract_version_id if existing is not None else None
@@ -680,17 +682,20 @@ def create_project_from_contract(
         elif included is not None and project.included_revisions is None:
             project.included_revisions = included
             recompute_over_limit(db, project)
+        created_tasks: list[Task] = []
         for position, task in enumerate(body.tasks, start=first_position):
-            db.add(
-                Task(
-                    project_id=project.id,
-                    title=task.title.strip(),
-                    label=(task.label or "").strip() or None,
-                    due_date=task.due_date,
-                    position=position,
-                    source="manual",
-                )
+            t_row = Task(
+                project_id=project.id,
+                title=task.title.strip(),
+                label=(task.label or "").strip() or None,
+                due_date=task.due_date,
+                position=position,
+                source="manual",
             )
+            db.add(t_row)
+            created_tasks.append(t_row)
+        db.flush()
+        project_initial_scope_from_contract(db, project, version, created_terms, created_tasks, user.id)
         if contract_row := db.get(Contract, contract_id):
             contract_row.client_id = contract_row.client_id or client.id
         record_audit(

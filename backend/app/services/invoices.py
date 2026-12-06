@@ -18,9 +18,12 @@ from app.core.clock import now_utc
 from app.core.errors import AppError, conflict, not_found
 from app.db.models import (
     BillingAllocation,
+    BillingEntitlement,
     Client,
     ClientDelivery,
     ClientDeliveryVersion,
+    ClientExtraAcceptance,
+    ClientProjectLink,
     ClientReviewEvent,
     Contract,
     ContractVersion,
@@ -35,6 +38,7 @@ from app.db.models import (
 )
 from app.schemas.invoices import (
     BillingCandidates,
+    EntitlementCandidate,
     ExtraQuoteCandidate,
     InvoiceDetail,
     InvoiceIn,
@@ -187,6 +191,44 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
         ).all():
             if qid is not None:
                 quote_totals[(qid, status)] = total
+    accepted_quote_ids = (
+        set(
+            db.execute(
+                select(ClientExtraAcceptance.quote_id).where(ClientExtraAcceptance.quote_id.in_(quote_ids))
+            ).scalars()
+        )
+        if quote_ids
+        else set()
+    )
+    from app.services.deal_engine import allocated_by_entitlement, compute_entitlement_eligibility
+
+    entitlements = list(
+        db.execute(
+            select(BillingEntitlement)
+            .where(BillingEntitlement.project_id == project.id)
+            .order_by(BillingEntitlement.seq)
+        ).scalars()
+    )
+    ent_ids = [e.id for e in entitlements]
+    ent_issued = allocated_by_entitlement(db, ent_ids, ("issued",))
+    ent_drafted = allocated_by_entitlement(db, ent_ids, ("draft",))
+    ent_candidates = []
+    for e in entitlements:
+        c = compute_entitlement_eligibility(db, project, e, ent_issued=ent_issued, ent_drafted=ent_drafted)
+        ent_candidates.append(
+            EntitlementCandidate(
+                entitlement_id=e.id,
+                seq=e.seq,
+                kind=e.kind,
+                label=e.label,
+                amount=e.amount,
+                billed_amount=c["billed_amount"],
+                drafted_amount=c["drafted_amount"],
+                remaining_amount=c["remaining_amount"],
+                eligibility_status=c["eligibility_status"],
+                block_reasons=c["block_reasons"],
+            )
+        )
     zero = Decimal(0)
     return BillingCandidates(
         project_id=project.id,
@@ -227,10 +269,12 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
                 amount=q.amount,
                 billed_amount=quote_totals.get((q.id, "issued"), zero),
                 drafted_amount=quote_totals.get((q.id, "draft"), zero),
+                accepted=q.id in accepted_quote_ids,
                 created_at=q.created_at,
             )
             for q in quotes
         ],
+        entitlements=ent_candidates,
     )
 
 
@@ -315,6 +359,8 @@ def build_items(db: Session, project: Project, body: InvoiceIn) -> tuple[list[In
                 basis_confirmed_at=now if item.basis_confirmed else None,
                 extra_quote_id=item.extra_quote_id,
                 approval_version_id=item.approval_version_id,
+                entitlement_id=item.entitlement_id,
+                external_exception_reason=(item.external_exception_reason or "").strip() or None,
                 allocations=allocations,
             )
         )
@@ -354,6 +400,8 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
     requested: dict[UUID, Decimal] = {}
     requested_tasks: dict[UUID, Decimal] = {}
     requested_quotes: dict[UUID, Decimal] = {}
+    requested_entitlements: dict[UUID, Decimal] = {}
+    quote_exception_reasons: dict[UUID, str | None] = {}
     for item in invoice.items:
         if item.approval_version_id:
             approval_evidence(db, project.id, item.approval_version_id, current=True)
@@ -369,6 +417,11 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
         if item.extra_quote_id is not None:
             requested_quotes[item.extra_quote_id] = (
                 requested_quotes.get(item.extra_quote_id, Decimal(0)) + item.amount
+            )
+            quote_exception_reasons[item.extra_quote_id] = item.external_exception_reason
+        if item.entitlement_id is not None:
+            requested_entitlements[item.entitlement_id] = (
+                requested_entitlements.get(item.entitlement_id, Decimal(0)) + item.amount
             )
         if item.kind == "payment_stage":
             term = terms.get(item.allocations[0].payment_term_id) if item.allocations else None  # type: ignore[arg-type]
@@ -450,6 +503,37 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
         ]
         if over_quotes:
             raise conflict("over_billed", "this would bill an extra quote beyond its amount", over_quotes)
+        # R9: Client-linked projects require explicit ClientExtraAcceptance unless documented exception
+        has_client_link = bool(
+            db.scalar(select(ClientProjectLink.id).where(ClientProjectLink.project_id == project.id))
+        )
+        if has_client_link:
+            accepted_ids = set(
+                db.execute(
+                    select(ClientExtraAcceptance.quote_id).where(
+                        ClientExtraAcceptance.quote_id.in_([q.id for q in locked_quotes])
+                    )
+                ).scalars()
+            )
+            unaccepted = [
+                {"extra_quote_id": str(q.id), "title": q.title, "amount": str(q.amount)}
+                for q in locked_quotes
+                if q.id not in accepted_ids and not quote_exception_reasons.get(q.id)
+            ]
+            if unaccepted:
+                raise conflict(
+                    "extra_quote_unaccepted",
+                    "고객이 수락하지 않은 추가 견적은 발행할 수 없습니다.",
+                    unaccepted,
+                )
+
+    if requested_entitlements:
+        from app.services.deal_engine import validate_entitlement_for_invoice
+
+        for eid in sorted(requested_entitlements):
+            validate_entitlement_for_invoice(
+                db, project, eid, requested_entitlements[eid], lock=True
+            )
 
 
 def next_invoice_no(db: Session, owner_id: UUID, year: int) -> str:
@@ -650,6 +734,7 @@ def approval_evidence(
             raise AppError(422, "approval_outdated", "새 버전이 제출되었습니다. 최신 승인 기록을 확인하세요")
     return dict(
         version_id=str(version.id),
+        approval_event_id=str(event.id),
         title=delivery.title,
         seq=version.seq,
         actor=event.actor_name,

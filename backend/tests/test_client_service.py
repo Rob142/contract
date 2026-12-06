@@ -326,7 +326,7 @@ def test_approval_is_linked_to_invoice_and_latest_version_checked(client):
         ],
     )
     assert f.post("/api/v1/invoices", json=body).status_code == 422
-    post(a, f"/versions/{v['id']}/reviews", dict(kind="approved"))
+    approval = post(a, f"/versions/{v['id']}/reviews", dict(kind="approved"))
     draft = f.post("/api/v1/invoices", json=body)
     assert draft.status_code == 201, draft.text
     assert draft.json()["items"][0]["approval_version_id"] == v["id"]
@@ -336,6 +336,7 @@ def test_approval_is_linked_to_invoice_and_latest_version_checked(client):
     assert issued.status_code == 200, issued.text
     evidence = issued.json()["snapshot"]["items"][0]["approval_evidence"]
     assert evidence["version_id"] == v["id"] and evidence["actor"] == "approver"
+    assert evidence["approval_event_id"] == approval["id"]
     next_draft = f.post("/api/v1/invoices", json=body)
     assert next_draft.status_code == 201
     delivery(f, p, att, v["delivery_id"])
