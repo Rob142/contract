@@ -124,6 +124,95 @@ describe('paired project actions', () => {
     expect(html).toContain('결과물 제출·새 버전 전달')
     expect(html).not.toContain('클라이언트 협업 · MVP')
   })
+  it('links delivery submission to obligations and exposes review classify controls', () => {
+    const qc = setup(true)
+    qc.setQueryData(['deal-engine', 'project'], {
+      project_id: 'project',
+      project_name: '공동 프로젝트',
+      job_type: 'dev',
+      specialty: null,
+      viewer_permissions: { is_owner: true, can_review: false, can_terms: false, can_finance: true },
+      active_scope_version_id: null,
+      scope_versions: [],
+      obligations: [
+        {
+          id: 'ob-1',
+          seq: 1,
+          kind: 'deliverable',
+          title: '결제 모듈 개발',
+          acceptance_criteria: '',
+          due_date: null,
+          status: 'pending',
+          material_note: '',
+          submitted_at: null,
+          decided_at: null,
+          approved_delivery_version_id: null,
+        },
+      ],
+      change_proposals: [],
+      entitlements: [],
+      states: {
+        lifecycle: 'active',
+        work_closed_at: null,
+        settlement_closed_at: null,
+        closure_reason: null,
+        closure_note: '',
+        derived_flags: {
+          materials_missing: false,
+          awaiting_review: false,
+          pending_changes: false,
+          external_conflict: false,
+          unbilled: false,
+          receivable_outstanding: false,
+          overdue_review: false,
+        },
+        money_summary: null,
+      },
+      members: [],
+    })
+    qc.setQueryData(['client-service', '/projects/project'], {
+      ...shared,
+      owner: true,
+      deliveries: [
+        {
+          id: 'ver-1',
+          delivery_id: 'del-1',
+          title: '결제 모듈 납품',
+          seq: 1,
+          state: 'changes',
+          current: true,
+          due_date: null,
+          created_at: '2026-12-06T00:00:00Z',
+          payload: { note: 'v1', attachments: [], tasks: [], professional_records: [] },
+          events: [
+            {
+              id: 'ev-1',
+              kind: 'changes',
+              body: '결제 버튼 오류 수정 및 카카오페이 추가',
+              actor_name: '고객 담당자',
+              workspace_name: '고객 회사',
+              created_at: '2026-12-06T01:00:00Z',
+            },
+          ],
+        },
+      ],
+    })
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/projects/project?tab=deliveries']}>
+          <Routes>
+            <Route element={<Outlet context={user} />}>
+              <Route path="projects/:projectId" element={<ProjectDetailPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(html).toContain('name="obligation_id"')
+    expect(html).toContain('#1 결제 모듈 개발')
+    expect(html).toContain('범위 내 버그 작업 등록')
+    expect(html).toContain('추가 변경 합의 제안')
+  })
 })
 
 it('routes a dashboard chat request directly to the freelancer response section', () => {

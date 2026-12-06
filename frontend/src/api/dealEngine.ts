@@ -517,3 +517,112 @@ export function useWorkspaceRecovery(workspaceId: string, enabled = true) {
     enabled: Boolean(workspaceId) && enabled,
   })
 }
+
+export function useClassifyReview(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      eventId,
+      classification,
+      title,
+      amount_delta = '0',
+      due_date_delta_days = 0,
+      reason = '',
+    }: {
+      eventId: string
+      classification: 'in_scope_bug' | 'out_of_scope_change'
+      title: string
+      amount_delta?: string
+      due_date_delta_days?: number
+      reason?: string
+    }) =>
+      api<{
+        classification: string
+        task_id?: string
+        change_proposal_id?: string
+        engine: DealEngineSummary
+      }>('POST', `/projects/${projectId}/engine/reviews/${eventId}/classify`, {
+        classification,
+        title,
+        amount_delta,
+        due_date_delta_days,
+        reason,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data.engine)
+      void qc.invalidateQueries({ queryKey: ['projects', 'tasks', projectId] })
+      void qc.invalidateQueries({ queryKey: ['client-service', `/projects/${projectId}`] })
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useProposeRevisionChange(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      revisionId,
+      title,
+      amount_delta,
+      due_date_delta_days = 0,
+      reason = '',
+    }: {
+      revisionId: string
+      title: string
+      amount_delta: string
+      due_date_delta_days?: number
+      reason?: string
+    }) =>
+      api<{ change_proposal_id: string; engine: DealEngineSummary }>(
+        'POST',
+        `/projects/${projectId}/engine/revisions/${revisionId}/propose-change`,
+        { title, amount_delta, due_date_delta_days, reason },
+      ),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data.engine)
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useProposePhotoOverage(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      selectionId,
+      unit_price,
+      due_date_delta_days = 0,
+      reason = '',
+    }: {
+      selectionId: string
+      unit_price?: string | null
+      due_date_delta_days?: number
+      reason?: string
+    }) =>
+      api<{
+        change_proposal_id: string
+        overage_cuts: number
+        amount_delta: string
+        engine: DealEngineSummary
+      }>('POST', `/projects/${projectId}/engine/photo-selections/${selectionId}/propose-overage`, {
+        ...(unit_price ? { unit_price } : {}),
+        due_date_delta_days,
+        reason,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data.engine)
+      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+    },
+  })
+}
+
+export function useUpdateRatePlan(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (rate_plan: Record<string, unknown>) =>
+      api<DealEngineSummary>('PUT', `/projects/${projectId}/engine/rate-plan`, { rate_plan }),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+    },
+  })
+}

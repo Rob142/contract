@@ -1,6 +1,12 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 
 import { messageOf } from '../api/messages'
+import {
+  useDealEngine,
+  useProposePhotoOverage,
+  useProposeRevisionChange,
+  useUpdateRatePlan,
+} from '../api/dealEngine'
 import type { Task } from '../api/projects'
 import {
   useAddFeedback,
@@ -285,10 +291,14 @@ export function FeedbackCard({ projectId, tasks }: { projectId: string; tasks: T
 export function RevisionCard({ projectId, included }: { projectId: string; included: number | null }) {
   const state = useRevisions(projectId)
   const actions = useRevisionActions(projectId)
+  const proposeChange = useProposeRevisionChange(projectId)
   const [excluding, setExcluding] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [quoting, setQuoting] = useState<string | null>(null)
   const [quote, setQuote] = useState({ title: '추가 수정', amount: '' })
+  const [proposing, setProposing] = useState<string | null>(null)
+  const [proposal, setProposal] = useState({ title: '추가 수정 변경 합의', amount: '', days: '0' })
+  const [proposedIds, setProposedIds] = useState<Record<string, boolean>>({})
 
   if (state.isPending) return <Loading />
   if (state.isError) {
@@ -386,6 +396,77 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
                     </button>
                   )
                 )}
+                {!r.excluded_at && (
+                  <>
+                    {' '}
+                    {proposedIds[r.id] ? (
+                      <span className="badge badge-green">✓ 변경 합의안 제안됨</span>
+                    ) : proposing === r.id ? (
+                      <form
+                        className="inline-add"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          if (proposeChange.isPending || !proposal.title.trim()) return
+                          proposeChange.mutate(
+                            {
+                              revisionId: r.id,
+                              title: proposal.title.trim(),
+                              amount_delta: proposal.amount || '0',
+                              due_date_delta_days: Number(proposal.days) || 0,
+                            },
+                            {
+                              onSuccess: () => {
+                                setProposing(null)
+                                setProposedIds((prev) => ({ ...prev, [r.id]: true }))
+                              },
+                            },
+                          )
+                        }}
+                      >
+                        <input
+                          className="input"
+                          value={proposal.title}
+                          onChange={(e) => setProposal({ ...proposal, title: e.target.value })}
+                          placeholder="변경 합의 제목"
+                          aria-label="변경 합의 제목"
+                        />
+                        <input
+                          className="input input-sm"
+                          inputMode="numeric"
+                          value={proposal.amount}
+                          onChange={(e) => setProposal({ ...proposal, amount: e.target.value.replace(/\D/g, '') })}
+                          placeholder="추가 금액(원)"
+                          aria-label="변경 합의 금액"
+                        />
+                        <input
+                          className="input input-sm"
+                          type="number"
+                          value={proposal.days}
+                          onChange={(e) => setProposal({ ...proposal, days: e.target.value })}
+                          placeholder="납기(+일)"
+                          aria-label="납기 변동 일수"
+                        />
+                        <button type="submit" className="btn btn-primary btn-sm" disabled={proposeChange.isPending || !proposal.title.trim()}>
+                          변경안 제안
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setProposing(null)}>
+                          취소
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() => {
+                          setProposing(r.id)
+                          setProposal({ title: `수정 #${r.seq} 추가 변경 합의`, amount: '', days: '0' })
+                        }}
+                      >
+                        변경 합의안으로 전환
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             </li>
           ))}
@@ -403,9 +484,9 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
           </ul>
         </>
       )}
-      {errorText(actions.exclude.error ?? actions.quote.error) && (
+      {errorText(actions.exclude.error ?? actions.quote.error ?? proposeChange.error) && (
         <p className="field-error" role="alert">
-          {errorText(actions.exclude.error ?? actions.quote.error)}
+          {errorText(actions.exclude.error ?? actions.quote.error ?? proposeChange.error)}
         </p>
       )}
     </section>
@@ -688,11 +769,16 @@ export function SelectionCard({ projectId }: { projectId: string }) {
   const state = useSelection(projectId)
   const sources = usePhotoSources(projectId)
   const saveSources = useSavePhotoSources(projectId)
+  const engine = useDealEngine(projectId)
+  const updateRatePlan = useUpdateRatePlan(projectId)
+  const proposeOverage = useProposePhotoOverage(projectId)
   const [catalogEditing, setCatalogEditing] = useState(false)
   const quote = useRevisionActions(projectId).quote
   const [unitPrice, setUnitPrice] = useState('')
   const [copied, setCopied] = useState(false)
   const [quoted, setQuoted] = useState(false)
+  const [overageProposed, setOverageProposed] = useState(false)
+  const [rateSaved, setRateSaved] = useState(false)
 
   const head = (badge?: ReactNode) => (
     <div className="card-head">
@@ -724,7 +810,10 @@ export function SelectionCard({ projectId }: { projectId: string }) {
       setCopied(false)
     }
   }
-  const amount = unitPrice ? String(Number(unitPrice) * over) : ''
+  const savedUnit = engine.data?.scope_versions[0]?.rate_plan?.extra_shot_unit_price
+  const savedUnitStr = savedUnit !== undefined && savedUnit !== null ? String(savedUnit).replace(/\D/g, '') : ''
+  const effectiveUnit = unitPrice || savedUnitStr
+  const amount = effectiveUnit ? String(Number(effectiveUnit) * over) : ''
 
   return (
     <section className="card stack-sm" aria-labelledby="selection-title">
@@ -791,18 +880,58 @@ export function SelectionCard({ projectId }: { projectId: string }) {
                 <input
                   className="input"
                   inputMode="numeric"
-                  value={unitPrice ? Number(unitPrice).toLocaleString('ko-KR') : ''}
+                  value={effectiveUnit ? Number(effectiveUnit).toLocaleString('ko-KR') : ''}
                   onChange={(e) => {
                     setUnitPrice(e.target.value.replace(/\D/g, '').slice(0, 9))
                     setQuoted(false)
+                    setOverageProposed(false)
+                    setRateSaved(false)
                   }}
                   placeholder="컷당 추가 금액(원)"
                   aria-label="컷당 추가 금액"
                 />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={!amount || quote.isPending}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={!effectiveUnit || updateRatePlan.isPending}
+                  onClick={() => {
+                    if (!effectiveUnit) return
+                    const currentPlan = engine.data?.scope_versions[0]?.rate_plan ?? {}
+                    updateRatePlan.mutate(
+                      { ...currentPlan, extra_shot_unit_price: Number(effectiveUnit) },
+                      { onSuccess: () => setRateSaved(true) },
+                    )
+                  }}
+                >
+                  단가표 저장
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!effectiveUnit || proposeOverage.isPending}
+                  onClick={() => {
+                    proposeOverage.mutate(
+                      { selectionId: current.id, unit_price: effectiveUnit },
+                      { onSuccess: () => setOverageProposed(true) },
+                    )
+                  }}
+                >
+                  {amount ? `${formatWon(amount)} 변경 합의안 제안` : '변경 합의안 제안'}
+                </button>
+                <button type="submit" className="btn btn-secondary btn-sm" disabled={!amount || quote.isPending}>
                   {amount ? `${formatWon(amount)} 추가 견적` : '추가 견적'}
                 </button>
               </form>
+              {rateSaved && (
+                <span className="muted small" role="status">
+                  컷당 추가 단가({formatWon(effectiveUnit)})를 프로젝트 단가표에 저장했어요.
+                </span>
+              )}
+              {overageProposed && (
+                <span className="muted small" role="status">
+                  초과 {over}컷 변경 합의안을 제안했어요. 고객이 수락하면 범위와 청구 권리에 자동 반영됩니다.
+                </span>
+              )}
               {quoted && (
                 <span className="muted small" role="status">
                   추가 견적을 저장했어요. 인보이스 작성에서 추가 항목으로 불러올 수 있어요.
@@ -827,9 +956,9 @@ export function SelectionCard({ projectId }: { projectId: string }) {
           )}
         </>
       )}
-      {quote.error ? (
+      {errorText(quote.error ?? proposeOverage.error ?? updateRatePlan.error) ? (
         <p className="field-error" role="alert">
-          {messageOf(quote.error)}
+          {errorText(quote.error ?? proposeOverage.error ?? updateRatePlan.error)}
         </p>
       ) : null}
     </section>

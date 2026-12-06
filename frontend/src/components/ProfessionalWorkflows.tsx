@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { cs, useCS, type ClientProject } from '../api/clientService'
 import { ActionForm, ErrorNotice } from './ClientServiceUI'
@@ -34,11 +35,14 @@ type Records = {
   can_finance: boolean
   owner: boolean
   can_approve: boolean
+  can_review?: boolean
   records: RecordItem[]
 }
+const FACT_VERIFY_KINDS = new Set(['interpreter_session', 'delivery_log', 'advisory', 'handover'])
 const states: Record<string, string> = {
   draft: '초안',
   submitted: '고객 확인 대기',
+  verified: '사실 확인 완료',
   accepted: '합의 완료',
   rejected: '보완 요청',
   received: '자료 수신 완료',
@@ -47,6 +51,7 @@ const actions: Record<string, string> = {
   create: '최초 작성',
   revise: '새 버전 작성',
   submit: '확인 요청',
+  verify_fact: '현장·사실 확인',
   accept: '고객 승인',
   reject: '보완 요청',
   received: '자료 수신 확인',
@@ -185,6 +190,9 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
           {data.can_write && record.state === 'draft' && (
             <RecordAction id={id} record={record} action="submit" label="고객 확인 요청" />
           )}
+          {!data.owner && (data.can_review || data.can_approve) && record.state === 'submitted' && FACT_VERIFY_KINDS.has(record.kind) && (
+            <RecordAction id={id} record={record} action="verify_fact" label="현장·사실 확인 완료" />
+          )}
           {data.can_approve && record.state === 'submitted' && (
             <>
               <RecordAction id={id} record={record} action="accept" label="이 버전 승인" />
@@ -251,17 +259,21 @@ function RecordAction({
   action: string
   label: string
 }) {
+  const qc = useQueryClient()
   return (
     <ActionForm
       title={label}
       label={label}
-      onSubmit={(f) =>
-        cs('POST', `/projects/${id}/professional-records/${record.id}/actions`, {
+      onSubmit={async (f) => {
+        const res = await cs('POST', `/projects/${id}/professional-records/${record.id}/actions`, {
           action,
           expected_revision: record.revision,
           note: String(f.get('note') ?? ''),
         })
-      }
+        void qc.invalidateQueries({ queryKey: ['deal-engine', id] })
+        void qc.invalidateQueries({ queryKey: ['action-queue'] })
+        return res
+      }}
     >
       <label>
         확인 의견

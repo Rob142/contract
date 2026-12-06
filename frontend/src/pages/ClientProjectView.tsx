@@ -7,6 +7,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import { cs, useCS, type ClientProject, type Grant, type Invitation, type Member } from '../api/clientService'
+import { useClassifyReview, useDealEngine } from '../api/dealEngine'
+import { messageOf } from '../api/messages'
 import {
   ActionForm,
   Area,
@@ -24,6 +26,120 @@ import { QuoteDetails } from './InquiriesView'
 import { projectCalendarDays } from '../lib/calendar'
 
 const todayKey = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
+
+function ReviewClassifyControls({
+  projectId,
+  eventId,
+  defaultTitle,
+}: {
+  projectId: string
+  eventId: string
+  defaultTitle: string
+}) {
+  const classify = useClassifyReview(projectId)
+  const [openChange, setOpenChange] = useState(false)
+  const [title, setTitle] = useState(defaultTitle)
+  const [amountDelta, setAmountDelta] = useState('0')
+  const [dueDays, setDueDays] = useState('0')
+  const [doneLabel, setDoneLabel] = useState('')
+
+  if (doneLabel) {
+    return (
+      <p className="field-hint" role="status">
+        ✓ {doneLabel}
+      </p>
+    )
+  }
+
+  return (
+    <div className="stack-xs" style={{ marginTop: 6 }}>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={classify.isPending}
+          onClick={() =>
+            classify.mutate(
+              {
+                eventId,
+                classification: 'in_scope_bug',
+                title: (title.trim() || defaultTitle).slice(0, 180),
+              },
+              { onSuccess: () => setDoneLabel('범위 내 버그 수정 작업으로 등록했습니다.') },
+            )
+          }
+        >
+          범위 내 버그 작업 등록
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={classify.isPending}
+          onClick={() => setOpenChange((prev) => !prev)}
+        >
+          {openChange ? '변경안 입력 닫기' : '추가 변경 합의 제안'}
+        </button>
+      </div>
+      {openChange && (
+        <form
+          className="inline-add"
+          onSubmit={(ev) => {
+            ev.preventDefault()
+            if (!title.trim() || classify.isPending) return
+            classify.mutate(
+              {
+                eventId,
+                classification: 'out_of_scope_change',
+                title: title.trim().slice(0, 180),
+                amount_delta: amountDelta.replace(/\D/g, '') || '0',
+                due_date_delta_days: Number(dueDays) || 0,
+              },
+              {
+                onSuccess: () => {
+                  setOpenChange(false)
+                  setDoneLabel('추가 변경 합의안을 제안했습니다. 상단 변경 합의 탭에서 확인하세요.')
+                },
+              },
+            )
+          }}
+        >
+          <input
+            className="input"
+            value={title}
+            onChange={(ev) => setTitle(ev.target.value)}
+            placeholder="변경 제목"
+            aria-label="변경 제목"
+            maxLength={180}
+          />
+          <input
+            className="input input-sm"
+            inputMode="numeric"
+            value={amountDelta}
+            onChange={(ev) => setAmountDelta(ev.target.value.replace(/\D/g, ''))}
+            placeholder="추가 금액(원)"
+            aria-label="추가 금액"
+          />
+          <input
+            className="input input-sm"
+            type="number"
+            value={dueDays}
+            onChange={(ev) => setDueDays(ev.target.value)}
+            placeholder="납기(+일)"
+            aria-label="납기 변동 일수"
+          />
+          <button type="submit" className="btn btn-primary btn-sm" disabled={classify.isPending || !title.trim()}>
+            변경안 제안
+          </button>
+        </form>
+      )}
+      {classify.isError && (
+        <p className="field-error" role="alert">
+          {messageOf(classify.error)}
+        </p>
+      )}
+    </div>
+  )
+}
 type ProjectEvent = { id: string; project_id: string; title: string; notes: string; starts_at: string; ends_at: string; visibility: 'private' | 'shared'; state: 'accepted' | 'pending' | 'declined' | 'cancelled'; client_name: string; supersedes_event_id: string | null; source_task_id: string | null; source_task_title: string | null; source_task_due_date: string | null }
 export function ClientProjectView({
   id,
@@ -427,6 +543,13 @@ export function ClientProjectView({
                     {e.body && <p className="cs-pre">{e.body}</p>}
                     {(e.target_screen || e.target_page || e.target_seconds != null || e.device || e.browser) && <p className="field-hint">{[e.target_screen && `화면 ${e.target_screen}`, e.target_page && `PDF ${e.target_page}페이지`, e.target_seconds != null && `영상 ${e.target_seconds}초`, e.device && `기기 ${e.device}`, e.browser && `브라우저 ${e.browser}`].filter(Boolean).join(' · ')}</p>}
                     {e.attachment_id && <a href={`/api/v1/client-service/projects/${p.id}/attachments/${e.attachment_id}/file`}>의견 첨부 다운로드</a>}
+                    {p.owner && (e.kind === 'comment' || e.kind === 'changes') && (
+                      <ReviewClassifyControls
+                        projectId={p.id}
+                        eventId={e.id}
+                        defaultTitle={(e.body || '검수 피드백 처리').slice(0, 80)}
+                      />
+                    )}
                   </div>
                 ))}
               </div>
@@ -470,8 +593,8 @@ export function ClientProjectView({
                   <ActionForm
                     title="취합된 수정 요청"
                     label="수정 요청 제출 · 1회 기록"
-                    onSubmit={(data) =>
-                      cs('POST', `/versions/${d.id}/reviews`, {
+                    onSubmit={async (data) => {
+                      const res = await cs('POST', `/versions/${d.id}/reviews`, {
                         kind: 'changes',
                         body: str(data, 'body'),
                         target_screen: str(data, 'target_screen') || null,
@@ -481,7 +604,10 @@ export function ClientProjectView({
                         browser: str(data, 'browser') || null,
                         attachment_id: str(data, 'attachment_id') || null,
                       })
-                    }
+                      void qc.invalidateQueries({ queryKey: ['deal-engine', p.id] })
+                      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+                      return res
+                    }}
                   >
                     <Area label="팀 의견을 취합한 수정 사항" name="body" required />
                     <Input label="대상 화면·경로" name="target_screen" />
@@ -499,6 +625,8 @@ export function ClientProjectView({
                       await cs('POST', `/versions/${d.id}/reviews`, {
                         kind: 'approved',
                       })
+                      void qc.invalidateQueries({ queryKey: ['deal-engine', p.id] })
+                      void qc.invalidateQueries({ queryKey: ['action-queue'] })
                     }}
                   >
                     <label className="checkbox">
@@ -653,7 +781,9 @@ export function FreelancerProjectTools({
   id: string
   section: 'members' | 'schedule' | 'deliveries'
 }) {
+  const qc = useQueryClient()
   const p = useCS<ClientProject>(`/projects/${id}`)
+  const engine = useDealEngine(id, section === 'deliveries')
   const attachments = useCS<{ id: string; title: string; kind: string }[]>(
     `/projects/${id}/owner-attachments`,
     section === 'deliveries',
@@ -666,6 +796,7 @@ export function FreelancerProjectTools({
   if (p.isPending) return <p role="status">클라이언트 연결을 불러오는 중…</p>
   if (p.error || !p.data) return <ErrorNotice error={p.error} />
   const data = p.data
+  const deliverableObligations = (engine.data?.obligations ?? []).filter((o) => o.kind !== 'material')
   return (
     <section className="cs-card">
       <h2>
@@ -747,8 +878,8 @@ export function FreelancerProjectTools({
         <ActionForm
           title="결과물 제출·새 버전 전달"
           label="선택한 결과물을 클라이언트에게 제출"
-          onSubmit={(d) =>
-            cs('POST', `/projects/${id}/deliveries`, {
+          onSubmit={async (d) => {
+            const res = await cs('POST', `/projects/${id}/deliveries`, {
               title: str(d, 'title'),
               note: str(d, 'note'),
               attachment_ids: d.getAll('attachments'),
@@ -756,8 +887,12 @@ export function FreelancerProjectTools({
               task_ids: d.getAll('tasks'),
               due_date: str(d, 'due_date') || null,
               delivery_id: str(d, 'delivery_id') || null,
+              obligation_id: str(d, 'obligation_id') || null,
             })
-          }
+            void qc.invalidateQueries({ queryKey: ['deal-engine', id] })
+            void qc.invalidateQueries({ queryKey: ['action-queue'] })
+            return res
+          }}
         >
           <Select
             label="결과물 묶음"
@@ -769,6 +904,18 @@ export function FreelancerProjectTools({
                 .map((v) => [v.delivery_id, `${v.title} · 다음 버전`] as [string, string]),
             ]}
           />
+          {deliverableObligations.length > 0 && (
+            <Select
+              label="연결할 산출물 의무 (고객 승인 시 청구 요건 자동 해제)"
+              name="obligation_id"
+              options={[
+                ['', '선택 안 함 (일반 납품)'],
+                ...deliverableObligations.map(
+                  (o) => [o.id, `#${o.seq} ${o.title} (${o.status})`] as [string, string],
+                ),
+              ]}
+            />
+          )}
           <Input label="결과물 제목 (새 결과물에 적용)" name="title" required />
           <Area label="제출 설명·이번 변경 사항" name="note" />
           <Input label="검수 요청 기한" name="due_date" type="date" />
