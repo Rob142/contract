@@ -75,7 +75,8 @@ def project_calendar(
             ("contract", "계약일", project.contract_effective_date),
             ("start", "프로젝트 시작일", project.start_date),
             ("draft", "초안 전달일", project.draft_delivery_date),
-            ("due", "최종 업로드일" if project.job_type == "video" else "최종 납기", project.due_date),
+            ("due", "최종 업로드일" if project.job_type == "video" else
+             "최종 원고 납품일" if project.job_type == "writing" else "최종 납기", project.due_date),
             ("payment", "대금 지급 예정일", project.payment_expected_date),
         )
         for kind, label, event_date in dates:
@@ -183,7 +184,10 @@ def project_calendar(
             continue
         if project and (project.owner_id != user.id or project.due_date == confirmed_date):
             continue
-        label = "계약서 확인 업로드일" if contract.job_type == "video" else "계약서 확인 납기일"
+        label = (
+            "계약서 확인 업로드일" if contract.job_type == "video" else
+            "계약서 확인 원고 납품일" if contract.job_type == "writing" else "계약서 확인 납기일"
+        )
         events.append(ProjectCalendarEvent(
             project_id=project.id if project else None,
             project_name=project.name if project else contract.title,
@@ -226,6 +230,7 @@ def create_project(
         job_type=body.job_type or user.job_type,
         contract_effective_date=body.contract_effective_date,
         video_deliverables=body.video_deliverables.strip() or None if body.video_deliverables else None,
+        writing_type=body.writing_type,
         collaboration_type=body.collaboration_type,
         ppl_exposure_minutes=body.ppl_exposure_minutes,
         payment_expected_date=body.payment_expected_date,
@@ -240,7 +245,10 @@ def create_project(
     db.add(project)
     db.flush()
     if body.use_template:
-        apply_template(db, project.id, project.job_type, project.start_date, project.due_date)
+        apply_template(
+            db, project.id, project.job_type, project.start_date, project.due_date,
+            draft_delivery_exempt=bool(project.draft_delivery_exempt),
+        )
     db.commit()
     return get_detail(db, user.id, project.id)
 

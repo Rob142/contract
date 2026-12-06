@@ -10,7 +10,10 @@ from app.db.models import Task
 
 # 직군 → 단계 제목 목록 (순서대로 정렬 순서가 된다)
 JOB_TEMPLATES: dict[str, list[str]] = {
-    "writing": ["주제·구성 협의", "초안 작성", "검토·수정", "최종 납품"],
+    "writing": [
+        "계약 체결", "작성 가이드 확인", "원고 작성", "초안 전달", "피드백 및 수정",
+        "최종 원고 납품", "대금 정산",
+    ],
     "translation": ["원문·용어 확인", "번역·통역 준비", "검수", "납품·완료"],
     "education": ["교육 목표 협의", "교안 준비", "교육 진행", "결과 정리"],
     "consulting": ["범위 협의", "자료 조사", "제안·자문", "최종 보고"],
@@ -44,13 +47,17 @@ def apply_template(
     job_type: str,
     start: date | None = None,
     due: date | None = None,
+    *,
+    draft_delivery_exempt: bool = False,
 ) -> int:
     """기존 작업 뒤에 템플릿 단계를 붙인다. 만든 개수를 돌려준다."""
     titles = template_for(job_type)
+    if job_type == "writing" and draft_delivery_exempt:
+        titles.remove("초안 전달")
     first = db.execute(
         select(func.coalesce(func.max(Task.position) + 1, 0)).where(Task.project_id == project_id)
     ).scalar_one()
-    dues = step_due_dates(len(titles), start, due)
+    dues = [None] * len(titles) if job_type == "writing" else step_due_dates(len(titles), start, due)
     for offset, title in enumerate(titles):
         db.add(
             Task(

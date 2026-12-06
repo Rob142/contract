@@ -1415,6 +1415,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settlement/writing-payment-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Writing Payment Schedule */
+        get: operations["writing_payment_schedule_api_v1_settlement_writing_payment_schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settlement/monthly-income": {
         parameters: {
             query?: never;
@@ -3272,6 +3289,8 @@ export interface components {
             contract_effective_date?: string | null;
             /** Video Deliverables */
             video_deliverables?: string | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
             /** Collaboration Type */
             collaboration_type?: ("branded" | "ppl") | null;
             /** Ppl Exposure Minutes */
@@ -3325,6 +3344,8 @@ export interface components {
             contract_effective_date?: string | null;
             /** Video Deliverables */
             video_deliverables?: string | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
             /** Collaboration Type */
             collaboration_type?: ("branded" | "ppl") | null;
             /** Ppl Exposure Minutes */
@@ -3473,6 +3494,8 @@ export interface components {
             contract_effective_date?: string | null;
             /** Video Deliverables */
             video_deliverables?: string | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
             /** Collaboration Type */
             collaboration_type?: ("branded" | "ppl") | null;
             /** Ppl Exposure Minutes */
@@ -3522,6 +3545,8 @@ export interface components {
             contract_effective_date?: string | null;
             /** Video Deliverables */
             video_deliverables?: string | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
             /** Collaboration Type */
             collaboration_type?: ("branded" | "ppl") | null;
             /** Ppl Exposure Minutes */
@@ -4362,6 +4387,21 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** WritingPaymentSchedule */
+        WritingPaymentSchedule: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Payment Expected Date
+             * Format: date
+             */
+            payment_expected_date: string;
         };
     };
     responses: never;
@@ -7469,6 +7509,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    writing_payment_schedule_api_v1_settlement_writing_payment_schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingPaymentSchedule"][];
                 };
             };
         };

@@ -7,10 +7,11 @@ interface DialogProps {
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  stickyFooter?: boolean
 }
 
 /** 네이티브 <dialog> 모달: 포커스 가두기·Esc 닫기·배경 비활성화를 브라우저가 처리한다. */
-export function Dialog({ open, onClose, title, children, footer, wide }: DialogProps) {
+export function Dialog({ open, onClose, title, children, footer, wide, stickyFooter }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -23,7 +24,7 @@ export function Dialog({ open, onClose, title, children, footer, wide }: DialogP
   return (
     <dialog
       ref={ref}
-      className={wide ? 'dialog dialog-wide' : 'dialog'}
+      className={`dialog${wide ? ' dialog-wide' : ''}${stickyFooter ? ' dialog-sticky-footer' : ''}`}
       aria-labelledby="dialog-title"
       onClose={onClose}
       onCancel={(e) => {

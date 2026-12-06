@@ -66,6 +66,7 @@ class ProjectCreate(BaseModel):
     job_type: JobType | None = None
     contract_effective_date: date | None = None
     video_deliverables: str | None = Field(default=None, max_length=500)
+    writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
     collaboration_type: Literal["branded", "ppl"] | None = None
     ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
     payment_expected_date: date | None = None
@@ -101,6 +102,7 @@ class ProjectUpdate(BaseModel):
     job_type: JobType | None = None
     contract_effective_date: date | None = None
     video_deliverables: str | None = Field(default=None, max_length=500)
+    writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
     collaboration_type: Literal["branded", "ppl"] | None = None
     ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
     payment_expected_date: date | None = None
@@ -143,6 +145,7 @@ class ProjectSummary(BaseModel):
     client: ClientRef
     contract_effective_date: date | None = None
     video_deliverables: str | None = None
+    writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
     collaboration_type: Literal["branded", "ppl"] | None = None
     ppl_exposure_minutes: int | None = None
     payment_expected_date: date | None = None

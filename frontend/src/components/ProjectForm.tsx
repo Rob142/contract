@@ -32,6 +32,7 @@ type FormState = {
   jobType: JobType
   contractEffectiveDate: string
   videoDeliverables: string
+  writingType: '' | 'blog_social' | 'article' | 'copywriting' | 'script' | 'other'
   collaborationType: '' | 'branded' | 'ppl'
   pplExposureMinutes: string
   paymentExpectedDate: string
@@ -58,8 +59,8 @@ function validate(f: FormState): Record<string, string> {
     }
   }
   if (f.startDate && f.dueDate && f.dueDate < f.startDate) errors.due_date = '납기는 시작일 이후여야 해요.'
-  if (f.jobType === 'video' && !f.draftDeliveryExempt && f.draftDeliveryDate && f.dueDate && f.draftDeliveryDate > f.dueDate) {
-    errors.due_date = '최종 업로드일은 초안 전달일 이후여야 해요.'
+  if ((f.jobType === 'video' || f.jobType === 'writing') && !f.draftDeliveryExempt && f.draftDeliveryDate && f.dueDate && f.draftDeliveryDate > f.dueDate) {
+    errors.due_date = f.jobType === 'writing' ? '최종 원고 납품일은 초안 전달일 이후여야 해요.' : '최종 업로드일은 초안 전달일 이후여야 해요.'
   }
   return errors
 }
@@ -107,14 +108,15 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
       job_type: form.jobType,
       contract_effective_date: form.contractEffectiveDate || null,
       video_deliverables: form.videoDeliverables.trim() || null,
+      writing_type: form.writingType || null,
       collaboration_type: form.collaborationType || null,
       ppl_exposure_minutes: form.collaborationType === 'ppl' && form.pplExposureMinutes ? Number(form.pplExposureMinutes) : null,
       payment_expected_date: form.paymentExpectedDate || null,
       video_usage_scope: form.videoUsageScope.trim() || null,
       start_date: form.jobType === 'video' && !project ? null : form.startDate || null,
       due_date: form.dueDate || null,
-      draft_delivery_date: form.jobType === 'video' && !form.draftDeliveryExempt ? form.draftDeliveryDate || null : null,
-      draft_delivery_exempt: form.jobType === 'video' ? form.draftDeliveryExempt : null,
+      draft_delivery_date: (form.jobType === 'video' || form.jobType === 'writing') && !form.draftDeliveryExempt ? form.draftDeliveryDate || null : null,
+      draft_delivery_exempt: form.jobType === 'video' || form.jobType === 'writing' ? form.draftDeliveryExempt : null,
       contract_amount: form.amount || '0',
       included_revisions: form.includedRevisions === '' ? null : Number(form.includedRevisions),
     }
@@ -160,7 +162,7 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
   )
 
   return (
-    <Dialog open onClose={onClose} title={title} footer={footer}>
+    <Dialog open onClose={onClose} title={title} footer={footer} stickyFooter={form.jobType === 'writing'}>
       <form id="project-form" className="form-grid" onSubmit={onSubmit} noValidate>
         <TextField
           label="프로젝트명"
@@ -247,9 +249,12 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
           value={form.contractEffectiveDate}
           onChange={(e) => set('contractEffectiveDate', e.target.value)}
           hint="계약의 효력이 시작되는 날짜예요."
-          fieldClassName={form.jobType === 'video' ? undefined : 'project-contract-date'}
+          fieldClassName={form.jobType === 'video' || form.jobType === 'writing' ? undefined : 'project-contract-date'}
         />
-        {form.jobType === 'video' ? (
+        {form.jobType === 'writing' && (
+          <TextField label="시작일" type="date" value={form.startDate} onChange={(e) => set('startDate', e.target.value)} />
+        )}
+        {form.jobType === 'video' || form.jobType === 'writing' ? (
           <div>
             <TextField
               label="초안 전달일"
@@ -267,7 +272,7 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
           <TextField label="시작일" type="date" value={form.startDate} onChange={(e) => set('startDate', e.target.value)} />
         )}
         <TextField
-          label={form.jobType === 'video' ? '최종 업로드일' : '최종 납기'}
+          label={form.jobType === 'video' ? '최종 업로드일' : form.jobType === 'writing' ? '최종 원고 납품일' : '최종 납기'}
           type="date"
           value={form.dueDate}
           min={form.startDate || undefined}
@@ -280,8 +285,26 @@ function ProjectFormDialog({ title, initial, project, onClose }: ProjectFormProp
           value={form.amount}
           onChange={(v) => set('amount', v)}
           error={serverErrors.contract_amount ? '금액을 확인해 주세요.' : undefined}
-          fieldClassName={project || form.jobType === 'video' ? undefined : 'span-2'}
+          fieldClassName={project || form.jobType === 'video' || form.jobType === 'writing' ? undefined : 'span-2'}
         />
+        {form.jobType === 'writing' && (
+          <>
+            <TextField label="대금 지급 예정일 (선택)" type="date" value={form.paymentExpectedDate}
+              onChange={(e) => set('paymentExpectedDate', e.target.value)} hint="계약에서 정한 지급 예정일을 기록해요." />
+            <SelectField label="작성 유형 (선택)" value={form.writingType}
+              onChange={(e) => set('writingType', e.target.value as FormState['writingType'])}
+              options={[
+                { value: '', label: '선택 안 함' }, { value: 'blog_social', label: '블로그·SNS 콘텐츠' },
+                { value: 'article', label: '기사·칼럼' }, { value: 'copywriting', label: '광고 카피라이팅' },
+                { value: 'script', label: '대본·시나리오' }, { value: 'other', label: '기타' },
+              ]} />
+            <TextField label="원고 분량·수량 (선택)" placeholder="예: 2,000자 × 3편" value={form.videoDeliverables}
+              onChange={(e) => set('videoDeliverables', e.target.value)} maxLength={500} />
+            <TextField label="원고 활용 범위 (선택)" placeholder="예: 기업 공식 블로그 게시, 2차 활용 불가"
+              value={form.videoUsageScope} onChange={(e) => set('videoUsageScope', e.target.value)} maxLength={500}
+              fieldClassName="span-2" />
+          </>
+        )}
         {form.jobType === 'video' && (
           <>
             <TextField
@@ -374,6 +397,7 @@ export function NewProjectDialog({ defaultJobType, onClose }: { defaultJobType: 
         jobType: defaultJobType,
         contractEffectiveDate: '',
         videoDeliverables: '',
+        writingType: '',
         collaborationType: '',
         pplExposureMinutes: '',
         paymentExpectedDate: '',
@@ -404,6 +428,7 @@ export function EditProjectDialog({ project, onClose }: { project: ProjectDetail
         jobType: project.job_type,
         contractEffectiveDate: project.contract_effective_date ?? '',
         videoDeliverables: project.video_deliverables ?? '',
+        writingType: project.writing_type ?? '',
         collaborationType: project.collaboration_type ?? '',
         pplExposureMinutes: project.ppl_exposure_minutes == null ? '' : String(project.ppl_exposure_minutes),
         paymentExpectedDate: project.payment_expected_date ?? '',

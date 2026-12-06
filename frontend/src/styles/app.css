@@ -1879,6 +1879,19 @@ select.input {
   margin-top: 24px;
 }
 
+.dialog-sticky-footer { overflow: hidden; }
+.dialog-sticky-footer .dialog-body { max-height: calc(100dvh - 48px); overflow-y: auto; }
+.dialog-sticky-footer .dialog-foot {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  margin-left: -26px;
+  margin-right: -26px;
+  padding: 16px 26px 24px;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+}
+
 .checklist {
   margin-top: 24px;
   padding-top: 20px;

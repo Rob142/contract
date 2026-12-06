@@ -177,6 +177,41 @@ def test_calendar_shows_month_events_for_owner(client: TestClient) -> None:
     assert client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json() == []
 
 
+def test_writing_project_details_and_template(client: TestClient) -> None:
+    register(client)
+    project = make_project(
+        client, job_type="writing", writing_type="blog_social", video_deliverables="2,000자 × 3편",
+        video_usage_scope="기업 공식 블로그 게시", draft_delivery_date="2026-11-15",
+        draft_delivery_exempt=False, payment_expected_date="2026-11-25", use_template=True,
+    )
+    assert project["writing_type"] == "blog_social"
+    assert project["video_deliverables"] == "2,000자 × 3편"
+    assert project["video_usage_scope"] == "기업 공식 블로그 게시"
+    titles = [task["title"] for task in client.get(f"{API}/projects/{project['id']}/tasks").json()]
+    assert titles == [
+        "계약 체결", "작성 가이드 확인", "원고 작성", "초안 전달", "피드백 및 수정",
+        "최종 원고 납품", "대금 정산",
+    ]
+    events = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert any(event["label"] == "초안 전달일" and event["date"] == "2026-11-15" for event in events)
+    assert any(event["label"] == "최종 원고 납품일" for event in events)
+    assert any(event["label"] == "대금 지급 예정일" for event in events)
+    schedule = client.get(f"{API}/settlement/writing-payment-schedule")
+    assert schedule.status_code == 200
+    assert schedule.json()[0]["payment_expected_date"] == "2026-11-25"
+    changed = client.patch(f"{API}/projects/{project['id']}", json={"writing_type": "article"})
+    assert changed.status_code == 200 and changed.json()["writing_type"] == "article"
+
+    exempt = make_project(client, job_type="writing", draft_delivery_exempt=True, use_template=True)
+    titles = [task["title"] for task in client.get(f"{API}/projects/{exempt['id']}/tasks").json()]
+    assert "초안 전달" not in titles and len(titles) == 6
+    events = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert not any(event["project_id"] == exempt["id"] and event["kind"] == "draft" for event in events)
+    client.cookies.clear()
+    register(client, email="other@example.com")
+    assert client.get(f"{API}/settlement/writing-payment-schedule").json() == []
+
+
 def test_other_users_cannot_see_or_use_projects(client: TestClient) -> None:
     register(client, email="a@example.com")
     project = make_project(client)

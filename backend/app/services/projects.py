@@ -52,6 +52,7 @@ def to_summary(row: Any) -> ProjectSummary:
         client=ClientRef(id=p.client_id, name=row.client_name),
         contract_effective_date=p.contract_effective_date,
         video_deliverables=p.video_deliverables,
+        writing_type=p.writing_type,  # type: ignore[arg-type]
         collaboration_type=p.collaboration_type,  # type: ignore[arg-type]
         ppl_exposure_minutes=p.ppl_exposure_minutes,
         payment_expected_date=p.payment_expected_date,

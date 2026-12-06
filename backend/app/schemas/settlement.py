@@ -24,6 +24,12 @@ class MonthProject(BaseModel):
     received: AggregatedWon
 
 
+class WritingPaymentSchedule(BaseModel):
+    project_id: UUID
+    name: str
+    payment_expected_date: date
+
+
 class MonthDetail(BaseModel):
     month: str
     received: AggregatedWon
