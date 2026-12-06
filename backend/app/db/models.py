@@ -29,6 +29,8 @@ class User(TimestampMixin, Base):
     email: Mapped[str] = mapped_column(Text)
     password_hash: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
+    legal_name: Mapped[str | None] = mapped_column(Text)
+    personal_phone: Mapped[str | None] = mapped_column(Text)
     job_type: Mapped[str] = mapped_column(Text)
     profiles: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     primary_profile_id: Mapped[str] = mapped_column(Text, server_default="default")

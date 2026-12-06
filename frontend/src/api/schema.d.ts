@@ -4083,6 +4083,10 @@ export interface components {
             email: string;
             /** Name */
             name: string;
+            /** Legal Name */
+            legal_name: string | null;
+            /** Personal Phone */
+            personal_phone: string | null;
             /**
              * Job Type
              * @enum {string}
@@ -4146,6 +4150,10 @@ export interface components {
         UserUpdate: {
             /** Name */
             name?: string | null;
+            /** Legal Name */
+            legal_name?: string | null;
+            /** Personal Phone */
+            personal_phone?: string | null;
             /** Profiles */
             profiles?: components["schemas"]["ProfessionalProfileUpdate"][] | null;
             /** Primary Profile Id */

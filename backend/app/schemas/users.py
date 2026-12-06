@@ -96,6 +96,8 @@ class UserOut(BaseModel):
     id: UUID
     email: str
     name: str
+    legal_name: str | None
+    personal_phone: str | None
     job_type: JobType
     profiles: list[ProfessionalProfile] = Field(validation_alias="profiles_public")
     primary_profile_id: str
@@ -124,6 +126,8 @@ class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=50)
+    legal_name: str | None = Field(default=None, max_length=50)
+    personal_phone: str | None = Field(default=None, max_length=50)
     profiles: list[ProfessionalProfileUpdate] | None = Field(default=None, min_length=1, max_length=20)
     primary_profile_id: str | None = Field(default=None, min_length=1, max_length=100)
     profiles_version: datetime | None = None

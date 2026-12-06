@@ -111,6 +111,14 @@ def test_register_logs_in_and_returns_profile(client: TestClient) -> None:
 def test_multiple_profiles_and_primary_defaults(client: TestClient) -> None:
     register(client)
     initial = client.get(f"{API}/users/me").json()
+    assert initial["legal_name"] is None
+    assert initial["personal_phone"] is None
+    personal = client.patch(
+        f"{API}/users/me", json={"legal_name": "김본명", "personal_phone": "010-0000-0000"}
+    )
+    assert personal.status_code == 200
+    assert personal.json()["name"] == initial["name"]
+    initial = personal.json()
     first = initial["profiles"][0]
     second = {**first, "id": "second", "label": "프로필 2", "name": "영상 이름", "job_type": "video",
               "issuer_name": "영상 스튜디오", "bank_account_holder": "영상 예금주",
@@ -122,6 +130,9 @@ def test_multiple_profiles_and_primary_defaults(client: TestClient) -> None:
     data = result.json()
     assert data["job_type"] == "video"
     assert data["name"] == "영상 이름"
+    assert data["legal_name"] == "김본명"
+    assert data["personal_phone"] == "010-0000-0000"
+    assert data["issuer_phone"] == "010-1234-5678"
     assert data["issuer_name"] == "영상 스튜디오"
     assert data["bank_account_holder"] == "영상 예금주"
     assert data["issuer_email"] == "video@example.com"

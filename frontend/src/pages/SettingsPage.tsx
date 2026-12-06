@@ -53,6 +53,8 @@ async function prepareProfilePhoto(file: File): Promise<string> {
 
 type FormState = {
   name: string
+  legal_name: string
+  personal_phone: string
   job_type: JobType | ''
   default_llm_mode: LlmMode
   issuer_email: string
@@ -74,7 +76,7 @@ const SECTIONS = [
   { id: 'profile', label: '프로필' },
   { id: 'issuer', label: '지급 정보' },
   { id: 'ai', label: 'AI 설정' },
-  { id: 'security', label: '보안' },
+  { id: 'personal', label: '개인정보' },
 ] as const
 
 const JOB_OPTIONS = Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label }))
@@ -100,6 +102,8 @@ function llmOptions(status: ReturnType<typeof useLlmStatus>['data']): Array<{ va
 function toForm(user: User): FormState {
   return {
     name: user.name,
+    legal_name: user.legal_name ?? '',
+    personal_phone: user.personal_phone ?? '',
     job_type: user.job_type,
     default_llm_mode: user.default_llm_mode,
     issuer_email: user.issuer_email ?? '',
@@ -117,7 +121,7 @@ export function SettingsPage() {
   const update = useUpdateMe()
   const llm = useLlmStatus()
 
-  const requestedSection = location.hash.slice(1)
+  const requestedSection = location.hash === '#security' ? 'personal' : location.hash.slice(1)
   const activeSection = SECTIONS.some((section) => section.id === requestedSection) ? requestedSection : 'profile'
   const [saved, setSaved] = useState(() => toForm(user))
   const [profiles, setProfiles] = useState<ProfileDraft[]>(() => user.profiles)
@@ -147,16 +151,19 @@ export function SettingsPage() {
   const residentDirty = residentDraft !== null
   const residentIncomplete = residentDraft !== null && (residentDraft.first.length !== 6 || residentDraft.last.length !== 7)
   const dirty = profilesDirty || residentDirty || form.default_llm_mode !== saved.default_llm_mode
+    || form.legal_name.trim() !== saved.legal_name
+    || form.personal_phone.trim() !== saved.personal_phone
   const invalidProfileIndex = profiles.findIndex((profile) => !profile.name.trim() || !profile.job_type)
   const profileIncomplete = invalidProfileIndex !== -1
   const mainJobType = profiles.find((profile) => profile.id === primaryProfileId)?.job_type
   const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId)
+  const residentProfile = profiles.find((profile) => profile.id === savedPrimaryId)
   const photoPending = Object.values(photosPending).some(Boolean)
   const serverFieldErrors = fieldErrorsOf(update.error)
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
-    if (key !== 'default_llm_mode') {
+    if (key !== 'default_llm_mode' && key !== 'legal_name' && key !== 'personal_phone') {
       setProfiles((items) => items.map((profile) => (
         profile.id === selectedProfileId ? { ...profile, [key]: value } : profile
       )))
@@ -307,6 +314,8 @@ export function SettingsPage() {
     if (!dirty || profileIncomplete || residentIncomplete || photoPending) return
     const changes: UserUpdate = {}
     if (form.default_llm_mode !== saved.default_llm_mode) changes.default_llm_mode = form.default_llm_mode
+    if (form.legal_name.trim() !== saved.legal_name) changes.legal_name = form.legal_name.trim() || null
+    if (form.personal_phone.trim() !== saved.personal_phone) changes.personal_phone = form.personal_phone.trim() || null
     if (profilesDirty || residentDirty) {
       changes.profiles = profiles.map((profile) => {
         const cleaned: ProfessionalProfile = { ...profile, job_type: profile.job_type as JobType, name: profile.name.trim(), label: profile.label.trim() }
@@ -349,7 +358,7 @@ export function SettingsPage() {
         <div className="page-head">
           <div>
             <h1 className="page-title">내 정보와 설정</h1>
-            <p className="page-desc">프로필, 지급 정보, AI 모델을 관리하세요.</p>
+            <p className="page-desc">프로필, 지급 정보, AI 모델과 개인정보를 관리하세요.</p>
           </div>
           <div className="save-bar">
             <span className="save-status" role="status">
@@ -460,14 +469,6 @@ export function SettingsPage() {
                     onChange={(e) => setProfileField(profile.id, 'job_type', e.target.value as JobType | '')}
                     error={!profile.job_type ? '직업군을 선택해 주세요.' : undefined}
                   />
-                  <TextField
-                    label="이메일"
-                    type="email"
-                    value={user.email}
-                    readOnly
-                    fieldClassName="span-2"
-                    hint="로그인에 쓰는 이메일은 바꿀 수 없어요."
-                  />
                 </div>
               </section>
             ))}
@@ -512,7 +513,7 @@ export function SettingsPage() {
                   메인 프로필의 지급 정보 가져오기
                 </button>
                 <p className="field-hint" style={{ margin: '8px 0 0' }}>
-                  연락처와 계좌 정보가 메인 프로필의 정보로 바뀌어요. 주민등록번호는 모든 프로필에 공통으로 적용돼요.
+                  연락처와 계좌 정보가 메인 프로필의 정보로 바뀌어요.
                 </p>
               </div>
             )}
@@ -550,24 +551,52 @@ export function SettingsPage() {
                 onChange={(e) => set('bank_account_holder', e.target.value)}
                 maxLength={100}
               />
-              {selectedProfile && activeSection === 'issuer' && (
-                <ResidentNumberFields
-                  key={`${selectedProfile.id}:${profilesVersion}`}
-                  profile={selectedProfile}
-                  draft={residentDraft ?? undefined}
-                  onChange={(draft) => {
-                    setResidentDraft(draft)
-                    setJustSaved(false)
-                  }}
-                  onCancel={() => setResidentDraft(null)}
-                />
-              )}
             </div>
             <p className="field-hint" style={{ margin: '16px 0 0' }}>
               발행된 인보이스에는 발행 시점의 정보가 유지됩니다.
             </p>
           </section>
         </div>
+
+        <section id="personal" className="card settings-section" aria-labelledby="personal-title" hidden={activeSection !== 'personal'}>
+          <h2 id="personal-title" className="card-title">개인정보</h2>
+          <div className="form-grid">
+            <TextField
+              label="본명"
+              autoComplete="name"
+              value={form.legal_name}
+              onChange={(e) => set('legal_name', e.target.value)}
+              maxLength={50}
+            />
+            <TextField
+              label="로그인 이메일"
+              type="email"
+              value={user.email}
+              readOnly
+              hint="로그인에 쓰는 이메일은 바꿀 수 없어요."
+            />
+            <TextField
+              label="전화번호"
+              type="tel"
+              autoComplete="tel"
+              value={form.personal_phone}
+              onChange={(e) => set('personal_phone', e.target.value)}
+              maxLength={50}
+            />
+            {residentProfile && activeSection === 'personal' && (
+              <ResidentNumberFields
+                key={`${residentProfile.id}:${profilesVersion}`}
+                profile={residentProfile}
+                draft={residentDraft ?? undefined}
+                onChange={(draft) => {
+                  setResidentDraft(draft)
+                  setJustSaved(false)
+                }}
+                onCancel={() => setResidentDraft(null)}
+              />
+            )}
+          </div>
+        </section>
 
         <section id="ai" className="card settings-section" aria-labelledby="ai-title" hidden={activeSection !== 'ai'}>
           <div className="between" style={{ marginBottom: 16 }}>
@@ -629,7 +658,7 @@ export function SettingsPage() {
         <AiModelManagerSection user={user} />
       </div>
 
-      <div hidden={activeSection !== 'security'}>
+      <div hidden={activeSection !== 'personal'}>
         <SecuritySection />
       </div>
     </div>
