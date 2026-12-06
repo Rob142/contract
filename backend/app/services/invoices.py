@@ -471,11 +471,14 @@ def build_snapshot(db: Session, invoice: Invoice, project: Project, user: User) 
     terms = {t.id: t for t in project_terms(db, project)}
     return {
         "issuer": {
-            "name": user.issuer_name or user.name,
-            "display_name": user.issuer_display_name,
-            "contact": user.issuer_contact or user.email,
+            "name": user.name,
+            "display_name": None,
+            "contact": user.issuer_email or user.issuer_phone or user.issuer_contact,
+            "email": user.issuer_email,
+            "phone": user.issuer_phone,
             "bank_name": user.bank_name,
             "bank_account": user.bank_account,
+            "bank_account_holder": user.bank_account_holder,
         },
         "client": {
             "name": client.name if client else "",

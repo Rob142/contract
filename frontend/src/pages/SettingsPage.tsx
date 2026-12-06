@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { useLocation, useOutletContext } from 'react-router'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useLocation, useOutletContext } from 'react-router'
 
 import { useLlmStatus, useTestLlm } from '../api/analysis'
 import {
@@ -13,34 +13,66 @@ import {
   type User,
   type UserUpdate,
 } from '../api/auth'
-import { ApiError, fieldErrorsOf } from '../api/client'
+import { api, ApiError, fieldErrorsOf } from '../api/client'
 import { messageOf } from '../api/messages'
 import { SelectField, TextField } from '../components/Field'
-import { avatarInitial, JOB_TYPE_LABELS, LLM_MODE_LABELS } from '../lib/format'
+import { Dialog } from '../components/Dialog'
+import { avatarInitial, JOB_TYPE_EMOJI, JOB_TYPE_LABELS, LLM_MODE_LABELS } from '../lib/format'
 import { syncDefaultLlmMode } from '../lib/settingsSync'
+import type { components } from '../api/schema'
+
+type ProfessionalProfile = components['schemas']['ProfessionalProfile']
+type ProfileDraft = Omit<ProfessionalProfile, 'job_type'> & { job_type: JobType | '' }
+type ResidentDraft = { first: string; last: string }
+
+async function prepareProfilePhoto(file: File): Promise<string> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+    throw new Error('JPG, PNG 또는 WebP 사진을 10MB 이하로 선택해 주세요.')
+  }
+  let image: ImageBitmap
+  try {
+    image = await createImageBitmap(file)
+  } catch {
+    throw new Error('사진을 읽을 수 없어요. 다른 파일을 선택해 주세요.')
+  }
+  try {
+    const scale = Math.min(1, 256 / Math.max(image.width, image.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('사진을 처리할 수 없어요.')
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.82)
+  } finally {
+    image.close()
+  }
+}
 
 type FormState = {
   name: string
-  job_type: JobType
+  job_type: JobType | ''
   default_llm_mode: LlmMode
-  issuer_name: string
-  issuer_display_name: string
-  issuer_contact: string
+  issuer_email: string
+  issuer_phone: string
   bank_name: string
   bank_account: string
+  bank_account_holder: string
 }
 
 const OPTIONAL_TEXT_FIELDS = [
-  'issuer_name',
-  'issuer_display_name',
-  'issuer_contact',
+  'issuer_email',
+  'issuer_phone',
   'bank_name',
   'bank_account',
+  'bank_account_holder',
 ] as const
 
 const SECTIONS = [
   { id: 'profile', label: '프로필' },
-  { id: 'issuer', label: '문서 발행 정보' },
+  { id: 'issuer', label: '지급 정보' },
   { id: 'ai', label: 'AI 설정' },
   { id: 'security', label: '보안' },
 ] as const
@@ -70,25 +102,12 @@ function toForm(user: User): FormState {
     name: user.name,
     job_type: user.job_type,
     default_llm_mode: user.default_llm_mode,
-    issuer_name: user.issuer_name ?? '',
-    issuer_display_name: user.issuer_display_name ?? '',
-    issuer_contact: user.issuer_contact ?? '',
+    issuer_email: user.issuer_email ?? '',
+    issuer_phone: user.issuer_phone ?? '',
     bank_name: user.bank_name ?? '',
     bank_account: user.bank_account ?? '',
+    bank_account_holder: user.bank_account_holder ?? '',
   }
-}
-
-/** 바뀐 필드만 보낸다. 빈 문자열은 선택 항목이면 null(비움)로 보낸다. */
-function diff(form: FormState, saved: FormState): UserUpdate {
-  const changes: UserUpdate = {}
-  if (form.name.trim() !== saved.name) changes.name = form.name.trim()
-  if (form.job_type !== saved.job_type) changes.job_type = form.job_type
-  if (form.default_llm_mode !== saved.default_llm_mode) changes.default_llm_mode = form.default_llm_mode
-  for (const key of OPTIONAL_TEXT_FIELDS) {
-    const value = form[key].trim()
-    if (value !== saved[key]) changes[key] = value === '' ? null : value
-  }
-  return changes
 }
 
 /** 12 내 정보와 설정 */
@@ -98,9 +117,23 @@ export function SettingsPage() {
   const update = useUpdateMe()
   const llm = useLlmStatus()
 
-  const initialTab = location.hash ? location.hash.replace('#', '') : 'profile'
+  const requestedSection = location.hash.slice(1)
+  const activeSection = SECTIONS.some((section) => section.id === requestedSection) ? requestedSection : 'profile'
   const [saved, setSaved] = useState(() => toForm(user))
+  const [profiles, setProfiles] = useState<ProfileDraft[]>(() => user.profiles)
   const [form, setForm] = useState(saved)
+  const [savedProfiles, setSavedProfiles] = useState(() => user.profiles)
+  const [primaryProfileId, setPrimaryProfileId] = useState(user.primary_profile_id)
+  const [savedPrimaryId, setSavedPrimaryId] = useState(user.primary_profile_id)
+  const [profilesVersion, setProfilesVersion] = useState(user.updated_at)
+  const [selectedProfileId, setSelectedProfileId] = useState(user.primary_profile_id)
+  const [deletingProfileId, setDeletingProfileId] = useState<string | null>(null)
+  const [deleteAgreed, setDeleteAgreed] = useState(false)
+  const [deleteText, setDeleteText] = useState('')
+  const [photoErrors, setPhotoErrors] = useState<Record<string, string>>({})
+  const [photosPending, setPhotosPending] = useState<Record<string, boolean>>({})
+  const [residentDraft, setResidentDraft] = useState<ResidentDraft | null>(null)
+  const photoRequests = useRef<Record<string, number>>({})
   const [prevUserMode, setPrevUserMode] = useState(user.default_llm_mode)
   if (prevUserMode !== user.default_llm_mode) {
     setPrevUserMode(user.default_llm_mode)
@@ -108,29 +141,203 @@ export function SettingsPage() {
     setSaved(synced.saved)
     setForm(synced.form)
   }
-  const [activeSection, setActiveSection] = useState<string>(
-    SECTIONS.some((s) => s.id === initialTab) ? initialTab : 'profile',
-  )
   const [justSaved, setJustSaved] = useState(false)
 
-  const changes = diff(form, saved)
-  const dirty = Object.keys(changes).length > 0
-  const nameMissing = form.name.trim() === ''
+  const profilesDirty = JSON.stringify(profiles) !== JSON.stringify(savedProfiles) || primaryProfileId !== savedPrimaryId
+  const residentDirty = residentDraft !== null
+  const residentIncomplete = residentDraft !== null && (residentDraft.first.length !== 6 || residentDraft.last.length !== 7)
+  const dirty = profilesDirty || residentDirty || form.default_llm_mode !== saved.default_llm_mode
+  const invalidProfileIndex = profiles.findIndex((profile) => !profile.name.trim() || !profile.job_type)
+  const profileIncomplete = invalidProfileIndex !== -1
+  const mainJobType = profiles.find((profile) => profile.id === primaryProfileId)?.job_type
+  const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId)
+  const photoPending = Object.values(photosPending).some(Boolean)
   const serverFieldErrors = fieldErrorsOf(update.error)
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
+    if (key !== 'default_llm_mode') {
+      setProfiles((items) => items.map((profile) => (
+        profile.id === selectedProfileId ? { ...profile, [key]: value } : profile
+      )))
+    }
+    setJustSaved(false)
+  }
+
+  const setProfileField = <K extends 'name' | 'job_type' | 'photo_data_url'>(
+    id: string, key: K, value: ProfileDraft[K],
+  ) => {
+    setProfiles((items) => items.map((profile) => profile.id === id ? { ...profile, [key]: value } : profile))
+    if (id === selectedProfileId && key !== 'photo_data_url') {
+      setForm((current) => ({ ...current, [key]: value }))
+    }
+    setJustSaved(false)
+  }
+
+  const setPhoto = async (profileId: string, file: File) => {
+    const request = (photoRequests.current[profileId] ?? 0) + 1
+    photoRequests.current[profileId] = request
+    setPhotosPending((pending) => ({ ...pending, [profileId]: true }))
+    setPhotoErrors((errors) => ({ ...errors, [profileId]: '' }))
+    try {
+      const photo = await prepareProfilePhoto(file)
+      if (photoRequests.current[profileId] === request) setProfileField(profileId, 'photo_data_url', photo)
+    } catch (error) {
+      if (photoRequests.current[profileId] === request) {
+        setPhotoErrors((errors) => ({ ...errors, [profileId]: error instanceof Error ? error.message : '사진을 읽을 수 없어요.' }))
+      }
+    } finally {
+      if (photoRequests.current[profileId] === request) {
+        setPhotosPending((pending) => ({ ...pending, [profileId]: false }))
+      }
+    }
+  }
+
+  const profileName = (profile: ProfileDraft, index: number) => {
+    if (!profile.job_type) return '새 프로필'
+    const matching = profiles.filter((item) => item.job_type === profile.job_type)
+    const suffix = matching.length > 1 ? ` ${profiles.slice(0, index + 1).filter((item) => item.job_type === profile.job_type).length}` : ''
+    return `${JOB_TYPE_EMOJI[profile.job_type]} ${JOB_TYPE_LABELS[profile.job_type]}${suffix}`
+  }
+
+  const profileOptionName = (profile: ProfileDraft, index: number) => {
+    const name = profile.name.trim() || '이름 미입력'
+    const matching = profiles.filter((item) => (item.name.trim() || '이름 미입력') === name)
+    const suffix = matching.length > 1
+      ? ` ${profiles.slice(0, index + 1).filter((item) => (item.name.trim() || '이름 미입력') === name).length}`
+      : ''
+    const job = profile.job_type ? ` | ${JOB_TYPE_EMOJI[profile.job_type]} ${JOB_TYPE_LABELS[profile.job_type]}` : ''
+    return `${name}${suffix}${job}${profile.id === primaryProfileId ? ' (메인)' : ''}`
+  }
+
+  const selectProfile = (id: string) => {
+    const selected = profiles.find((profile) => profile.id === id)
+    if (!selected) return
+    setSelectedProfileId(id)
+    setForm((current) => ({
+      ...current,
+      name: selected.name,
+      job_type: selected.job_type,
+      issuer_email: selected.issuer_email ?? '',
+      issuer_phone: selected.issuer_phone ?? '',
+      bank_name: selected.bank_name ?? '',
+      bank_account: selected.bank_account ?? '',
+      bank_account_holder: selected.bank_account_holder ?? '',
+    }))
+  }
+
+  const closeDeleteDialog = () => {
+    setDeletingProfileId(null)
+    setDeleteAgreed(false)
+    setDeleteText('')
+  }
+
+  const deleteProfile = () => {
+    if (!deletingProfileId || !deleteAgreed || deleteText !== '삭제' || update.isPending) return
+    if (deletingProfileId === primaryProfileId || deletingProfileId === savedPrimaryId) return
+    if (selectedProfileId === deletingProfileId) selectProfile(primaryProfileId)
+    photoRequests.current[deletingProfileId] = (photoRequests.current[deletingProfileId] ?? 0) + 1
+    setPhotosPending((pending) => ({ ...pending, [deletingProfileId]: false }))
+    setProfiles((items) => items.filter((profile) => profile.id !== deletingProfileId))
+    setJustSaved(false)
+    closeDeleteDialog()
+  }
+
+  const addProfile = () => {
+    if (profiles.length >= 20) return
+    const primary = profiles.find((profile) => profile.id === primaryProfileId)!
+    const next: ProfileDraft = {
+      ...primary,
+      id: crypto.randomUUID(),
+      label: `프로필 ${profiles.length + 1}`,
+      name: '',
+      job_type: '',
+      photo_data_url: null,
+      issuer_name: null,
+      issuer_display_name: null,
+      issuer_display_name_auto: true,
+      issuer_contact: null,
+      issuer_email: null,
+      issuer_phone: null,
+      bank_name: null,
+      bank_account: null,
+      bank_account_holder: null,
+    }
+    setProfiles((items) => [...items, next])
+    setSelectedProfileId(next.id)
+    setForm((current) => ({
+      ...current,
+      name: next.name,
+      job_type: next.job_type,
+      issuer_email: next.issuer_email ?? '',
+      issuer_phone: next.issuer_phone ?? '',
+      bank_name: next.bank_name ?? '',
+      bank_account: next.bank_account ?? '',
+      bank_account_holder: next.bank_account_holder ?? '',
+    }))
+    setJustSaved(false)
+  }
+
+  const copyMainIssuer = () => {
+    const primary = profiles.find((profile) => profile.id === primaryProfileId)
+    if (!primary || selectedProfileId === primaryProfileId) return
+    const issuer = {
+      issuer_email: primary.issuer_email ?? null,
+      issuer_phone: primary.issuer_phone ?? null,
+      bank_name: primary.bank_name ?? null,
+      bank_account: primary.bank_account ?? null,
+      bank_account_holder: primary.bank_account_holder ?? null,
+    }
+    setProfiles((items) => items.map((profile) => (
+      profile.id === selectedProfileId ? { ...profile, ...issuer } : profile
+    )))
+    setForm((current) => ({
+      ...current,
+      issuer_email: issuer.issuer_email ?? '',
+      issuer_phone: issuer.issuer_phone ?? '',
+      bank_name: issuer.bank_name ?? '',
+      bank_account: issuer.bank_account ?? '',
+      bank_account_holder: issuer.bank_account_holder ?? '',
+    }))
     setJustSaved(false)
   }
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!dirty || nameMissing) return
+    if (!dirty || profileIncomplete || residentIncomplete || photoPending) return
+    const changes: UserUpdate = {}
+    if (form.default_llm_mode !== saved.default_llm_mode) changes.default_llm_mode = form.default_llm_mode
+    if (profilesDirty || residentDirty) {
+      changes.profiles = profiles.map((profile) => {
+        const cleaned: ProfessionalProfile = { ...profile, job_type: profile.job_type as JobType, name: profile.name.trim(), label: profile.label.trim() }
+        for (const key of OPTIONAL_TEXT_FIELDS) cleaned[key] = profile[key]?.trim() || null
+        return residentDraft && profile.id === primaryProfileId
+          ? { ...cleaned, resident_number: residentDraft.first + residentDraft.last }
+          : cleaned
+      })
+      changes.primary_profile_id = primaryProfileId
+      changes.profiles_version = profilesVersion
+    }
     update.mutate(changes, {
       onSuccess: (next) => {
         const fresh = toForm(next)
         setSaved(fresh)
-        setForm(fresh)
+        const selected = next.profiles.find((profile) => profile.id === selectedProfileId) ?? next.profiles[0]
+        setProfiles(next.profiles)
+        setSavedProfiles(next.profiles)
+        setPrimaryProfileId(next.primary_profile_id)
+        setSavedPrimaryId(next.primary_profile_id)
+        setProfilesVersion(next.updated_at)
+        setResidentDraft(null)
+        setForm(selected ? {
+          ...fresh,
+          ...selected,
+          issuer_email: selected.issuer_email ?? '',
+          issuer_phone: selected.issuer_phone ?? '',
+          bank_name: selected.bank_name ?? '',
+          bank_account: selected.bank_account ?? '',
+          bank_account_holder: selected.bank_account_holder ?? '',
+        } : fresh)
         setJustSaved(true)
       },
     })
@@ -141,15 +348,14 @@ export function SettingsPage() {
       <form onSubmit={onSubmit} noValidate>
         <div className="page-head">
           <div>
-            <p className="page-eyebrow">나의 워크스페이스</p>
             <h1 className="page-title">내 정보와 설정</h1>
-            <p className="page-desc">프로필, 문서 발행 정보, AI 모델을 관리하세요.</p>
+            <p className="page-desc">프로필, 지급 정보, AI 모델을 관리하세요.</p>
           </div>
           <div className="save-bar">
             <span className="save-status" role="status">
-              {update.isError ? '' : justSaved ? '저장했어요.' : dirty ? '저장하지 않은 변경사항이 있어요.' : ''}
+              {update.isError ? '' : photoPending ? '사진을 준비하고 있어요.' : profileIncomplete ? `${profileName(profiles[invalidProfileIndex]!, invalidProfileIndex)}의 이름과 직업군을 입력해 주세요.` : residentIncomplete ? '주민등록번호를 앞자리 6자리, 뒷자리 7자리로 입력해 주세요.' : justSaved ? '저장했어요.' : dirty ? '저장하지 않은 변경사항이 있어요.' : ''}
             </span>
-            <button type="submit" className="btn btn-primary" disabled={!dirty || nameMissing || update.isPending}>
+            <button type="submit" className="btn btn-primary" disabled={!dirty || profileIncomplete || residentIncomplete || photoPending || update.isPending}>
               {update.isPending ? '저장 중…' : '변경사항 저장'}
             </button>
           </div>
@@ -157,14 +363,15 @@ export function SettingsPage() {
 
         <nav className="settings-tabs" aria-label="설정 섹션">
           {SECTIONS.map((s) => (
-            <a
+            <Link
               key={s.id}
-              href={`#${s.id}`}
+              to={{ pathname: location.pathname, search: location.search, hash: `#${s.id}` }}
+              preventScrollReset
               className={activeSection === s.id ? 'active' : undefined}
-              onClick={() => setActiveSection(s.id)}
+              aria-current={activeSection === s.id ? 'page' : undefined}
             >
               {s.label}
-            </a>
+            </Link>
           ))}
         </nav>
 
@@ -174,67 +381,155 @@ export function SettingsPage() {
           </div>
         )}
 
-        <div className="grid-2">
-          <section id="profile" className="card settings-section" aria-labelledby="profile-title">
-            <h2 id="profile-title" className="card-title">
-              프로필
-            </h2>
-            <div className="profile-head">
-              <span className="avatar avatar-lg">{avatarInitial(saved.name)}</span>
-              <div>
-                <strong>{saved.name}</strong>
-                <span>프리랜서 {JOB_TYPE_LABELS[saved.job_type]}</span>
-              </div>
+        <div id="profile" hidden={activeSection !== 'profile'}>
+          <div className="settings-profile-list">
+            {profiles.map((profile, index) => (
+              <section className="card settings-section" key={profile.id} aria-labelledby={`profile-title-${profile.id}`}>
+                <div className="between" style={{ gap: 12, flexWrap: 'wrap', marginBottom: 20 }}>
+                  <h2 id={`profile-title-${profile.id}`} className="card-title" style={{ margin: 0 }}>
+                    {profileName(profile, index)}
+                  </h2>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => { setPrimaryProfileId(profile.id); setJustSaved(false) }}
+                      disabled={profile.id === primaryProfileId || update.isPending}
+                    >
+                      {profile.id === primaryProfileId ? '메인 프로필' : '메인 프로필로 설정'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger-text"
+                      onClick={() => setDeletingProfileId(profile.id)}
+                      disabled={profile.id === primaryProfileId || profile.id === savedPrimaryId || update.isPending}
+                      aria-label={`${profileName(profile, index)} 프로필 삭제`}
+                      title={profile.id === primaryProfileId || profile.id === savedPrimaryId ? '메인 프로필은 삭제할 수 없어요.' : undefined}
+                    >
+                      삭제
+                    </button>
+                  </div>
+                </div>
+                <div className="profile-head">
+                  <span className="avatar avatar-lg">
+                    {profile.photo_data_url ? <img className="avatar-image" src={profile.photo_data_url} alt="" /> : avatarInitial(profile.name)}
+                  </span>
+                  <div>
+                    <strong>{profile.name}</strong>
+                    {profile.job_type && <span>프리랜서 {JOB_TYPE_LABELS[profile.job_type]}</span>}
+                    <div className="profile-photo-actions">
+                      <label className="btn btn-secondary btn-sm profile-photo-upload">
+                        사진 변경
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            e.target.value = ''
+                            if (file) void setPhoto(profile.id, file)
+                          }}
+                        />
+                      </label>
+                      {profile.photo_data_url && (
+                        <button type="button" className="btn btn-danger-text btn-sm" onClick={() => {
+                          photoRequests.current[profile.id] = (photoRequests.current[profile.id] ?? 0) + 1
+                          setPhotosPending((pending) => ({ ...pending, [profile.id]: false }))
+                          setPhotoErrors((errors) => ({ ...errors, [profile.id]: '' }))
+                          setProfileField(profile.id, 'photo_data_url', null)
+                        }}>
+                          사진 삭제
+                        </button>
+                      )}
+                    </div>
+                    {photoErrors[profile.id] && <span className="field-error" role="alert">{photoErrors[profile.id]}</span>}
+                  </div>
+                </div>
+                <div className="form-grid">
+                  <TextField
+                    label="이름"
+                    autoComplete="name"
+                    value={profile.name}
+                    onChange={(e) => setProfileField(profile.id, 'name', e.target.value)}
+                    maxLength={50}
+                    error={!profile.name.trim() ? '이름을 입력해 주세요.' : profile.id === primaryProfileId ? serverFieldErrors.name : undefined}
+                  />
+                  <SelectField
+                    label="직업군"
+                    options={[{ value: '', label: '직업군을 선택해 주세요' }, ...JOB_OPTIONS]}
+                    value={profile.job_type}
+                    onChange={(e) => setProfileField(profile.id, 'job_type', e.target.value as JobType | '')}
+                    error={!profile.job_type ? '직업군을 선택해 주세요.' : undefined}
+                  />
+                  <TextField
+                    label="이메일"
+                    type="email"
+                    value={user.email}
+                    readOnly
+                    fieldClassName="span-2"
+                    hint="로그인에 쓰는 이메일은 바꿀 수 없어요."
+                  />
+                </div>
+              </section>
+            ))}
+            <div className="settings-profile-add">
+              <button type="button" className="btn btn-secondary" onClick={addProfile} disabled={profiles.length >= 20}>
+                프로필 추가
+              </button>
             </div>
+            <p className="field-hint" style={{ margin: 0 }}>
+              새 프로젝트와 계약 분석에는 메인 프로필의 직업군이 먼저 선택돼요.
+            </p>
+          </div>
+        </div>
+
+        <div hidden={activeSection !== 'issuer'}>
+          <section id="issuer" className="card settings-section" aria-labelledby="issuer-title">
+            <h2 id="issuer-title" className="card-title">
+              지급 정보
+            </h2>
+            <SelectField
+              label="편집할 프로필"
+              options={profiles.map((profile, index) => ({ value: profile.id, label: profileOptionName(profile, index) }))}
+              value={selectedProfileId}
+              onChange={(e) => selectProfile(e.target.value)}
+            />
+          </section>
+          <section className="card settings-section" aria-labelledby="issuer-profile-title" style={{ marginTop: 24 }}>
+            <div className="profile-head">
+              <span className="avatar avatar-lg">
+                {selectedProfile?.photo_data_url
+                  ? <img className="avatar-image" src={selectedProfile.photo_data_url} alt="" />
+                  : avatarInitial(selectedProfile?.name ?? '')}
+              </span>
+              <h2 id="issuer-profile-title" className="issuer-profile-name">
+                {selectedProfile?.name || '새 프로필'}
+                {selectedProfile?.job_type && ` | ${JOB_TYPE_EMOJI[selectedProfile.job_type]} ${JOB_TYPE_LABELS[selectedProfile.job_type]}`}
+              </h2>
+            </div>
+            {selectedProfileId !== primaryProfileId && (
+              <div style={{ marginBottom: 20 }}>
+                <button type="button" className="btn btn-secondary" onClick={copyMainIssuer}>
+                  메인 프로필의 지급 정보 가져오기
+                </button>
+                <p className="field-hint" style={{ margin: '8px 0 0' }}>
+                  연락처와 계좌 정보가 메인 프로필의 정보로 바뀌어요. 주민등록번호는 모든 프로필에 공통으로 적용돼요.
+                </p>
+              </div>
+            )}
             <div className="form-grid">
-              <TextField
-                label="이름"
-                autoComplete="name"
-                value={form.name}
-                onChange={(e) => set('name', e.target.value)}
-                maxLength={50}
-                error={nameMissing ? '이름을 입력해 주세요.' : serverFieldErrors.name}
-              />
-              <SelectField
-                label="기본 직업군"
-                options={JOB_OPTIONS}
-                value={form.job_type}
-                onChange={(e) => set('job_type', e.target.value as JobType)}
-              />
               <TextField
                 label="이메일"
                 type="email"
-                value={user.email}
-                readOnly
-                fieldClassName="span-2"
-                hint="로그인에 쓰는 이메일은 바꿀 수 없어요."
-              />
-            </div>
-          </section>
-
-          <section id="issuer" className="card settings-section" aria-labelledby="issuer-title">
-            <h2 id="issuer-title" className="card-title">
-              문서 발행 정보
-            </h2>
-            <div className="form-grid">
-              <TextField
-                label="발행자명"
-                value={form.issuer_name}
-                onChange={(e) => set('issuer_name', e.target.value)}
-                maxLength={100}
-              />
-              <TextField
-                label="표시 이름 또는 상호"
-                value={form.issuer_display_name}
-                onChange={(e) => set('issuer_display_name', e.target.value)}
-                maxLength={100}
-              />
-              <TextField
-                label="문서에 표시할 연락처"
-                value={form.issuer_contact}
-                onChange={(e) => set('issuer_contact', e.target.value)}
+                value={form.issuer_email}
+                onChange={(e) => set('issuer_email', e.target.value)}
                 maxLength={200}
-                fieldClassName="span-2"
+              />
+              <TextField
+                label="전화번호"
+                type="tel"
+                value={form.issuer_phone}
+                onChange={(e) => set('issuer_phone', e.target.value)}
+                maxLength={50}
               />
               <TextField
                 label="입금 은행"
@@ -243,12 +538,30 @@ export function SettingsPage() {
                 maxLength={50}
               />
               <TextField
-                label="계좌 정보"
+                label="계좌 번호"
                 autoComplete="off"
                 value={form.bank_account}
                 onChange={(e) => set('bank_account', e.target.value)}
                 maxLength={100}
               />
+              <TextField
+                label="예금주"
+                value={form.bank_account_holder}
+                onChange={(e) => set('bank_account_holder', e.target.value)}
+                maxLength={100}
+              />
+              {selectedProfile && activeSection === 'issuer' && (
+                <ResidentNumberFields
+                  key={`${selectedProfile.id}:${profilesVersion}`}
+                  profile={selectedProfile}
+                  draft={residentDraft ?? undefined}
+                  onChange={(draft) => {
+                    setResidentDraft(draft)
+                    setJustSaved(false)
+                  }}
+                  onCancel={() => setResidentDraft(null)}
+                />
+              )}
             </div>
             <p className="field-hint" style={{ margin: '16px 0 0' }}>
               발행된 인보이스에는 발행 시점의 정보가 유지됩니다.
@@ -256,12 +569,7 @@ export function SettingsPage() {
           </section>
         </div>
 
-        <section
-          id="ai"
-          className="card settings-section"
-          aria-labelledby="ai-title"
-          style={{ marginTop: 24 }}
-        >
+        <section id="ai" className="card settings-section" aria-labelledby="ai-title" hidden={activeSection !== 'ai'}>
           <div className="between" style={{ marginBottom: 16 }}>
             <h2 id="ai-title" className="card-title" style={{ margin: 0 }}>
               AI 설정
@@ -279,9 +587,9 @@ export function SettingsPage() {
           <div className="form-grid">
             <TextField
               label="기본 검토 직업군"
-              value={JOB_TYPE_LABELS[form.job_type]}
+              value={mainJobType ? JOB_TYPE_LABELS[mainJobType] : '직업군 미선택'}
               readOnly
-              hint="프로필의 기본 직업군을 따라요."
+              hint="메인 프로필의 직업군을 따라요."
             />
             <SelectField
               label="기본 실행 방식"
@@ -296,9 +604,165 @@ export function SettingsPage() {
         </section>
       </form>
 
-      <AiModelManagerSection user={user} />
+      <Dialog
+        open={deletingProfileId !== null}
+        onClose={closeDeleteDialog}
+        title="프로필 삭제"
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={closeDeleteDialog}>취소</button>
+            <button type="button" className="btn btn-danger" disabled={!deleteAgreed || deleteText !== '삭제'} onClick={deleteProfile}>
+              삭제
+            </button>
+          </>
+        }
+      >
+        <p>이 프로필의 이름, 직업군, 사진과 지급 정보를 삭제합니다. 변경사항 저장을 눌러야 삭제가 완료돼요.</p>
+        <label className="checkbox" style={{ marginBottom: 16 }}>
+          <input type="checkbox" checked={deleteAgreed} onChange={(e) => setDeleteAgreed(e.target.checked)} />
+          <span>프로필 삭제에 동의합니다.</span>
+        </label>
+        <TextField label="확인을 위해 ‘삭제’를 입력해 주세요" value={deleteText} onChange={(e) => setDeleteText(e.target.value)} />
+      </Dialog>
 
-      <SecuritySection />
+      <div hidden={activeSection !== 'ai'}>
+        <AiModelManagerSection user={user} />
+      </div>
+
+      <div hidden={activeSection !== 'security'}>
+        <SecuritySection />
+      </div>
+    </div>
+  )
+}
+
+function ResidentNumberFields({
+  profile,
+  draft,
+  onChange,
+  onCancel,
+}: {
+  profile: ProfileDraft
+  draft?: ResidentDraft
+  onChange: (draft: ResidentDraft) => void
+  onCancel: () => void
+}) {
+  const [editing, setEditing] = useState(Boolean(draft) || !profile.has_resident_number)
+  const [showLast, setShowLast] = useState(false)
+  const [revealedNumber, setRevealedNumber] = useState<string | null>(null)
+  const [revealError, setRevealError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const request = useRef<AbortController | null>(null)
+
+  useEffect(() => () => request.current?.abort(), [])
+
+  const changeDraft = (next: ResidentDraft) => {
+    if (!next.first && !next.last) onCancel()
+    else onChange(next)
+  }
+
+  const toggleLast = async (checked: boolean) => {
+    request.current?.abort()
+    setRevealError('')
+    if (!checked) {
+      setShowLast(false)
+      setRevealedNumber(null)
+      setLoading(false)
+      return
+    }
+    if (editing) {
+      setShowLast(true)
+      return
+    }
+    const controller = new AbortController()
+    request.current = controller
+    setLoading(true)
+    try {
+      const result = await api<{ resident_number: string }>(
+        'GET', `/users/me/profiles/${encodeURIComponent(profile.id)}/resident-number`, undefined,
+        { signal: controller.signal },
+      )
+      if (!controller.signal.aborted) {
+        setRevealedNumber(result.resident_number)
+        setShowLast(true)
+      }
+    } catch {
+      if (!controller.signal.aborted) setRevealError('주민등록번호를 불러오지 못했어요. 다시 시도해 주세요.')
+    } finally {
+      if (!controller.signal.aborted) setLoading(false)
+    }
+  }
+
+  const startEditing = () => {
+    request.current?.abort()
+    setShowLast(false)
+    setRevealedNumber(null)
+    setRevealError('')
+    setLoading(false)
+    setEditing(true)
+    onChange({ first: '', last: '' })
+  }
+
+  const cancelEditing = () => {
+    onCancel()
+    setShowLast(false)
+    setRevealedNumber(null)
+    setEditing(!profile.has_resident_number)
+  }
+
+  const first = editing ? draft?.first ?? '' : profile.resident_first_six ?? ''
+  const last = editing ? draft?.last ?? '' : showLast && revealedNumber
+    ? revealedNumber.slice(6)
+    : profile.resident_seventh ? `${profile.resident_seventh}******` : ''
+
+  return (
+    <div className="span-2">
+      <p className="field-hint" style={{ margin: '0 0 12px' }}>
+        주민등록번호는 모든 프로필에 공통으로 적용돼요.
+      </p>
+      {profile.resident_number_conflict && (
+        <p className="field-error" role="alert">
+          여러 프로필에 번호가 저장되어 있어 공통 번호를 정할 수 없어요. 사용할 번호를 다시 입력해 주세요.
+        </p>
+      )}
+      <div className="form-grid">
+        <TextField
+          label="주민등록번호 앞자리"
+          value={first}
+          readOnly={!editing}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          onChange={(e) => changeDraft({ first: e.target.value.replace(/[^0-9]/g, '').slice(0, 6), last: draft?.last ?? '' })}
+        />
+        <div>
+          <TextField
+            label="주민등록번호 뒷자리"
+            type={editing && !showLast ? 'password' : 'text'}
+            value={last}
+            readOnly={!editing}
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={7}
+            onChange={(e) => changeDraft({ first: draft?.first ?? '', last: e.target.value.replace(/[^0-9]/g, '').slice(0, 7) })}
+          />
+          <label className="checkbox" style={{ marginTop: 10 }}>
+            <input type="checkbox" checked={showLast} disabled={loading} onChange={(e) => void toggleLast(e.target.checked)} />
+            <span>{loading ? '불러오는 중…' : '뒷번호 보기'}</span>
+          </label>
+        </div>
+      </div>
+      {revealError && <p className="field-error" role="alert">{revealError}</p>}
+      {profile.has_resident_number && !editing && (
+        <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }} onClick={startEditing}>
+          주민등록번호 변경
+        </button>
+      )}
+      {profile.has_resident_number && editing && (
+        <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }} onClick={cancelEditing}>
+          번호 변경 취소
+        </button>
+      )}
     </div>
   )
 }
@@ -564,7 +1028,7 @@ function SecuritySection() {
   }
 
   return (
-    <section id="security" className="card settings-section" aria-labelledby="security-title" style={{ marginTop: 24 }}>
+    <section id="security" className="card settings-section" aria-labelledby="security-title">
       <h2 id="security-title" className="card-title">
         보안
       </h2>

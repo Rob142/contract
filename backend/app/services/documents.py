@@ -106,6 +106,7 @@ def invoice_pdf(
 ) -> bytes:
     s = _styles()
     issuer, client = snapshot["issuer"], snapshot["client"]
+    contacts = " · ".join(value for value in (issuer.get("email"), issuer.get("phone")) if value)
     story: list[Any] = [
         Paragraph(f"INVOICE · {_esc(invoice_no)}", s["eyebrow"]),
         Spacer(1, 6 * mm),
@@ -116,7 +117,7 @@ def invoice_pdf(
                 "발행자",
                 issuer.get("display_name") or issuer["name"],
                 issuer["name"] if issuer.get("display_name") else "",
-                issuer.get("contact"),
+                contacts or issuer.get("contact"),
             ],
             ["청구 대상", client["name"], snapshot["project"]["name"], client.get("contact_email")],
             s,
@@ -197,6 +198,8 @@ def invoice_pdf(
                 f"입금 계좌 {_esc(issuer.get('bank_name'))} {_esc(issuer.get('bank_account'))}", s["base"]
             )
         )
+    if issuer.get("bank_account_holder"):
+        story.append(Paragraph(f"예금주 {_esc(issuer['bank_account_holder'])}", s["base"]))
     if snapshot.get("adjustment_note"):
         story.append(Paragraph(f"조정 근거: {_esc(snapshot['adjustment_note'])}", s["muted"]))
     story += [

@@ -533,7 +533,7 @@ export function InvoiceFormPage() {
   }
 
   const issuerMissing = Boolean(
-    me.data && (!me.data.issuer_name || !me.data.bank_name || !me.data.bank_account || !me.data.issuer_contact),
+    me.data && (!me.data.name || !me.data.bank_name || !me.data.bank_account || !me.data.issuer_contact),
   )
 
   const projectOptions = (projects.data?.items ?? [])

@@ -215,6 +215,9 @@ def test_project_creation_is_idempotent(client: TestClient) -> None:
 # ---------------------------------------------------------------- 시연 시나리오: 잔금 발행 → 부분 입금
 def test_demo_flow_issue_balance_and_partial_payment(client: TestClient) -> None:
     register(client)
+    assert client.patch(f"{API}/users/me", json={
+        "bank_account_holder": "김예금", "issuer_email": "work@example.com", "issuer_phone": "010-1234-5678"
+    }).status_code == 200
     project, _ = project_from_contract(client)
     terms = term_ids(client, project["id"])
 
@@ -239,6 +242,12 @@ def test_demo_flow_issue_balance_and_partial_payment(client: TestClient) -> None
     assert detail["invoice_no"] == f"INV-{today().year}-002"
     snap = detail["snapshot"]
     assert snap["issuer"]["name"] == "김지윤" and snap["client"]["name"] == "모노 스튜디오"
+    assert snap["issuer"]["bank_account_holder"] == "김예금"
+    assert snap["issuer"]["email"] == "work@example.com"
+    assert snap["issuer"]["phone"] == "010-1234-5678"
+    assert client.patch(f"{API}/users/me", json={"bank_account_holder": "다른 예금주"}).status_code == 200
+    saved_snapshot = client.get(f"{API}/invoices/{balance['id']}").json()["snapshot"]
+    assert saved_snapshot["issuer"]["bank_account_holder"] == "김예금"
     assert snap["items"][0]["payment_term"] == {"label": "잔금 50%", "requirement": "검수 완료 후"}
     assert snap["items"][0]["basis_note"] == "최종 납품 및 검수 확인"
 

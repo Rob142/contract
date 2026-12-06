@@ -21,6 +21,7 @@ function UserMenu({ user }: { user: User }) {
   const logout = useLogout()
   const navigate = useNavigate()
   const location = useLocation()
+  const profilePhoto = user.profiles.find((profile) => profile.id === user.primary_profile_id)?.photo_data_url
 
   // 화면 이동 시 닫기
   const [lastPath, setLastPath] = useState(location.pathname)
@@ -58,7 +59,11 @@ function UserMenu({ user }: { user: User }) {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="avatar">{avatarInitial(user.name)}</span>
+        <span className="avatar">
+          {profilePhoto
+            ? <img className="avatar-image" src={profilePhoto} alt="" />
+            : avatarInitial(user.name)}
+        </span>
         <span className="user-menu-name">{user.name}</span>
         <ChevronDownIcon size={18} />
       </button>

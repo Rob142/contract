@@ -90,6 +90,23 @@ export interface paths {
         patch: operations["update_me_api_v1_users_me_patch"];
         trace?: never;
     };
+    "/api/v1/users/me/profiles/{profile_id}/resident-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Resident Number */
+        get: operations["read_resident_number_api_v1_users_me_profiles__profile_id__resident_number_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/llm-models": {
         parameters: {
             query?: never;
@@ -3076,6 +3093,104 @@ export interface components {
             /** Version */
             version?: string | null;
         };
+        /** ProfessionalProfile */
+        ProfessionalProfile: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Job Type
+             * @enum {string}
+             */
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Issuer Name */
+            issuer_name?: string | null;
+            /** Issuer Display Name */
+            issuer_display_name?: string | null;
+            /** Issuer Display Name Auto */
+            issuer_display_name_auto?: boolean | null;
+            /** Issuer Contact */
+            issuer_contact?: string | null;
+            /** Issuer Email */
+            issuer_email?: string | null;
+            /** Issuer Phone */
+            issuer_phone?: string | null;
+            /** Bank Name */
+            bank_name?: string | null;
+            /** Bank Account */
+            bank_account?: string | null;
+            /** Bank Account Holder */
+            bank_account_holder?: string | null;
+            /** Photo Data Url */
+            photo_data_url?: string | null;
+            /**
+             * Has Resident Number
+             * @default false
+             */
+            has_resident_number: boolean;
+            /** Resident First Six */
+            resident_first_six?: string | null;
+            /** Resident Seventh */
+            resident_seventh?: string | null;
+            /**
+             * Resident Number Conflict
+             * @default false
+             */
+            resident_number_conflict: boolean;
+        };
+        /** ProfessionalProfileUpdate */
+        ProfessionalProfileUpdate: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Job Type
+             * @enum {string}
+             */
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Issuer Name */
+            issuer_name?: string | null;
+            /** Issuer Display Name */
+            issuer_display_name?: string | null;
+            /** Issuer Display Name Auto */
+            issuer_display_name_auto?: boolean | null;
+            /** Issuer Contact */
+            issuer_contact?: string | null;
+            /** Issuer Email */
+            issuer_email?: string | null;
+            /** Issuer Phone */
+            issuer_phone?: string | null;
+            /** Bank Name */
+            bank_name?: string | null;
+            /** Bank Account */
+            bank_account?: string | null;
+            /** Bank Account Holder */
+            bank_account_holder?: string | null;
+            /** Photo Data Url */
+            photo_data_url?: string | null;
+            /**
+             * Has Resident Number
+             * @default false
+             */
+            has_resident_number: boolean;
+            /** Resident First Six */
+            resident_first_six?: string | null;
+            /** Resident Seventh */
+            resident_seventh?: string | null;
+            /**
+             * Resident Number Conflict
+             * @default false
+             */
+            resident_number_conflict: boolean;
+            /** Resident Number */
+            resident_number?: string | null;
+        };
         /** ProjectCounts */
         ProjectCounts: {
             /** All */
@@ -3524,6 +3639,11 @@ export interface components {
             /** Agree Terms */
             agree_terms: boolean;
         };
+        /** ResidentNumberOut */
+        ResidentNumberOut: {
+            /** Resident Number */
+            resident_number: string;
+        };
         /** ResultOut */
         ResultOut: {
             /**
@@ -3968,6 +4088,15 @@ export interface components {
              * @enum {string}
              */
             job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Profiles */
+            profiles: components["schemas"]["ProfessionalProfile"][];
+            /** Primary Profile Id */
+            primary_profile_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
             /**
              * Default Llm Mode
              * @enum {string}
@@ -3999,10 +4128,16 @@ export interface components {
             issuer_display_name: string | null;
             /** Issuer Contact */
             issuer_contact: string | null;
+            /** Issuer Email */
+            issuer_email: string | null;
+            /** Issuer Phone */
+            issuer_phone: string | null;
             /** Bank Name */
             bank_name: string | null;
             /** Bank Account */
             bank_account: string | null;
+            /** Bank Account Holder */
+            bank_account_holder: string | null;
         };
         /**
          * UserUpdate
@@ -4011,6 +4146,12 @@ export interface components {
         UserUpdate: {
             /** Name */
             name?: string | null;
+            /** Profiles */
+            profiles?: components["schemas"]["ProfessionalProfileUpdate"][] | null;
+            /** Primary Profile Id */
+            primary_profile_id?: string | null;
+            /** Profiles Version */
+            profiles_version?: string | null;
             /** Job Type */
             job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
             /** Default Llm Mode */
@@ -4033,10 +4174,16 @@ export interface components {
             issuer_display_name?: string | null;
             /** Issuer Contact */
             issuer_contact?: string | null;
+            /** Issuer Email */
+            issuer_email?: string | null;
+            /** Issuer Phone */
+            issuer_phone?: string | null;
             /** Bank Name */
             bank_name?: string | null;
             /** Bank Account */
             bank_account?: string | null;
+            /** Bank Account Holder */
+            bank_account_holder?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -4262,6 +4409,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_resident_number_api_v1_users_me_profiles__profile_id__resident_number_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResidentNumberOut"];
                 };
             };
             /** @description Validation Error */

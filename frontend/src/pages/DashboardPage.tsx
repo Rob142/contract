@@ -135,7 +135,7 @@ export function DashboardPage() {
   }
 
   const d = dashboard.data
-  const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && user.issuer_contact)
+  const issuerReady = Boolean(user.name && user.bank_name && user.bank_account && user.issuer_contact)
   const hasProject = d.active_projects > 0 || d.projects.length > 0
   const showOnboarding = !issuerReady || !hasProject
 

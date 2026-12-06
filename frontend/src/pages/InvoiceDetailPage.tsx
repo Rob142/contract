@@ -28,7 +28,7 @@ import { invoiceBadge, PAYMENT_METHOD_LABELS } from '../lib/invoiceStatus'
 import { NotFoundPage } from './NotFoundPage'
 
 type Snapshot = {
-  issuer: { name: string; display_name: string | null; contact: string | null; bank_name: string | null; bank_account: string | null }
+  issuer: { name: string; display_name: string | null; contact: string | null; email?: string | null; phone?: string | null; bank_name: string | null; bank_account: string | null; bank_account_holder?: string | null }
   client: { name: string }
   project: { name: string }
   contract: { title: string; version_no: number } | null
@@ -59,7 +59,11 @@ function DocumentPreview({ invoice }: { invoice: InvoiceDetail }) {
             <div>
               <span className="muted small">발행자</span>
               <strong>{snap ? snap.issuer.display_name || snap.issuer.name : '발행 시 확정'}</strong>
-              {snap?.issuer.contact && <span className="muted small">{snap.issuer.contact}</span>}
+              {snap && (snap.issuer.email || snap.issuer.phone || snap.issuer.contact) && (
+                <span className="muted small">
+                  {[snap.issuer.email, snap.issuer.phone].filter(Boolean).join(' · ') || snap.issuer.contact}
+                </span>
+              )}
             </div>
             <div>
               <span className="muted small">청구 대상</span>
@@ -102,6 +106,7 @@ function DocumentPreview({ invoice }: { invoice: InvoiceDetail }) {
               입금 계좌 {snap.issuer.bank_name} {snap.issuer.bank_account}
             </p>
           )}
+          {snap?.issuer.bank_account_holder && <p className="muted small">예금주 {snap.issuer.bank_account_holder}</p>}
           <p className="doc-foot">입금 계좌와 금액은 발행 시 확인한 정보로 표시됩니다. 세금계산서가 아닙니다.</p>
         </article>
       </div>
@@ -116,7 +121,7 @@ function IssueDialog({ invoice, user, onClose }: { invoice: InvoiceDetail; user:
   const [key] = useState(newIdempotencyKey)
 
   const unconfirmed = invoice.items.filter((i) => i.kind === 'payment_stage' && !i.basis_confirmed_at)
-  const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && user.issuer_contact)
+  const issuerReady = Boolean(user.name && user.bank_name && user.bank_account && user.issuer_contact)
   const positiveAmount = parseWonBigInt(invoice.subtotal) > 0n
   const checks = [
     {
@@ -138,9 +143,9 @@ function IssueDialog({ invoice, user, onClose }: { invoice: InvoiceDetail; user:
     },
     {
       ok: issuerReady,
-      label: '발행자 정보 (상호·계좌·연락처)',
+      label: '발행자 정보 (이름·계좌·연락처)',
       note: issuerReady
-        ? `${user.issuer_display_name || user.issuer_name} · ${user.bank_name} ${user.bank_account ?? ''}`
+        ? `${user.name} · ${user.bank_name} ${user.bank_account ?? ''}`
         : '문서에 고정할 발행자 정보가 비어 있어요.',
     },
   ]
@@ -354,7 +359,9 @@ function MessageCopyCard({ invoice }: { invoice: InvoiceDetail }) {
   const snap = invoice.snapshot as Snapshot | null
   const client = snap?.client.name ?? invoice.client_name
   const issuer = snap?.issuer.display_name || snap?.issuer.name || '담당자'
-  const bank = snap?.issuer.bank_name && snap?.issuer.bank_account ? `${snap.issuer.bank_name} ${snap.issuer.bank_account}` : '(계좌 정보)'
+  const bank = snap?.issuer.bank_name && snap?.issuer.bank_account
+    ? `${snap.issuer.bank_name} ${snap.issuer.bank_account}${snap.issuer.bank_account_holder ? ` (예금주 ${snap.issuer.bank_account_holder})` : ''}`
+    : '(계좌 정보)'
   const due = invoice.due_date ? formatFullDate(invoice.due_date) : '협의된 기한'
   const amount = formatWon(invoice.balance !== '0' ? invoice.balance : invoice.total)
   const no = invoice.invoice_no ?? '인보이스'

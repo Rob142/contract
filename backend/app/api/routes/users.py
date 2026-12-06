@@ -1,16 +1,17 @@
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session_token
 from app.core.errors import AppError
-from app.core.security import encrypt_secret, hash_password, token_digest, verify_password
+from app.core.security import decrypt_secret, encrypt_secret, hash_password, token_digest, verify_password
 from app.core.url_safety import validate_api_base
+from app.core.versioning import assert_version
 from app.db.models import User, UserSession
 from app.db.session import get_db
-from app.schemas.users import LlmModelCreate, PasswordChangeIn, UserOut, UserUpdate
+from app.schemas.users import LlmModelCreate, PasswordChangeIn, ResidentNumberOut, UserOut, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -41,6 +42,24 @@ def _sync_active_llm_fields(user: User) -> None:
 @router.get("/me", response_model=UserOut)
 def read_me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+@router.get("/me/profiles/{profile_id}/resident-number", response_model=ResidentNumberOut)
+def read_resident_number(
+    profile_id: str, response: Response, user: User = Depends(get_current_user)
+) -> dict[str, str]:
+    profile = next((item for item in user.profiles_public if item.get("id") == profile_id), None)
+    if not profile:
+        raise AppError(404, "not_found", "profile not found")
+    legacy = [item.get("resident_number_encrypted") for item in (user.profiles or [])
+              if item.get("resident_number_encrypted")]
+    encrypted = user.resident_number_encrypted or (legacy[0] if len(legacy) == 1 else None)
+    number = decrypt_secret(encrypted) if encrypted else None
+    if not number:
+        raise AppError(404, "not_found", "resident number not found")
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    return {"resident_number": number}
 
 
 @router.post("/me/llm-models", response_model=UserOut, status_code=201)
@@ -111,6 +130,87 @@ def update_me(
     body: UserUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> User:
     changes = body.model_dump(exclude_unset=True)
+    profiles = changes.pop("profiles", None)
+    primary_id = changes.pop("primary_profile_id", None)
+    profiles_version = changes.pop("profiles_version", None)
+    if profiles is not None or primary_id is not None:
+        if profiles is None or primary_id is None:
+            raise AppError(422, "validation_error", "profiles and primary profile are required together")
+        if profiles_version is None:
+            raise AppError(422, "validation_error", "profile version is required")
+        db.refresh(user, with_for_update=True)
+        assert_version(user.updated_at, profiles_version)
+        ids = [profile["id"] for profile in profiles]
+        if len(ids) != len(set(ids)) or primary_id not in ids:
+            raise AppError(422, "validation_error", "invalid profile selection")
+        if (user.primary_profile_id or "default") not in ids:
+            raise AppError(422, "validation_error", "the main profile cannot be deleted")
+        if any(not profile["name"].strip() or not profile["label"].strip() for profile in profiles):
+            raise AppError(422, "validation_error", "profile name and label are required")
+        existing = {profile["id"]: profile for profile in user.profiles_public}
+        stored_profiles = {profile["id"]: profile for profile in (user.profiles or [])}
+        supplied_numbers = [
+            profile.pop("resident_number") for profile in profiles if "resident_number" in profile
+        ]
+        if len(set(supplied_numbers)) > 1:
+            raise AppError(422, "validation_error", "profiles must share one resident number")
+        if supplied_numbers:
+            user.resident_number_encrypted = encrypt_secret(supplied_numbers[0])
+        for profile in profiles:
+            previous_number = stored_profiles.get(profile["id"], {}).get("resident_number_encrypted")
+            if previous_number and not supplied_numbers and not user.resident_number_encrypted:
+                profile["resident_number_encrypted"] = previous_number
+            for field in (
+                "has_resident_number", "resident_first_six", "resident_seventh", "resident_number_conflict"
+            ):
+                profile.pop(field, None)
+            if "issuer_email" not in profile and "issuer_phone" not in profile:
+                previous = existing.get(profile["id"], {})
+                if profile.get("issuer_contact") == previous.get("issuer_contact"):
+                    profile["issuer_email"] = previous.get("issuer_email")
+                    profile["issuer_phone"] = previous.get("issuer_phone")
+                else:
+                    contact = profile.get("issuer_contact") or ""
+                    profile["issuer_email"] = contact if "@" in contact else None
+                    profile["issuer_phone"] = contact if contact and "@" not in contact else None
+            else:
+                profile["issuer_contact"] = profile.get("issuer_email") or profile.get("issuer_phone")
+            if "bank_account_holder" not in profile and profile["id"] in existing:
+                profile["bank_account_holder"] = existing[profile["id"]].get("bank_account_holder")
+            if "photo_data_url" not in profile and profile["id"] in existing:
+                profile["photo_data_url"] = existing[profile["id"]].get("photo_data_url")
+            if "issuer_display_name_auto" not in profile and profile["id"] in existing:
+                previous = existing[profile["id"]]
+                if profile.get("issuer_display_name") != previous.get("issuer_display_name"):
+                    profile["issuer_display_name_auto"] = False
+                else:
+                    profile["issuer_display_name_auto"] = previous.get("issuer_display_name_auto")
+        main = next(profile for profile in profiles if profile["id"] == primary_id)
+        for field in (
+            "name", "job_type", "issuer_name", "issuer_display_name", "issuer_contact",
+            "bank_name", "bank_account", "bank_account_holder", "issuer_email", "issuer_phone",
+        ):
+            changes[field] = main[field]
+        user.profiles = profiles
+        user.primary_profile_id = primary_id
+    elif "issuer_display_name" in changes and user.profiles:
+        user.profiles = [
+            {**profile, "issuer_display_name_auto": False}
+            if profile.get("id") == user.primary_profile_id else profile
+            for profile in user.profiles
+        ]
+    if (
+        profiles is None
+        and "issuer_contact" in changes
+        and not ({"issuer_email", "issuer_phone"} & changes.keys())
+    ):
+        contact = changes["issuer_contact"] or ""
+        changes["issuer_email"] = contact if "@" in contact else None
+        changes["issuer_phone"] = contact if contact and "@" not in contact else None
+    elif profiles is None and ({"issuer_email", "issuer_phone"} & changes.keys()):
+        email = changes.get("issuer_email", user.issuer_email)
+        phone = changes.get("issuer_phone", user.issuer_phone)
+        changes["issuer_contact"] = email or phone
     cleared = sorted(k for k, v in changes.items() if v is None and k in _REQUIRED_FIELDS)
     if cleared:
         raise AppError(422, "validation_error", "these fields cannot be empty", {"fields": cleared})
