@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.common import Hours, JobType, Won
+from app.schemas.common import AggregatedWon, Hours, JobType, Won
 
 ProjectStatus = Literal["active", "completed", "archived"]
 TaskStatus = Literal["todo", "doing", "done"]
@@ -133,9 +133,9 @@ class ProjectSummary(BaseModel):
     total_tasks: int
     done_tasks: int
     progress_pct: int | None = Field(description="작업이 없으면 null (산정 전)")
-    billed_amount: Won
-    paid_amount: Won
-    outstanding_amount: Won
+    billed_amount: AggregatedWon
+    paid_amount: AggregatedWon
+    outstanding_amount: AggregatedWon
     has_contract: bool
     version: datetime
 

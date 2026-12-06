@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
+import { useMe } from '../api/auth'
 import { messageOf } from '../api/messages'
 import {
   useBillingCandidates,
@@ -14,30 +15,33 @@ import { useProjects } from '../api/projects'
 import { AmountField } from '../components/AmountField'
 import { SelectField, TextField } from '../components/Field'
 import { EmptyState, LoadError, Loading } from '../components/ui'
-import { formatWon, groupDigits } from '../lib/format'
+import { resolveInvoicePrefill, type InvoicePrefillResult } from '../lib/balanceBilling'
+import { addDaysIso, formatWon, groupDigits, normalizeAmountDigits, todayKstIso } from '../lib/format'
+import {
+  computeInvoiceTotals,
+  extraQuoteRemaining,
+  findIncompleteExtras,
+  hourlyAmount,
+  parseWonBigInt,
+} from '../lib/invoiceCalc'
 
 type StagePick = { checked: boolean; amount: string; basisNote: string; basisConfirmed: boolean }
-type ExtraRow = { description: string; detail: string; amount: string }
+type ExtraRow = { description: string; detail: string; amount: string; extraQuoteId?: string | null }
 
-/** 시간 × 단가를 정수 연산으로 원 단위 반올림 (서버와 같은 규칙, 미리보기용) */
-function hourlyAmount(hours: string, rate: string): bigint {
-  const [whole = '0', frac = ''] = hours.split('.')
-  const hundredths = BigInt(whole) * 100n + BigInt((frac + '00').slice(0, 2))
-  return (hundredths * BigInt(rate) + 50n) / 100n
-}
-
-const big = (v: string) => BigInt(v || '0')
+const defaultDueDate = () => addDaysIso(todayKstIso(), 14)
 
 function InvoiceForm({
   projectId,
   candidates,
   initial,
   projectName,
+  prefill,
 }: {
   projectId: string
   candidates: BillingCandidates
   initial?: InvoiceDetail
   projectName?: string
+  prefill: InvoicePrefillResult
 }) {
   const navigate = useNavigate()
   const save = useSaveInvoice(initial?.id)
@@ -45,7 +49,7 @@ function InvoiceForm({
 
   // 제목을 직접 고치기 전에는 고른 항목으로 자동 제안한다 (UX 문서 4장 A)
   const [manualTitle, setManualTitle] = useState<string | null>(initial?.title ?? null)
-  const [dueDate, setDueDate] = useState(initial?.due_date ?? '')
+  const [dueDate, setDueDate] = useState(initial?.due_date ?? defaultDueDate())
   const [stages, setStages] = useState<Record<string, StagePick>>(() =>
     Object.fromEntries(
       candidates.payment_terms.map((t) => {
@@ -53,7 +57,7 @@ function InvoiceForm({
         return [
           t.payment_term_id,
           {
-            checked: Boolean(existing),
+            checked: Boolean(existing) || prefill.preselectedTermIds.has(t.payment_term_id),
             amount: existing?.unit_price ?? (t.remaining_amount === '0' ? '' : t.remaining_amount),
             basisNote: existing?.basis_note ?? (t.requirement ? `${t.requirement.replace(/\s*후$/, '')} 확인` : ''),
             basisConfirmed: Boolean(existing?.basis_confirmed_at),
@@ -66,9 +70,28 @@ function InvoiceForm({
   const [hourly, setHourly] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(hourlyTasks.map((t) => [t.task_id, items.some((i) => i.kind === 'hourly' && i.task_id === t.task_id)])),
   )
-  const [extras, setExtras] = useState<ExtraRow[]>(() =>
-    items.filter((i) => i.kind === 'extra' || i.kind === 'task').map((i) => ({ description: i.description, detail: i.detail ?? '', amount: i.unit_price })),
-  )
+  const [extras, setExtras] = useState<ExtraRow[]>(() => {
+    if (items.length > 0) {
+      return items
+        .filter((i) => i.kind === 'extra' || i.kind === 'task')
+        .map((i) => ({
+          description: i.description,
+          detail: i.detail ?? '',
+          amount: i.unit_price,
+          extraQuoteId: i.extra_quote_id ?? null,
+        }))
+    }
+    if (candidates.payment_terms.length === 0 && prefill.prefillAmount) {
+      return [
+        {
+          description: projectName ? `${projectName} 잔금` : '프로젝트 잔금',
+          detail: '',
+          amount: prefill.prefillAmount,
+        },
+      ]
+    }
+    return []
+  })
   const [showTax, setShowTax] = useState(Boolean(initial && (initial.tax_amount !== '0' || initial.withholding_amount !== '0')))
   const [tax, setTax] = useState(initial?.tax_amount === '0' ? '' : (initial?.tax_amount ?? ''))
   const [withholding, setWithholding] = useState(initial?.withholding_amount === '0' ? '' : (initial?.withholding_amount ?? ''))
@@ -80,6 +103,7 @@ function InvoiceForm({
   const pickedStages = candidates.payment_terms.filter((t) => stages[t.payment_term_id]?.checked)
   const pickedHourly = hourlyTasks.filter((t) => hourly[t.task_id])
   const validExtras = extras.filter((r) => r.description.trim() && r.amount)
+  const incompleteExtras = findIncompleteExtras(extras)
 
   const suggestedTitle = (() => {
     const parts: string[] = []
@@ -92,15 +116,24 @@ function InvoiceForm({
   const title = manualTitle ?? suggestedTitle
   const titleAuto = manualTitle === null
 
-  const subtotal =
-    pickedStages.reduce((s, t) => s + big(stages[t.payment_term_id]!.amount), 0n) +
-    pickedHourly.reduce((s, t) => s + hourlyAmount(t.hours!, t.hourly_rate!), 0n) +
-    validExtras.reduce((s, r) => s + big(r.amount), 0n)
-  const total = subtotal + big(tax) - big(withholding)
+  const { subtotal, adjustment, total } = computeInvoiceTotals(
+    pickedStages.map((t) => stages[t.payment_term_id]!.amount),
+    pickedHourly.map((t) => ({ hours: t.hours!, hourly_rate: t.hourly_rate! })),
+    validExtras.map((r) => r.amount),
+    tax,
+    withholding,
+  )
 
-  const overLimit = pickedStages.filter((t) => big(stages[t.payment_term_id]!.amount) > big(t.remaining_amount))
+  const overLimit = pickedStages.filter((t) => parseWonBigInt(stages[t.payment_term_id]!.amount) > parseWonBigInt(t.remaining_amount))
+  const missingStageAmount = pickedStages.some((t) => !stages[t.payment_term_id]!.amount)
   const itemCount = pickedStages.length + pickedHourly.length + validExtras.length
-  const valid = title.trim() !== '' && itemCount > 0 && total >= 0n && overLimit.length === 0 && pickedStages.every((t) => stages[t.payment_term_id]!.amount)
+  const valid =
+    title.trim() !== '' &&
+    itemCount > 0 &&
+    incompleteExtras.length === 0 &&
+    total >= 0n &&
+    overLimit.length === 0 &&
+    !missingStageAmount
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -133,6 +166,7 @@ function InvoiceForm({
         quantity: '1',
         detail: r.detail.trim() || null,
         unit_price: r.amount,
+        extra_quote_id: r.extraQuoteId ?? null,
         basis_note: '합의한 추가 작업',
         basis_confirmed: true,
       })),
@@ -192,7 +226,7 @@ function InvoiceForm({
                           label="청구 금액"
                           value={pick.amount}
                           onChange={(v) => setStage(t.payment_term_id, { amount: v })}
-                          error={big(pick.amount) > big(t.remaining_amount) ? `남은 금액 ${formatWon(t.remaining_amount)}을 넘을 수 없어요.` : undefined}
+                          error={parseWonBigInt(pick.amount) > parseWonBigInt(t.remaining_amount) ? `남은 금액 ${formatWon(t.remaining_amount)}을 넘을 수 없어요.` : undefined}
                         />
                         {t.requirement && (
                           <div className="requirement">
@@ -255,29 +289,102 @@ function InvoiceForm({
               + 항목 추가
             </button>
           </div>
+          {((candidates.payment_terms.length === 0 && candidates.project_contract_amount) || (candidates.extra_quotes?.length ?? 0) > 0) && (
+            <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+              {candidates.payment_terms.length === 0 && candidates.project_contract_amount && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    setExtras((r) => [
+                      ...r,
+                      {
+                        description: projectName ? `${projectName} 용역 대금` : '프로젝트 용역 대금',
+                        detail: '',
+                        amount: candidates.project_contract_amount ?? '',
+                      },
+                    ])
+                  }
+                >
+                  + 프로젝트 계약 금액 ({formatWon(candidates.project_contract_amount)})
+                </button>
+              )}
+              {(candidates.extra_quotes ?? []).map((q) => {
+                const { billed, drafted, remaining } = extraQuoteRemaining(q)
+                const alreadyAdded = extras.some((r) => r.extraQuoteId === q.extra_quote_id)
+                const exhausted = remaining <= 0n
+                const meta = [
+                  billed > 0n ? `청구됨 ${formatWon(billed.toString())}` : null,
+                  drafted > 0n ? `초안 ${formatWon(drafted.toString())}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+                return (
+                  <button
+                    key={q.extra_quote_id}
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={exhausted || alreadyAdded}
+                    onClick={() =>
+                      setExtras((r) => [
+                        ...r,
+                        {
+                          description: q.title,
+                          detail: q.description ?? '',
+                          amount: remaining.toString(),
+                          extraQuoteId: q.extra_quote_id,
+                        },
+                      ])
+                    }
+                  >
+                    + 추가 견적: {q.title} ({exhausted ? '청구 완료' : formatWon(remaining.toString())}
+                    {meta ? ` · ${meta}` : ''}
+                    {alreadyAdded ? ' · 추가됨' : ''})
+                  </button>
+                )
+              })}
+            </div>
+          )}
           {extras.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>
               거래처와 금액을 합의한 추가 작업만 넣어 주세요.
             </p>
           ) : (
             <ul className="edit-rows">
-              {extras.map((r, i) => (
-                <li key={i}>
-                  <input className="input" aria-label="항목" placeholder="항목 (예: 배너 2종 추가)" value={r.description} maxLength={200} onChange={(e) => setExtra(i, { description: e.target.value })} />
-                  <input
-                    className="input input-sm"
-                    aria-label="금액"
-                    inputMode="numeric"
-                    placeholder="금액"
-                    value={r.amount ? groupDigits(r.amount) : ''}
-                    onChange={(e) => setExtra(i, { amount: e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 14) })}
-                  />
-                  <button type="button" className="icon-button" aria-label="항목 삭제" onClick={() => setExtras((rows) => rows.filter((_, j) => j !== i))}>
-                    ×
-                  </button>
-                </li>
-              ))}
+              {extras.map((r, i) => {
+                const isIncomplete = Boolean(r.description.trim()) !== Boolean(r.amount)
+                return (
+                  <li key={i}>
+                    <input
+                      className="input"
+                      aria-label="항목"
+                      aria-invalid={isIncomplete && !r.description.trim() ? true : undefined}
+                      placeholder="항목 (예: 배너 2종 추가)"
+                      value={r.description}
+                      maxLength={200}
+                      onChange={(e) => setExtra(i, { description: e.target.value })}
+                    />
+                    <input
+                      className="input input-sm"
+                      aria-label="금액"
+                      aria-invalid={isIncomplete && !r.amount ? true : undefined}
+                      inputMode="numeric"
+                      placeholder="금액"
+                      value={r.amount ? groupDigits(r.amount) : ''}
+                      onChange={(e) => setExtra(i, { amount: normalizeAmountDigits(e.target.value) })}
+                    />
+                    <button type="button" className="icon-button" aria-label="항목 삭제" onClick={() => setExtras((rows) => rows.filter((_, j) => j !== i))}>
+                      ×
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
+          )}
+          {incompleteExtras.length > 0 && (
+            <p className="field-error" role="alert" style={{ marginTop: 10 }}>
+              추가 작업 행의 항목명과 금액을 모두 입력하거나 빈 행을 삭제해 주세요.
+            </p>
           )}
         </section>
       </div>
@@ -297,6 +404,50 @@ function InvoiceForm({
               hint={titleAuto && suggestedTitle ? '고른 항목으로 자동으로 지었어요. 직접 바꿀 수 있어요.' : undefined}
             />
             <TextField label="지급 기한" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} hint="발행할 때 필요해요." />
+            <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={subtotal <= 0n}
+                onClick={() => {
+                  const vat = (subtotal * 10n + 50n) / 100n
+                  setShowTax(true)
+                  setTax(vat.toString())
+                  setWithholding('')
+                  setAdjustmentNote('부가가치세 10%')
+                }}
+              >
+                + 부가세 10%
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={subtotal <= 0n}
+                onClick={() => {
+                  const wh = (subtotal * 33n + 500n) / 1000n
+                  setShowTax(true)
+                  setTax('')
+                  setWithholding(wh.toString())
+                  setAdjustmentNote('사업소득 3.3% 원천징수')
+                }}
+              >
+                − 원천징수 3.3%
+              </button>
+              {showTax && (
+                <button
+                  type="button"
+                  className="btn btn-danger-text btn-sm"
+                  onClick={() => {
+                    setTax('')
+                    setWithholding('')
+                    setAdjustmentNote('')
+                    setShowTax(false)
+                  }}
+                >
+                  세금 초기화
+                </button>
+              )}
+            </div>
             {showTax ? (
               <>
                 <AmountField label="세액" value={tax} onChange={setTax} />
@@ -305,7 +456,7 @@ function InvoiceForm({
               </>
             ) : (
               <button type="button" className="link-button" onClick={() => setShowTax(true)}>
-                + 세액·원천징수 입력
+                + 세액·원천징수 직접 입력
               </button>
             )}
           </div>
@@ -317,7 +468,7 @@ function InvoiceForm({
             {showTax && (
               <div>
                 <dt>세액 − 원천징수</dt>
-                <dd>{formatWon((big(tax) - big(withholding)).toString())}</dd>
+                <dd>{formatWon(adjustment.toString())}</dd>
               </div>
             )}
             <div>
@@ -328,6 +479,11 @@ function InvoiceForm({
           <p className="field-hint" style={{ margin: '0 0 12px' }}>
             저장할 때 서버가 금액을 다시 계산해요. 초안은 미수액에 포함되지 않아요.
           </p>
+          {pickedStages.some((t) => !stages[t.payment_term_id]?.basisConfirmed) && (
+            <p className="field-hint" style={{ color: 'var(--color-warning-text)', margin: '0 0 12px' }}>
+              지급 요건 확인 체크가 비어 있어요. 지금 체크해 두시면 저장 후 바로 발행할 수 있어요.
+            </p>
+          )}
           {save.isError && (
             <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
               {messageOf(save.error)}
@@ -337,6 +493,11 @@ function InvoiceForm({
             {save.isPending ? '저장 중…' : '초안 저장'}
           </button>
           {itemCount === 0 && <p className="field-hint">청구할 항목을 하나 이상 골라 주세요.</p>}
+          {itemCount > 0 && title.trim() === '' && <p className="field-error">인보이스 제목을 입력해 주세요.</p>}
+          {incompleteExtras.length > 0 && <p className="field-error">입력 중인 추가 작업의 항목명과 금액을 모두 채워 주세요.</p>}
+          {total < 0n && <p className="field-error">원천징수 금액이 항목 합계와 세액을 합친 금액보다 클 수 없어요.</p>}
+          {overLimit.length > 0 && <p className="field-error">남은 청구 한도를 넘은 지급 단계 금액을 조정해 주세요.</p>}
+          {missingStageAmount && <p className="field-error">선택한 지급 단계의 청구 금액을 입력해 주세요.</p>}
         </section>
       </aside>
     </form>
@@ -349,10 +510,14 @@ export function InvoiceFormPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const existing = useInvoice(invoiceId ?? '')
   const projects = useProjects('all')
+  const me = useMe()
   const editing = Boolean(invoiceId)
   const projectId = editing ? (existing.data?.project_id ?? null) : searchParams.get('project')
+  const termParam = searchParams.get('term')
+  const prefillParam = searchParams.get('prefill')
+  const amountParam = searchParams.get('amount')
   const candidates = useBillingCandidates(projectId)
-  const projectName = projects.data?.items.find((p) => p.id === projectId)?.name
+  const projectName = existing.data?.project_name ?? projects.data?.items.find((p) => p.id === projectId)?.name
 
   if (editing && existing.isPending) return <Loading />
   if (editing && existing.isError) return <LoadError error={existing.error} onRetry={() => void existing.refetch()} />
@@ -366,6 +531,10 @@ export function InvoiceFormPage() {
       </div>
     )
   }
+
+  const issuerMissing = Boolean(
+    me.data && (!me.data.issuer_name || !me.data.bank_name || !me.data.bank_account || !me.data.issuer_contact),
+  )
 
   const projectOptions = (projects.data?.items ?? [])
     .filter((p) => p.status !== 'archived' || p.id === projectId)
@@ -383,10 +552,26 @@ export function InvoiceFormPage() {
         </div>
       </div>
 
+      {issuerMissing && (
+        <div className="banner banner-warn" role="alert" style={{ marginBottom: 20 }}>
+          <div>
+            <strong>발행자·계좌 정보가 비어 있어요.</strong>
+            <p className="small" style={{ marginTop: 4 }}>
+              초안 저장은 가능하지만, 인보이스를 발행하려면 발행자 이름·연락처·입금 계좌가 필요해요.
+            </p>
+          </div>
+          <Link to="/settings" className="btn btn-secondary btn-sm">
+            내 정보에서 입력하기
+          </Link>
+        </div>
+      )}
+
       {!editing && (
         <section className="card" style={{ marginBottom: 24 }}>
           {projects.isPending ? (
             <Loading />
+          ) : projects.isError ? (
+            <LoadError error={projects.error} onRetry={() => void projects.refetch()} />
           ) : projectOptions.length === 0 ? (
             <EmptyState title="먼저 프로젝트를 만들어 주세요.">
               <Link to="/projects" className="btn btn-secondary">
@@ -411,11 +596,16 @@ export function InvoiceFormPage() {
           <LoadError error={candidates.error} onRetry={() => void candidates.refetch()} />
         ) : (
           <InvoiceForm
-            key={projectId}
+            key={editing ? projectId : `${projectId}:${termParam ?? ''}:${prefillParam ?? ''}:${amountParam ?? ''}`}
             projectId={projectId}
             candidates={candidates.data}
             initial={existing.data}
             projectName={projectName}
+            prefill={resolveInvoicePrefill(
+              candidates.data,
+              { term: termParam, prefill: prefillParam, amount: amountParam },
+              editing,
+            )}
           />
         ))}
     </>

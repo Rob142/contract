@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.schemas.common import Won
+from app.schemas.common import AggregatedWon, Won
 from app.schemas.projects import ProjectSummary
 
 
@@ -43,6 +43,8 @@ class Todo(BaseModel):
         "contract_to_project",
         "task_due",
         "contract_revision",
+        "client_revision",
+        "client_feedback",
     ]
     title: str
     detail: str
@@ -60,11 +62,11 @@ class Dashboard(BaseModel):
     tasks_due_today: int
     nearest_due_date: date | None
     # 발행된 인보이스 기준. 초안은 제외한다
-    billed_this_month: Won
+    billed_this_month: AggregatedWon
     # 입금일 기준 이번 달 입금액(= 수입). 취소된 입금은 제외한다
-    received_this_month: Won
-    paid_total: Won
-    outstanding_total: Won
+    received_this_month: AggregatedWon
+    paid_total: AggregatedWon
+    outstanding_total: AggregatedWon
     projects: list[ProjectSummary]
     upcoming: list[UpcomingTask]
     invoices: list[OutstandingInvoice]

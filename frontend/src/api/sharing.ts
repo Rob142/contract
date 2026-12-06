@@ -13,6 +13,8 @@ export type RevisionState = S['RevisionState']
 export type RevisionRequest = S['RevisionRequestOut']
 export type Attachment = S['AttachmentOut']
 export type AttachmentKind = Attachment['kind']
+export type AttachmentUpdate = S['AttachmentUpdate']
+export type PublicAttachment = S['PublicAttachment']
 export type PublicProject = S['PublicProject']
 export type PublicTask = S['PublicTask']
 export type MonthlyIncome = S['MonthlyIncomeOut']
@@ -31,6 +33,7 @@ export const sharingKeys = {
   attachments: (projectId: string) => ['sharing', 'attachments', projectId] as const,
   public: (token: string) => ['public', token] as const,
   income: ['settlement', 'income'] as const,
+  monthDetailRoot: ['settlement', 'month'] as const,
   monthDetail: (month: string) => ['settlement', 'month', month] as const,
   evidence: ['settlement', 'evidence'] as const,
   portfolio: ['portfolio'] as const,
@@ -38,7 +41,13 @@ export const sharingKeys = {
 
 /** multipart 업로드. Content-Type은 브라우저가 경계 문자열과 함께 채운다. */
 async function upload<T>(path: string, form: FormData): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, { method: 'POST', credentials: 'same-origin', body: form })
+  let res: Response
+  try {
+    res = await fetch(`/api/v1${path}`, { method: 'POST', credentials: 'same-origin', body: form })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new ApiError(0, 'network_error', 'network request failed')
+  }
   const data: unknown = await res.json().catch(() => null)
   if (!res.ok) {
     const error = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error
@@ -101,6 +110,17 @@ export function useAddFeedback(projectId: string) {
   })
 }
 
+export function useConvertFeedbackToRevision(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (feedbackId: string) =>
+      api<RevisionState>('POST', `/projects/${projectId}/feedback/${feedbackId}/to-revision`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: sharingKeys.revisions(projectId) })
+    },
+  })
+}
+
 // ---------------------------------------------------------------- 수정 카운터
 export function useRevisions(projectId: string) {
   return useQuery({
@@ -142,12 +162,17 @@ export function useAttachmentActions(projectId: string) {
   }
   return {
     addLink: useMutation({
-      mutationFn: (body: { title: string; url: string; kind?: AttachmentKind; task_id?: string | null }) =>
+      mutationFn: (body: { title: string; url: string; kind?: AttachmentKind; task_id?: string | null; invoice_id?: string | null }) =>
         api<Attachment>('POST', `/projects/${projectId}/attachments/link`, body),
       onSuccess: refresh,
     }),
     addFile: useMutation({
       mutationFn: (form: FormData) => upload<Attachment>(`/projects/${projectId}/attachments/file`, form),
+      onSuccess: refresh,
+    }),
+    update: useMutation({
+      mutationFn: ({ id, body }: { id: string; body: AttachmentUpdate }) =>
+        api<Attachment>('PATCH', `/attachments/${id}`, body),
       onSuccess: refresh,
     }),
     remove: useMutation({
@@ -200,10 +225,17 @@ export function usePublicActions(token: string) {
 }
 
 // ---------------------------------------------------------------- 정산
-export function useMonthlyIncome(months = 12) {
+export type IncomeFilter = { months?: number; fromMonth?: string; toMonth?: string }
+
+export function useMonthlyIncome(filter: IncomeFilter = { months: 12 }) {
+  const params = new URLSearchParams()
+  if (filter.fromMonth) params.set('from_month', filter.fromMonth)
+  if (filter.toMonth) params.set('to_month', filter.toMonth)
+  if (!filter.fromMonth && !filter.toMonth) params.set('months', String(filter.months ?? 12))
+  const qs = params.toString()
   return useQuery({
-    queryKey: [...sharingKeys.income, months],
-    queryFn: () => api<MonthlyIncome>('GET', `/settlement/monthly-income?months=${months}`),
+    queryKey: [...sharingKeys.income, qs],
+    queryFn: () => api<MonthlyIncome>('GET', `/settlement/monthly-income?${qs}`),
   })
 }
 
@@ -215,8 +247,15 @@ export function useMonthDetail(month: string | null) {
   })
 }
 
-export function useEvidence() {
-  return useQuery({ queryKey: sharingKeys.evidence, queryFn: () => api<EvidenceDoc[]>('GET', '/settlement/evidence') })
+export function useEvidence(filter?: { fromDate?: string; toDate?: string }) {
+  const params = new URLSearchParams()
+  if (filter?.fromDate) params.set('from_date', filter.fromDate)
+  if (filter?.toDate) params.set('to_date', filter.toDate)
+  const qs = params.toString()
+  return useQuery({
+    queryKey: [...sharingKeys.evidence, qs],
+    queryFn: () => api<EvidenceDoc[]>('GET', `/settlement/evidence${qs ? `?${qs}` : ''}`),
+  })
 }
 
 // ---------------------------------------------------------------- 포트폴리오

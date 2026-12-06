@@ -93,7 +93,18 @@ SYSTEM_TEMPLATE = """당신은 프리랜서의 계약서 검토를 돕는 보조
 {rule_lines}
 """
 
-JOB_LABELS = {"design": "디자인", "dev": "개발", "video": "영상", "marketing": "마케팅"}
+JOB_LABELS = {
+    "design": "디자인",
+    "dev": "개발",
+    "video": "영상",
+    "marketing": "마케팅",
+    "writing": "글·콘텐츠",
+    "translation": "번역·통역",
+    "education": "교육",
+    "consulting": "컨설팅·기획",
+    "photography": "사진",
+    "other": "기타 프리랜서",
+}
 
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -191,6 +202,7 @@ def validate(data: dict[str, Any], rules: Sequence[Rule], blocks: dict[str, Bloc
             by_rule[item["rule_id"]] = item
 
     order = [b.key for b in blocks.values()]
+    index_by_key = {k: i for i, k in enumerate(order)}
     results: list[RuleResult] = []
     for rule in rules:
         item = by_rule.get(rule.id)
@@ -235,7 +247,7 @@ def validate(data: dict[str, Any], rules: Sequence[Rule], blocks: dict[str, Bloc
             valid = False
             if block and quote:
                 # 인용이 줄을 넘는 경우를 위해 다음 줄까지 이어 붙여 대조한다
-                idx = order.index(key)
+                idx = index_by_key[key]
                 window = block.text + "".join(blocks[k].text for k in order[idx + 1 : idx + 3])
                 valid = _norm(quote) in _norm(window)
             result.evidence.append(Evidence(key, block.page_no if block else 0, quote[:500], valid))

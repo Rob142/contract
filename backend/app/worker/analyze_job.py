@@ -11,8 +11,9 @@ from app.analysis.review import PROMPT_VERSION, Block, run_review
 from app.analysis.rules import RULES_VERSION, rules_for
 from app.core.config import Settings
 from app.db.models import AnalysisJob, AnalysisResult, ContractTextBlock, ContractVersion, User
+from app.db.session import get_sessionmaker
 from app.worker.extract_job import JobTimeoutError, PermanentJobError
-from app.worker.queue import ClaimedJob, finish_job, heartbeat, lock_own_job
+from app.worker.queue import ClaimedJob, finish_job, heartbeat, heartbeat_loop, lock_own_job
 
 logger = logging.getLogger(__name__)
 
@@ -49,15 +50,18 @@ def run_analyze(db: Session, job: ClaimedJob, settings: Settings) -> None:
         heartbeat(db, job, "analyzing", settings.job_lease_seconds)
         logger.info("job %s analyzing part %d/%d", job.id, part, parts)
 
-    output = run_review(
-        provider,
-        rules,
-        row.job_type or "design",
-        blocks,
-        max_chunk_chars=settings.analysis_chunk_chars,
-        external=mode == "commercial" and provider.provider != "fake",
-        on_part=on_part,
-    )
+    with heartbeat_loop(get_sessionmaker(), job, "analyzing", settings.job_lease_seconds) as hb:
+        output = run_review(
+            provider,
+            rules,
+            row.job_type or "design",
+            blocks,
+            max_chunk_chars=settings.analysis_chunk_chars,
+            external=mode == "commercial" and provider.provider != "fake",
+            on_part=on_part,
+        )
+    if hb.error is not None:
+        raise hb.error
     heartbeat(db, job, "validating", settings.job_lease_seconds)
 
     # 결과 저장과 상태 변경은 한 트랜잭션. 점유를 잃었으면 아무것도 남기지 않는다

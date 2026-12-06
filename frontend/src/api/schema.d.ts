@@ -962,23 +962,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/attachments/{attachment_id}/file": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Download Attachment */
-        get: operations["download_attachment_api_v1_attachments__attachment_id__file_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/attachments/{attachment_id}": {
         parameters: {
             query?: never;
@@ -991,6 +974,24 @@ export interface paths {
         post?: never;
         /** Delete Attachment */
         delete: operations["delete_attachment_api_v1_attachments__attachment_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Attachment */
+        patch: operations["update_attachment_api_v1_attachments__attachment_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/attachments/{attachment_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Attachment */
+        get: operations["download_attachment_api_v1_attachments__attachment_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1081,6 +1082,26 @@ export interface paths {
         put?: never;
         /** Add Feedback */
         post: operations["add_feedback_api_v1_tasks__task_id__feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/feedback/{feedback_id}/to-revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Convert Feedback To Revision
+         * @description 클라이언트가 피드백으로 남긴 내용을 수정 요청 회차로 등록한다.
+         */
+        post: operations["convert_feedback_to_revision_api_v1_projects__project_id__feedback__feedback_id__to_revision_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1241,6 +1262,26 @@ export interface paths {
          * @description 결과물 파일만 내려받을 수 있다. 증빙·기타 첨부는 클라이언트에게 열지 않는다.
          */
         get: operations["download_deliverable_api_v1_public_p__token__attachments__attachment_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/p/{token}/invoices/{invoice_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Public Invoice Pdf
+         * @description 인보이스 공개가 켜진 공유 링크에서 발행된 인보이스 PDF를 내려받는다.
+         */
+        get: operations["download_public_invoice_pdf_api_v1_public_p__token__invoices__invoice_id__pdf_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1435,7 +1476,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Rules Version */
             rules_version: string | null;
             /** Prompt Version */
@@ -1459,7 +1500,7 @@ export interface components {
              */
             llm_mode: "commercial" | "local";
             /** Job Type */
-            job_type?: ("dev" | "design" | "video" | "marketing") | null;
+            job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
             /**
              * Consent External
              * @default false
@@ -1542,6 +1583,27 @@ export interface components {
              */
             created_at: string;
         };
+        /** AttachmentUpdate */
+        AttachmentUpdate: {
+            /** Title */
+            title?: string | null;
+            /** Kind */
+            kind?: ("deliverable" | "evidence" | "other") | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Invoice Id */
+            invoice_id?: string | null;
+            /** Doc Type */
+            doc_type?: ("tax_invoice" | "cash_receipt" | "receipt" | "contract_copy" | "other") | null;
+            /** Issued On */
+            issued_on?: string | null;
+            /** Amount */
+            amount?: number | string | null;
+            /** Memo */
+            memo?: string | null;
+            /** Url */
+            url?: string | null;
+        };
         /** BillingCandidates */
         BillingCandidates: {
             /**
@@ -1551,10 +1613,14 @@ export interface components {
             project_id: string;
             /** Contract Version Id */
             contract_version_id: string | null;
+            /** Project Contract Amount */
+            project_contract_amount?: string | null;
             /** Payment Terms */
             payment_terms: components["schemas"]["TermCandidate"][];
             /** Tasks */
             tasks: components["schemas"]["TaskCandidate"][];
+            /** Extra Quotes */
+            extra_quotes?: components["schemas"]["ExtraQuoteCandidate"][];
         };
         /** BlockOut */
         BlockOut: {
@@ -1581,6 +1647,8 @@ export interface components {
             title?: string | null;
             /** Task Id */
             task_id?: string | null;
+            /** Invoice Id */
+            invoice_id?: string | null;
             /** Doc Type */
             doc_type?: ("tax_invoice" | "cash_receipt" | "receipt" | "contract_copy" | "other") | null;
             /** Issued On */
@@ -1597,7 +1665,7 @@ export interface components {
             /** Title */
             title?: string | null;
             /** Job Type */
-            job_type?: ("dev" | "design" | "video" | "marketing") | null;
+            job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
             /** Client Id */
             client_id?: string | null;
         };
@@ -1729,7 +1797,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             client: components["schemas"]["ClientRef"] | null;
             /**
              * Version Id
@@ -1803,7 +1871,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             client: components["schemas"]["ClientRef"] | null;
             /**
              * Version Id
@@ -1860,7 +1928,7 @@ export interface components {
             /** Title */
             title?: string | null;
             /** Job Type */
-            job_type?: ("dev" | "design" | "video" | "marketing") | null;
+            job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
         };
         /** Dashboard */
         Dashboard: {
@@ -1942,6 +2010,35 @@ export interface components {
             quote: string;
             /** Valid */
             valid: boolean;
+        };
+        /** ExtraQuoteCandidate */
+        ExtraQuoteCandidate: {
+            /**
+             * Extra Quote Id
+             * Format: uuid
+             */
+            extra_quote_id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string | null;
+            /** Amount */
+            amount: string;
+            /**
+             * Billed Amount
+             * @default 0
+             */
+            billed_amount: string;
+            /**
+             * Drafted Amount
+             * @default 0
+             */
+            drafted_amount: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** ExtraQuoteIn */
         ExtraQuoteIn: {
@@ -2208,6 +2305,8 @@ export interface components {
             payment_term_id?: string | null;
             /** Task Id */
             task_id?: string | null;
+            /** Extra Quote Id */
+            extra_quote_id?: string | null;
             /** Basis Note */
             basis_note?: string | null;
             /**
@@ -2244,6 +2343,8 @@ export interface components {
             payment_term_id: string | null;
             /** Task Id */
             task_id: string | null;
+            /** Extra Quote Id */
+            extra_quote_id?: string | null;
             /** Basis Note */
             basis_note: string | null;
             /** Basis Confirmed At */
@@ -2409,7 +2510,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Steps */
             steps: string[];
         };
@@ -2427,6 +2528,8 @@ export interface components {
             kind: "deliverable" | "evidence" | "other";
             /** Task Id */
             task_id?: string | null;
+            /** Invoice Id */
+            invoice_id?: string | null;
         };
         /** LlmModelCreate */
         LlmModelCreate: {
@@ -2876,7 +2979,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Period Start */
             period_start: string | null;
             /** Period End */
@@ -2911,7 +3014,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Period Start */
             period_start: string | null;
             /** Period End */
@@ -2996,7 +3099,7 @@ export interface components {
             /** New Client Name */
             new_client_name?: string | null;
             /** Job Type */
-            job_type?: ("dev" | "design" | "video" | "marketing") | null;
+            job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
             /** Start Date */
             start_date?: string | null;
             /** Due Date */
@@ -3031,7 +3134,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /**
              * Status
              * @enum {string}
@@ -3099,7 +3202,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Start Date */
             start_date: string | null;
             /** Due Date */
@@ -3127,7 +3230,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Start Date */
             start_date?: string | null;
             /** Due Date */
@@ -3167,7 +3270,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /**
              * Status
              * @enum {string}
@@ -3210,7 +3313,7 @@ export interface components {
             /** Client Id */
             client_id?: string | null;
             /** Job Type */
-            job_type?: ("dev" | "design" | "video" | "marketing") | null;
+            job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
             /** Start Date */
             start_date?: string | null;
             /** Due Date */
@@ -3260,6 +3363,11 @@ export interface components {
         };
         /** PublicInvoice */
         PublicInvoice: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Invoice No */
             invoice_no: string;
             /** Total */
@@ -3282,7 +3390,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Period Start */
             period_start: string | null;
             /** Period End */
@@ -3306,7 +3414,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Progress Pct */
             progress_pct: number | null;
             /** Freelancer Name */
@@ -3317,6 +3425,8 @@ export interface components {
             allow_feedback: boolean;
             /** Tasks */
             tasks: components["schemas"]["PublicTask"][];
+            /** Deliverables */
+            deliverables?: components["schemas"]["PublicAttachment"][];
             /** Invoices */
             invoices: components["schemas"]["PublicInvoice"][] | null;
             /** Revision Requests */
@@ -3410,7 +3520,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Agree Terms */
             agree_terms: boolean;
         };
@@ -3481,6 +3591,8 @@ export interface components {
             contract_id: string;
             /** Contract Title */
             contract_title: string;
+            /** Project Start Date */
+            project_start_date: string | null;
             from_version: components["schemas"]["VersionInfo"];
             to_version: components["schemas"]["VersionInfo"];
             /**
@@ -3790,7 +3902,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "invoice_overdue" | "invoice_due_soon" | "contract_review" | "contract_failed" | "invoice_draft" | "stage_to_bill" | "contract_to_project" | "task_due" | "contract_revision";
+            kind: "invoice_overdue" | "invoice_due_soon" | "contract_review" | "contract_failed" | "invoice_draft" | "stage_to_bill" | "contract_to_project" | "task_due" | "contract_revision" | "client_revision" | "client_feedback";
             /** Title */
             title: string;
             /** Detail */
@@ -3855,7 +3967,7 @@ export interface components {
              * Job Type
              * @enum {string}
              */
-            job_type: "dev" | "design" | "video" | "marketing";
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /**
              * Default Llm Mode
              * @enum {string}
@@ -3900,7 +4012,7 @@ export interface components {
             /** Name */
             name?: string | null;
             /** Job Type */
-            job_type?: ("dev" | "design" | "video" | "marketing") | null;
+            job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
             /** Default Llm Mode */
             default_llm_mode?: ("ask" | "commercial" | "local") | null;
             /** Commercial Llm Model */
@@ -6101,11 +6213,9 @@ export interface operations {
             };
         };
     };
-    download_attachment_api_v1_attachments__attachment_id__file_get: {
+    delete_attachment_api_v1_attachments__attachment_id__delete: {
         parameters: {
-            query?: {
-                download?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
                 attachment_id: string;
@@ -6115,7 +6225,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6132,9 +6242,46 @@ export interface operations {
             };
         };
     };
-    delete_attachment_api_v1_attachments__attachment_id__delete: {
+    update_attachment_api_v1_attachments__attachment_id__patch: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachmentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_attachment_api_v1_attachments__attachment_id__file_get: {
+        parameters: {
+            query?: {
+                download?: boolean;
+            };
             header?: never;
             path: {
                 attachment_id: string;
@@ -6144,7 +6291,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6391,6 +6538,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedbackOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    convert_feedback_to_revision_api_v1_projects__project_id__feedback__feedback_id__to_revision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                feedback_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionState"];
                 };
             };
             /** @description Validation Error */
@@ -6704,6 +6883,38 @@ export interface operations {
             };
         };
     };
+    download_public_invoice_pdf_api_v1_public_p__token__invoices__invoice_id__pdf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     portfolio_draft_api_v1_projects__project_id__portfolio_draft_post: {
         parameters: {
             query?: never;
@@ -6948,6 +7159,10 @@ export interface operations {
         parameters: {
             query?: {
                 months?: number;
+                /** @description 시작 월 YYYY-MM */
+                from_month?: string | null;
+                /** @description 종료 월 YYYY-MM */
+                to_month?: string | null;
             };
             header?: never;
             path?: never;
@@ -7013,6 +7228,10 @@ export interface operations {
                 doc_type?: string | null;
                 /** @description YYYY-MM (발행일 기준) */
                 month?: string | null;
+                /** @description 시작일 YYYY-MM-DD (발행일 기준) */
+                from_date?: string | null;
+                /** @description 종료일 YYYY-MM-DD (발행일 기준) */
+                to_date?: string | null;
             };
             header?: never;
             path?: never;

@@ -1,10 +1,13 @@
 """정산(월별 수입·증빙)과 포트폴리오."""
 
 import io
+from datetime import timedelta
 
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.core.clock import today
+from app.db.session import get_engine
 from tests.conftest import register
 from tests.test_invoices import key, project_from_contract, stage_invoice, term_ids
 from tests.test_projects import add_task, make_project
@@ -88,6 +91,21 @@ def test_evidence_upload_and_filters(client: TestClient) -> None:
     assert len(client.get(f"{API}/settlement/evidence?doc_type=tax_invoice").json()) == 1
     assert len(client.get(f"{API}/settlement/evidence?month=2026-11").json()) == 1
     assert client.get(f"{API}/settlement/evidence?month=2026-10").json() == []
+
+    # F-21: 역전된 날짜 범위 거절
+    bad_range = client.get(f"{API}/settlement/evidence?from_date=2026-11-10&to_date=2026-11-01")
+    assert bad_range.status_code == 422 and bad_range.json()["error"]["code"] == "validation_error"
+
+    # F-07: 월 범위 필터 및 역전 범위 거절
+    m_res = client.get(f"{API}/settlement/monthly-income?from_month=2026-10&to_month=2026-11")
+    assert m_res.status_code == 200 and [m["month"] for m in m_res.json()["months"]] == [
+        "2026-10",
+        "2026-11",
+    ]
+    assert (
+        client.get(f"{API}/settlement/monthly-income?from_month=2026-11&to_month=2026-10").status_code
+        == 422
+    )
 
 
 # ---------------------------------------------------------------- 포트폴리오
@@ -208,3 +226,181 @@ def test_portfolio_rejects_foreign_assets_and_other_owners(client: TestClient) -
     assert client.delete(f"{API}/portfolio/{item['id']}").status_code == 404
     assert client.post(f"{API}/projects/{p['id']}/portfolio-draft").status_code == 404
     assert client.get(f"{API}/portfolio").json()["items"] == []
+
+
+def test_aggregated_won_totals_exceeding_14_digits(client: TestClient) -> None:
+    register(client)
+    # 단건 입력/칼럼(Won)은 여전히 14자리로 제한된다
+    assert (
+        client.post(
+            f"{API}/projects",
+            json={"name": "초과 테스트", "new_client_name": "고객사", "contract_amount": "100000000000000"},
+        ).status_code
+        == 422
+    )
+
+    project, _ = project_from_contract(client)
+    pid = project["id"]
+    terms = term_ids(client, pid)
+    task = add_task(client, pid, "대규모 고정 단가 작업")
+    quote_res = client.post(
+        f"{API}/projects/{pid}/extra-quotes",
+        json={"title": "대규모 추가 견적", "amount": "60000000000000"},
+    )
+    assert quote_res.status_code == 201, quote_res.text
+    quote_id = quote_res.json()["id"]
+
+    due = (today() + timedelta(days=7)).isoformat()
+    sixty_t = "60000000000000"  # 14자리 최대권역 (60조원)
+
+    def create_and_issue(item: dict, title: str) -> dict:
+        created = client.post(
+            f"{API}/invoices",
+            json={"project_id": pid, "title": title, "due_date": due, "items": [item]},
+        )
+        assert created.status_code == 201, created.text
+        inv_id = created.json()["id"]
+        issued = client.post(f"{API}/invoices/{inv_id}/issue", json={}, headers=key())
+        assert issued.status_code == 200, issued.text
+        return issued.json()
+
+    # 발행 인보이스 4건 (각 60조원, 합계 240조원 = 15자리)
+    inv1 = create_and_issue(
+        {"kind": "extra", "description": "추가 항목 1", "unit_price": sixty_t},
+        "추가 청구 1",
+    )
+    inv2 = create_and_issue(
+        {"kind": "extra", "description": "추가 항목 2", "unit_price": sixty_t},
+        "추가 청구 2",
+    )
+    inv3 = create_and_issue(
+        {"kind": "task", "description": "작업 청구 1", "unit_price": sixty_t, "task_id": task["id"]},
+        "작업 청구 1",
+    )
+    inv4 = create_and_issue(
+        {"kind": "task", "description": "작업 청구 2", "unit_price": sixty_t, "task_id": task["id"]},
+        "작업 청구 2",
+    )
+
+    # 입금 2건: 60조 + 50조 = 110조 (15자리), 미수금 130조 (15자리)
+    paid_on = today().isoformat()
+    assert (
+        client.post(
+            f"{API}/invoices/{inv1['id']}/payments",
+            json={"amount": sixty_t, "paid_on": paid_on},
+            headers=key(),
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            f"{API}/invoices/{inv2['id']}/payments",
+            json={"amount": "50000000000000", "paid_on": paid_on},
+            headers=key(),
+        ).status_code
+        == 201
+    )
+
+    # inv3, inv4를 연체 상태로 만들어 overdue_balance = 120조 (15자리) 검증
+    with get_engine().begin() as conn:
+        conn.execute(text("ALTER TABLE invoices DISABLE TRIGGER invoices_guard_update"))
+        conn.execute(
+            text("UPDATE invoices SET due_date = current_date - 2 WHERE id IN (:id3, :id4)"),
+            {"id3": inv3["id"], "id4": inv4["id"]},
+        )
+        conn.execute(text("ALTER TABLE invoices ENABLE TRIGGER invoices_guard_update"))
+
+    # 초안 인보이스 각 2건씩으로 TermCandidate.drafted_amount, ExtraQuoteCandidate.drafted_amount 15자리 검증
+    for idx in range(2):
+        res_term = client.post(
+            f"{API}/invoices",
+            json={
+                "project_id": pid,
+                "title": f"단계 초안 {idx + 1}",
+                "due_date": due,
+                "items": [
+                    {
+                        "kind": "payment_stage",
+                        "description": "선금 초안",
+                        "unit_price": sixty_t,
+                        "payment_term_id": terms["선금 50%"],
+                    }
+                ],
+            },
+        )
+        assert res_term.status_code == 201, res_term.text
+
+        res_quote = client.post(
+            f"{API}/invoices",
+            json={
+                "project_id": pid,
+                "title": f"추가 견적 초안 {idx + 1}",
+                "due_date": due,
+                "items": [
+                    {
+                        "kind": "extra",
+                        "description": "추가 견적 초안",
+                        "unit_price": sixty_t,
+                        "extra_quote_id": quote_id,
+                    }
+                ],
+            },
+        )
+        assert res_quote.status_code == 201, res_quote.text
+
+    this_month = today().strftime("%Y-%m")
+
+    income_res = client.get(f"{API}/settlement/monthly-income?months=1")
+    assert income_res.status_code == 200, income_res.text
+    income = income_res.json()
+    assert income["billed_total"] == "240000000000000"
+    assert income["received_total"] == "110000000000000"
+    assert income["months"][0]["billed"] == "240000000000000"
+    assert income["months"][0]["received"] == "110000000000000"
+
+    month_res = client.get(f"{API}/settlement/monthly-income/{this_month}")
+    assert month_res.status_code == 200, month_res.text
+    month_detail = month_res.json()
+    assert month_detail["received"] == "110000000000000"
+    assert month_detail["projects"][0]["received"] == "110000000000000"
+
+    dash_res = client.get(f"{API}/dashboard")
+    assert dash_res.status_code == 200, dash_res.text
+    dash = dash_res.json()
+    assert dash["billed_this_month"] == "240000000000000"
+    assert dash["received_this_month"] == "110000000000000"
+    assert dash["paid_total"] == "110000000000000"
+    assert dash["outstanding_total"] == "130000000000000"
+    assert dash["projects"][0]["billed_amount"] == "240000000000000"
+
+    inv_res = client.get(f"{API}/invoices")
+    assert inv_res.status_code == 200, inv_res.text
+    kpis = inv_res.json()["kpis"]
+    assert kpis["billed_this_month"] == "240000000000000"
+    assert kpis["paid_total"] == "110000000000000"
+    assert kpis["outstanding_total"] == "130000000000000"
+    assert kpis["overdue_balance"] == "120000000000000"
+
+    projs_res = client.get(f"{API}/projects")
+    assert projs_res.status_code == 200, projs_res.text
+    proj_item = projs_res.json()["items"][0]
+    assert proj_item["billed_amount"] == "240000000000000"
+    assert proj_item["paid_amount"] == "110000000000000"
+    assert proj_item["outstanding_amount"] == "130000000000000"
+
+    proj_detail_res = client.get(f"{API}/projects/{pid}")
+    assert proj_detail_res.status_code == 200, proj_detail_res.text
+    proj_detail = proj_detail_res.json()
+    assert proj_detail["billed_amount"] == "240000000000000"
+    assert proj_detail["paid_amount"] == "110000000000000"
+    assert proj_detail["outstanding_amount"] == "130000000000000"
+
+    cands_res = client.get(f"{API}/projects/{pid}/billing-candidates")
+    assert cands_res.status_code == 200, cands_res.text
+    cands = cands_res.json()
+    term_cand = next(t for t in cands["payment_terms"] if t["payment_term_id"] == terms["선금 50%"])
+    task_cand = next(t for t in cands["tasks"] if t["task_id"] == task["id"])
+    quote_cand = next(q for q in cands["extra_quotes"] if q["extra_quote_id"] == quote_id)
+    assert term_cand["drafted_amount"] == "120000000000000"
+    assert task_cand["billed_amount"] == "120000000000000"
+    assert quote_cand["drafted_amount"] == "120000000000000"

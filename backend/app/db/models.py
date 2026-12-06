@@ -395,6 +395,9 @@ class InvoiceItem(TimestampMixin, Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 0))
     basis_note: Mapped[str | None] = mapped_column(Text)
     basis_confirmed_at: Mapped[datetime | None]
+    extra_quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("extra_quotes.id", ondelete="SET NULL")
+    )
 
     allocations: Mapped[list["BillingAllocation"]] = relationship(
         lazy="selectin", cascade="all, delete-orphan"

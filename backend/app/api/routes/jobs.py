@@ -41,11 +41,17 @@ def cancel_job(job_id: UUID, user: User = Depends(get_current_user), db: Session
     if job.status == "queued":
         job.status = "cancelled"
         job.finished_at = now_utc()
-        if job.kind == "extract":
-            version = db.get(ContractVersion, job.contract_version_id)
-            if version is not None:
+        version = db.execute(
+            select(ContractVersion)
+            .where(ContractVersion.id == job.contract_version_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if version is not None:
+            if job.kind == "extract":
                 version.status = "failed"
                 version.failure_reason = "cancelled"
+            elif job.kind == "analyze":
+                version.status = (job.input or {}).get("previous_status", "ready")
     db.commit()
     db.refresh(job)
     return job_out(job)

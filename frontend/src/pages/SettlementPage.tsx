@@ -1,9 +1,74 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { useMonthDetail, useMonthlyIncome, useEvidence } from '../api/sharing'
+import { useMonthDetail, useMonthlyIncome, useEvidence, type IncomeFilter } from '../api/sharing'
 import { EmptyState, LoadError, Loading } from '../components/ui'
 import { formatFullDate, formatWon } from '../lib/format'
+import { addMonthsYm, currentKstYearMonth, monthLastDay, validateCustomMonthRange } from '../lib/settlementPeriod'
+
+type PeriodPreset = '3m' | '6m' | '12m' | 'year' | 'custom'
+
+function MonthSelect({
+  label,
+  value,
+  maxYear,
+  maxMonth,
+  onChange,
+}: {
+  label: string
+  value: string
+  maxYear: number
+  maxMonth: number
+  onChange: (next: string) => void
+}) {
+  const [yStr, mStr] = value.split('-')
+  const year = Number(yStr) || maxYear
+  const month = Number(mStr) || 1
+  const years = Array.from({ length: 5 }, (_, i) => maxYear - i)
+  const monthLimit = year === maxYear ? maxMonth : 12
+  const months = Array.from({ length: monthLimit }, (_, i) => i + 1)
+
+  const handleYear = (nextYear: number) => {
+    const clampedMonth = nextYear === maxYear && month > maxMonth ? maxMonth : month
+    onChange(`${nextYear}-${String(clampedMonth).padStart(2, '0')}`)
+  }
+
+  const handleMonth = (nextMonth: number) => {
+    onChange(`${year}-${String(nextMonth).padStart(2, '0')}`)
+  }
+
+  return (
+    <div className="period-field">
+      <span className="period-field-label">{label}</span>
+      <div className="period-select-group">
+        <select
+          className="period-select"
+          aria-label={`${label} 연도`}
+          value={year}
+          onChange={(e) => handleYear(Number(e.target.value))}
+        >
+          {years.map((y) => (
+            <option key={y} value={y}>
+              {y}년
+            </option>
+          ))}
+        </select>
+        <select
+          className="period-select"
+          aria-label={`${label} 월`}
+          value={month > monthLimit ? monthLimit : month}
+          onChange={(e) => handleMonth(Number(e.target.value))}
+        >
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {m}월
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  )
+}
 
 const DOC_LABEL: Record<string, string> = {
   tax_invoice: '세금계산서',
@@ -13,23 +78,65 @@ const DOC_LABEL: Record<string, string> = {
   other: '기타',
 }
 
-function MonthlyIncomeCard() {
-  const income = useMonthlyIncome(12)
+function MonthlyIncomeCard({ filter, periodLabel }: { filter: IncomeFilter; periodLabel: string }) {
+  const income = useMonthlyIncome(filter)
   const [open, setOpen] = useState<string | null>(null)
-  const detail = useMonthDetail(open)
+  const months = income.data?.months ?? []
+  const activeOpen = open && months.some((m) => m.month === open) ? open : null
+  const detail = useMonthDetail(activeOpen)
 
   if (income.isPending) return <Loading />
   if (income.isError) return <LoadError error={income.error} onRetry={() => void income.refetch()} />
-  const { months, received_total } = income.data
+  const { received_total } = income.data
   const max = Math.max(...months.map((m) => Number(m.received)), 1)
+  const receivedBig = BigInt(received_total || '0')
+  const estWithholding = (receivedBig * 33n + 500n) / 1000n
+  const estVat = (receivedBig * 10n + 50n) / 100n
+  const estNetAfterWh = receivedBig - estWithholding
+
+  const downloadCsv = () => {
+    const header = '월,입금액(원),발행청구액(원)'
+    const lines = [...months].reverse().map((m) => `${m.month},${m.received},${m.billed}`)
+    const csv = '\uFEFF' + [header, ...lines].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `freelance-hub-income-${periodLabel.replace(/\s+/g, '')}.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
 
   return (
     <section className="card" aria-labelledby="income-title">
       <div className="card-head">
-        <h2 id="income-title" className="card-title">
-          월별 수입
-        </h2>
-        <span className="muted small">입금일 기준 · 최근 12개월 합계 {formatWon(received_total)}</span>
+        <div>
+          <h2 id="income-title" className="card-title">
+            월별 수입
+          </h2>
+          <span className="muted small">
+            입금일 기준 · {periodLabel} 합계 {formatWon(received_total)}
+          </span>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={downloadCsv}>
+          CSV 내려받기
+        </button>
+      </div>
+      <div className="summary-bar" style={{ marginBottom: 16 }}>
+        <span>
+          <span className="muted">총 입금액</span> <strong>{formatWon(received_total)}</strong>
+        </span>
+        <span>
+          <span className="muted">원천징수 3.3% 참고</span> <strong>{formatWon(estWithholding.toString())}</strong>
+        </span>
+        <span>
+          <span className="muted">3.3% 제외 실수령 참고</span> <strong>{formatWon(estNetAfterWh.toString())}</strong>
+        </span>
+        <span>
+          <span className="muted">부가세 10% 참고</span> <strong>{formatWon(estVat.toString())}</strong>
+        </span>
       </div>
       <div className="table-wrap">
         <table className="table">
@@ -51,8 +158,8 @@ function MonthlyIncomeCard() {
                     <button
                       type="button"
                       className="link-button"
-                      aria-expanded={open === m.month}
-                      onClick={() => setOpen(open === m.month ? null : m.month)}
+                      aria-expanded={activeOpen === m.month}
+                      onClick={() => setOpen(activeOpen === m.month ? null : m.month)}
                     >
                       {m.month}
                     </button>
@@ -70,16 +177,26 @@ function MonthlyIncomeCard() {
           </tbody>
         </table>
       </div>
-      {open && detail.data && (
-        <div className="notice">
-          <strong>{open} 입금 내역</strong>
-          <ul className="row-list">
-            {detail.data.projects.map((p) => (
-              <li key={p.project_id}>
-                <Link to={`/projects/${p.project_id}`}>{p.name}</Link> · {formatWon(p.received)}
-              </li>
-            ))}
-          </ul>
+      {activeOpen && (
+        <div className="notice" style={{ marginTop: 12 }}>
+          <strong>{activeOpen} 입금 내역</strong>
+          {detail.isPending ? (
+            <Loading />
+          ) : detail.isError ? (
+            <LoadError error={detail.error} onRetry={() => void detail.refetch()} />
+          ) : detail.data.projects.length === 0 ? (
+            <p className="muted" style={{ margin: '8px 0 0' }}>
+              해당 월의 프로젝트별 입금 내역이 없어요.
+            </p>
+          ) : (
+            <ul className="row-list">
+              {detail.data.projects.map((p) => (
+                <li key={p.project_id}>
+                  <Link to={`/projects/${p.project_id}`}>{p.name}</Link> · {formatWon(p.received)}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       <p className="muted small">수입은 실제로 입금을 확인한 날짜 기준이에요. 취소한 입금과 초안 인보이스는 빠져요.</p>
@@ -87,8 +204,8 @@ function MonthlyIncomeCard() {
   )
 }
 
-function EvidenceCard() {
-  const evidence = useEvidence()
+function EvidenceCard({ fromDate, toDate }: { fromDate?: string; toDate?: string }) {
+  const evidence = useEvidence({ fromDate, toDate })
   return (
     <section className="card" aria-labelledby="evidence-title">
       <div className="card-head">
@@ -101,6 +218,8 @@ function EvidenceCard() {
       </div>
       {evidence.isPending ? (
         <Loading />
+      ) : evidence.isError ? (
+        <LoadError error={evidence.error} onRetry={() => void evidence.refetch()} />
       ) : !evidence.data?.length ? (
         <EmptyState title="올린 증빙이 없어요.">프로젝트 상세의 &lsquo;결과물·증빙&rsquo;에서 종류를 증빙으로 골라 올려 주세요.</EmptyState>
       ) : (
@@ -127,7 +246,7 @@ function EvidenceCard() {
                       <a href={`/api/v1/attachments/${e.id}/file?download=true`}>{e.title}</a>
                     )}
                   </td>
-                  <td>{e.doc_type ? DOC_LABEL[e.doc_type] : '-'}</td>
+                  <td>{e.doc_type ? (DOC_LABEL[e.doc_type] ?? e.doc_type) : '-'}</td>
                   <td>
                     <Link to={`/projects/${e.project_id}`}>{e.project_name}</Link>
                   </td>
@@ -147,6 +266,55 @@ function EvidenceCard() {
 }
 
 export function SettlementPage() {
+  const { year: currentYear, month: currentMonthNum, ym: currentMonth } = currentKstYearMonth()
+  const [preset, setPreset] = useState<PeriodPreset>('12m')
+  const [fromMonth, setFromMonth] = useState(() => addMonthsYm(currentMonth, -11))
+  const [toMonth, setToMonth] = useState(currentMonth)
+
+  const rangeStatus = preset === 'custom' ? validateCustomMonthRange(fromMonth, toMonth) : 'ok'
+  const rangeInvalid = rangeStatus !== 'ok'
+
+  let incomeFilter: IncomeFilter
+  let periodLabel: string
+  let evFromDate: string | undefined
+  let evToDate: string | undefined
+
+  if (preset === '3m') {
+    incomeFilter = { months: 3 }
+    periodLabel = '최근 3개월'
+    evFromDate = `${addMonthsYm(currentMonth, -2)}-01`
+    evToDate = monthLastDay(currentMonth)
+  } else if (preset === '6m') {
+    incomeFilter = { months: 6 }
+    periodLabel = '최근 6개월'
+    evFromDate = `${addMonthsYm(currentMonth, -5)}-01`
+    evToDate = monthLastDay(currentMonth)
+  } else if (preset === 'year') {
+    const startOfYear = `${currentYear}-01`
+    incomeFilter = { fromMonth: startOfYear, toMonth: currentMonth }
+    periodLabel = `${currentYear}년`
+    evFromDate = `${startOfYear}-01`
+    evToDate = monthLastDay(currentMonth)
+  } else if (preset === 'custom') {
+    incomeFilter = { fromMonth, toMonth }
+    periodLabel = fromMonth === toMonth ? `${fromMonth} (1개월)` : `${fromMonth} ~ ${toMonth}`
+    evFromDate = fromMonth ? `${fromMonth}-01` : undefined
+    evToDate = toMonth ? monthLastDay(toMonth) : undefined
+  } else {
+    incomeFilter = { months: 12 }
+    periodLabel = '최근 12개월'
+    evFromDate = `${addMonthsYm(currentMonth, -11)}-01`
+    evToDate = monthLastDay(currentMonth)
+  }
+
+  const presets: { key: PeriodPreset; label: string }[] = [
+    { key: '3m', label: '최근 3개월' },
+    { key: '6m', label: '최근 6개월' },
+    { key: '12m', label: '최근 12개월' },
+    { key: 'year', label: '올해' },
+    { key: 'custom', label: '직접 설정' },
+  ]
+
   return (
     <>
       <div className="page-head">
@@ -161,10 +329,71 @@ export function SettlementPage() {
           </Link>
         </div>
       </div>
-      <div className="stack">
-        <MonthlyIncomeCard />
-        <EvidenceCard />
-      </div>
+
+      <section className="card period-card" aria-label="조회 기간 설정">
+        <div className="period-bar">
+          <div className="period-segmented" role="tablist" aria-label="조회 기간 선택">
+            {presets.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                role="tab"
+                aria-selected={preset === p.key}
+                className={preset === p.key ? 'period-tab is-active' : 'period-tab'}
+                onClick={() => setPreset(p.key)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <span className="period-badge" aria-live="polite">
+            조회 기간 · <strong>{periodLabel}</strong>
+          </span>
+        </div>
+
+        {preset === 'custom' && (
+          <div className="period-custom">
+            <MonthSelect
+              label="시작 월"
+              value={fromMonth}
+              maxYear={currentYear}
+              maxMonth={currentMonthNum}
+              onChange={(next) => {
+                setFromMonth(next)
+                if (next > toMonth) setToMonth(next)
+              }}
+            />
+            <span className="period-tilde" aria-hidden="true">
+              ~
+            </span>
+            <MonthSelect
+              label="종료 월"
+              value={toMonth}
+              maxYear={currentYear}
+              maxMonth={currentMonthNum}
+              onChange={(next) => {
+                setToMonth(next)
+                if (next < fromMonth) setFromMonth(next)
+              }}
+            />
+          </div>
+        )}
+
+        {rangeInvalid && (
+          <p className="field-error" role="alert" style={{ marginTop: 10 }}>
+            {rangeStatus === 'too_long'
+              ? '조회 기간은 최대 36개월까지 선택할 수 있어요.'
+              : '시작 월은 종료 월보다 늦을 수 없어요.'}
+          </p>
+        )}
+      </section>
+
+      {!rangeInvalid && (
+        <div className="stack">
+          <MonthlyIncomeCard filter={incomeFilter} periodLabel={periodLabel} />
+          <EvidenceCard fromDate={evFromDate} toDate={evToDate} />
+        </div>
+      )}
     </>
   )
 }

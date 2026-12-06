@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.common import Won
+from app.schemas.common import AggregatedWon, Won
 from app.schemas.invoices import PaymentTermIn
 
 StageName = Literal["deposit", "interim", "balance", "other"]
@@ -40,7 +40,7 @@ class OldTerm(BaseModel):
     label: str
     amount: Won
     billed: Won = Field(description="발행된 청구액 (이전 계약에서 이어진 것 포함)")
-    drafted: Won = Field(description="초안에 잡힌 금액")
+    drafted: AggregatedWon = Field(description="초안에 잡힌 금액")
     invoices: list[InvoiceRef]
     must_carry: bool = Field(description="취소되지 않은 청구가 있어 새 단계로 이어 붙여야 한다")
 
@@ -60,6 +60,7 @@ class RevisionDraft(BaseModel):
     project_id: UUID
     contract_id: UUID
     contract_title: str
+    project_start_date: date | None
     from_version: VersionInfo
     to_version: VersionInfo
     project_version: datetime

@@ -26,7 +26,14 @@ from app.schemas.sharing import (
     ViewEventOut,
 )
 from app.services.projects import get_owned_project, get_owned_task
-from app.services.sharing import active_link, create_link, link_out, recompute_over_limit, revision_state
+from app.services.sharing import (
+    active_link,
+    add_revision_request,
+    create_link,
+    link_out,
+    recompute_over_limit,
+    revision_state,
+)
 from app.services.templates import JOB_TEMPLATES
 
 router = APIRouter(tags=["sharing"])
@@ -148,6 +155,41 @@ def add_feedback(
     db.commit()
     db.refresh(row)
     return row
+
+
+@router.post(
+    "/projects/{project_id}/feedback/{feedback_id}/to-revision",
+    status_code=201,
+    response_model=RevisionState,
+)
+def convert_feedback_to_revision(
+    project_id: UUID,
+    feedback_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RevisionState:
+    """클라이언트가 피드백으로 남긴 내용을 수정 요청 회차로 등록한다."""
+    project = get_owned_project(db, user.id, project_id)
+    fb = db.execute(
+        select(TaskFeedback).where(
+            TaskFeedback.id == feedback_id,
+            TaskFeedback.project_id == project.id,
+            TaskFeedback.author_role == "client",
+        )
+    ).scalar_one_or_none()
+    if fb is None:
+        raise not_found("feedback")
+    add_revision_request(db, project.id, fb.body, fb.author_name, fb.task_id)
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="feedback.to_revision",
+        target_type="task_feedback",
+        target_id=fb.id,
+        project_id=str(project.id),
+    )
+    db.commit()
+    return revision_state(db, project)
 
 
 @router.get("/projects/{project_id}/view-events", response_model=list[ViewEventOut])

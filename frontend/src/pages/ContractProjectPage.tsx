@@ -9,23 +9,30 @@ import { useClients, useProjects } from '../api/projects'
 import { AmountField } from '../components/AmountField'
 import { SelectField, TextField } from '../components/Field'
 import { LoadError, Loading } from '../components/ui'
-import { formatWon, JOB_TYPE_LABELS } from '../lib/format'
+import {
+  collectProjectDraftProblems,
+  scrollAndFocusTarget,
+  splitContractTerms,
+  STAGE_OPTIONS,
+  type Stage,
+} from '../lib/contractReview'
+import { formatWon, JOB_TYPE_LABELS, normalizeAmountDigits } from '../lib/format'
 import { newIdempotencyKey } from '../lib/idempotency'
+import { parseWonBigInt } from '../lib/invoiceCalc'
 import { forgetLinkTarget, recallLinkTarget } from '../lib/linkTarget'
 
 const NEW_CLIENT = '__new__'
 const JOB_OPTIONS = Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label }))
-const STAGE_OPTIONS = [
-  { value: 'deposit', label: '선금' },
-  { value: 'interim', label: '중도금' },
-  { value: 'balance', label: '잔금' },
-  { value: 'other', label: '기타' },
-]
 
-type Term = { stage: string; label: string; amount: string; requirement: string }
+type Term = { stage: Stage; label: string; amount: string; requirement: string }
 type TaskRow = { title: string; label: string; due_date: string }
 
 const NEW_PROJECT = ''
+
+function normalizeDraftAmount(raw: string | null | undefined): string {
+  const whole = parseWonBigInt(raw)
+  return whole > 0n ? normalizeAmountDigits(whole.toString()) : ''
+}
 
 function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId: string; draft: ProjectDraft; initialProjectId: string }) {
   const navigate = useNavigate()
@@ -42,21 +49,22 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
   const [idempotencyKey] = useState(newIdempotencyKey)
 
   const [name, setName] = useState(draft.name)
-  const [clientChoice, setClientChoice] = useState(draft.client_id ?? NEW_CLIENT)
+  const [clientChoice, setClientChoice] = useState(draft.client_id ?? '')
   const [newClientName, setNewClientName] = useState('')
   const [jobType, setJobType] = useState<JobType>(draft.job_type)
   const [startDate, setStartDate] = useState(draft.start_date ?? '')
   const [dueDate, setDueDate] = useState(draft.due_date ?? '')
-  const [amount, setAmount] = useState(draft.contract_amount === '0' ? '' : draft.contract_amount)
+  const [amount, setAmount] = useState(() => normalizeDraftAmount(draft.contract_amount))
   const [terms, setTerms] = useState<Term[]>(() =>
-    draft.payment_terms.map((t) => ({ stage: t.stage, label: t.label, amount: t.amount, requirement: t.requirement ?? '' })),
+    draft.payment_terms.map((t) => ({
+      stage: t.stage,
+      label: t.label,
+      amount: normalizeDraftAmount(t.amount),
+      requirement: t.requirement ?? '',
+    })),
   )
   const [tasks, setTasks] = useState<TaskRow[]>(() => draft.tasks.map((t) => ({ title: t.title, label: t.label ?? '', due_date: t.due_date ?? '' })))
   const [termsChecked, setTermsChecked] = useState(false)
-
-  const termsTotal = terms.reduce((sum, t) => sum + BigInt(t.amount || '0'), 0n)
-  const totalMatches = termsTotal === BigInt(amount || '0')
-  const clientOk = linking || clientChoice !== NEW_CLIENT || newClientName.trim() !== ''
 
   // 프로젝트 화면에서 넘어온 경우: 목록을 받은 뒤 한 번만 그 프로젝트 값으로 채운다
   const [prefilled, setPrefilled] = useState(!initialProjectId)
@@ -68,6 +76,15 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
       if (!draft.due_date && target.due_date) setDueDate(target.due_date)
     }
   }
+
+  if (initialProjectId && projects.isPending) return <Loading />
+  if (initialProjectId && projects.isError) return <LoadError error={projects.error} onRetry={() => void projects.refetch()} />
+
+  const termsTotal = terms.reduce((sum, t) => sum + parseWonBigInt(t.amount), 0n)
+  const totalMatches = termsTotal === parseWonBigInt(amount)
+  const isNewClient = (clients.data?.length ?? 0) === 0 || clientChoice === NEW_CLIENT
+  const effectiveClientId = clientChoice && clientChoice !== NEW_CLIENT ? clientChoice : (clients.data?.[0]?.id ?? '')
+  const clientOk = linking || (isNewClient ? newClientName.trim() !== '' : effectiveClientId !== '')
 
   // 프로젝트 시작일이 계약 납기보다 늦으면 가져오지 않는다 (그대로 두면 저장할 수 없는 조합이 된다)
   function startFits(start: string | null | undefined) {
@@ -82,17 +99,17 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
     if (p && startFits(p.start_date)) setStartDate(p.start_date!)
     if (p && !draft.due_date && p.due_date) setDueDate(p.due_date)
   }
-  const termsOk = terms.length > 0 && terms.every((t) => t.label.trim() && t.amount)
   const datesOk = !startDate || !dueDate || dueDate >= startDate
   // 버튼이 왜 안 눌리는지 바로 보이게 한다
-  const problems = [
-    !name.trim() && '프로젝트명을 입력해 주세요.',
-    !clientOk && '거래처 이름을 입력해 주세요.',
-    !datesOk && `최종 납기(${dueDate})가 시작일(${startDate})보다 빨라요. 둘 중 하나를 고쳐 주세요.`,
-    !termsOk && '지급 단계마다 이름과 금액을 입력해 주세요.',
-    termsOk && !totalMatches && '지급 단계 금액의 합이 계약 금액과 같아야 해요.',
-    !termsChecked && "오른쪽 아래 '지급 조건을 확인했습니다'에 체크해 주세요.",
-  ].filter((x): x is string => Boolean(x))
+  const problems = collectProjectDraftProblems({
+    name,
+    clientOk,
+    startDate,
+    dueDate,
+    amount,
+    terms,
+    termsChecked,
+  })
   const valid = problems.length === 0
 
   const setTerm = (i: number, patch: Partial<Term>) => setTerms((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)))
@@ -109,15 +126,15 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
           replace_contract: replacing,
           ...(linking
             ? { project_id: target!.id }
-            : clientChoice === NEW_CLIENT
+            : isNewClient
               ? { new_client_name: newClientName.trim() }
-              : { client_id: clientChoice }),
+              : { client_id: effectiveClientId }),
           job_type: jobType,
           start_date: startDate || null,
           due_date: dueDate || null,
           contract_amount: amount || '0',
           payment_terms: terms.map((t) => ({
-            stage: t.stage as 'deposit',
+            stage: t.stage,
             label: t.label.trim(),
             amount: t.amount,
             requirement: t.requirement.trim() || null,
@@ -136,7 +153,6 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
     )
   }
 
-  const clientOptions = [...(clients.data ?? []).map((c) => ({ value: c.id, label: c.name })), { value: NEW_CLIENT, label: '+ 새 거래처 입력' }]
 
   return (
     <form onSubmit={onSubmit} noValidate>
@@ -155,6 +171,15 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
           </p>
         </div>
         <div className="head-actions">
+          {problems.length > 0 && (
+            <button
+              type="button"
+              className="badge badge-amber badge-button"
+              onClick={() => scrollAndFocusTarget(problems[0]!.targetId, 'terms-title')}
+            >
+              미확정 {problems.length}건 남음
+            </button>
+          )}
           <Link to={`/contracts/${contractId}`} className="btn btn-secondary">
             취소
           </Link>
@@ -185,7 +210,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
           </p>
           <ul>
             {problems.map((p) => (
-              <li key={p}>{p}</li>
+              <li key={p.message}>{p.message}</li>
             ))}
           </ul>
         </div>
@@ -204,6 +229,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
             <h2 id="basic-title" className="card-title">
               기본 정보
             </h2>
+            {projects.isError && <LoadError error={projects.error} onRetry={() => void projects.refetch()} />}
             {linkable.length > 0 && (
               <SelectField
                 label="어디에 쓸까요?"
@@ -230,25 +256,67 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
               </div>
             )}
             <div className="form-grid">
-              <TextField label="프로젝트명" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} fieldClassName="span-2" />
+              <TextField id="project-name" label="프로젝트명" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} fieldClassName="span-2" />
               {linking ? (
                 <TextField label="거래처" value={target!.client.name} readOnly disabled />
-              ) : (
-                <SelectField label="거래처" options={clientOptions} value={clientChoice} onChange={(e) => setClientChoice(e.target.value)} />
-              )}
-              <SelectField label="직업군" options={JOB_OPTIONS} value={jobType} onChange={(e) => setJobType(e.target.value as JobType)} />
-              {!linking && clientChoice === NEW_CLIENT && (
+              ) : (clients.data?.length ?? 0) === 0 ? (
                 <TextField
-                  label="새 거래처 이름"
+                  id="project-client"
+                  label="거래처 이름"
+                  placeholder="예: 주식회사 OO"
                   value={newClientName}
                   onChange={(e) => setNewClientName(e.target.value)}
                   maxLength={100}
-                  fieldClassName="span-2"
+                  hint="처음 등록하는 거래처예요. 저장하면 다음 프로젝트부터 목록에서 고를 수 있어요."
                   error={!newClientName.trim() ? '거래처 이름을 입력해 주세요.' : undefined}
                 />
+              ) : (
+                <div className="field">
+                  <span className="field-label">거래처</span>
+                  <div className="period-segmented" style={{ marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className={clientChoice !== NEW_CLIENT ? 'period-tab is-active' : 'period-tab'}
+                      onClick={() => {
+                        const first = clients.data?.[0]?.id
+                        if (first) setClientChoice(first)
+                      }}
+                    >
+                      기존 거래처
+                    </button>
+                    <button
+                      type="button"
+                      className={clientChoice === NEW_CLIENT ? 'period-tab is-active' : 'period-tab'}
+                      onClick={() => setClientChoice(NEW_CLIENT)}
+                    >
+                      새 거래처 입력
+                    </button>
+                  </div>
+                  {clientChoice === NEW_CLIENT ? (
+                    <TextField
+                      id="project-client"
+                      label="새 거래처 이름"
+                      placeholder="예: 주식회사 OO"
+                      value={newClientName}
+                      onChange={(e) => setNewClientName(e.target.value)}
+                      maxLength={100}
+                      error={!newClientName.trim() ? '거래처 이름을 입력해 주세요.' : undefined}
+                    />
+                  ) : (
+                    <SelectField
+                      id="project-client"
+                      label="등록된 거래처"
+                      options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
+                      value={effectiveClientId}
+                      onChange={(e) => setClientChoice(e.target.value)}
+                    />
+                  )}
+                </div>
               )}
+              <SelectField label="직업군" options={JOB_OPTIONS} value={jobType} onChange={(e) => setJobType(e.target.value as JobType)} />
               <TextField label="시작일" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
               <TextField
+                id="project-due-date"
                 label="최종 납기"
                 type="date"
                 value={dueDate}
@@ -293,7 +361,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
         <aside className="contract-side">
           <section className="card">
             <h2 className="card-title">연결된 계약서</h2>
-            <p style={{ margin: '0 0 4px', fontWeight: 600 }}>{draft.contract_title}</p>
+            <p style={{ margin: '0 0 4px', fontWeight: 600, overflowWrap: 'anywhere' }}>{draft.contract_title}</p>
             <p className="muted small" style={{ margin: '0 0 12px' }}>
               원본 v{draft.version_no} · 확인 완료
             </p>
@@ -303,31 +371,61 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
           </section>
 
           <section className="card" aria-labelledby="terms-title">
-            <h2 id="terms-title" className="card-title">
+            <h2 id="terms-title" tabIndex={-1} className="card-title">
               지급 조건
             </h2>
             {draft.payment_terms_text && <p className="muted small">계약서: {draft.payment_terms_text}</p>}
+            {parseWonBigInt(amount) > 0n && (
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6, margin: '8px 0 12px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setTerms(splitContractTerms(amount, '50_50'))}
+                >
+                  50% / 50% 자동 분할
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setTerms(splitContractTerms(amount, '30_30_40'))}
+                >
+                  30% / 30% / 40%
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setTerms(splitContractTerms(amount, '100'))}
+                >
+                  완료 후 100%
+                </button>
+              </div>
+            )}
+            <datalist id="payment-requirements">
+              <option value="계약 체결 후" /><option value="착수 전" /><option value="중간 결과물 승인 후" /><option value="최종 검수 완료 후" /><option value="납품 후 7일 이내" /><option value="납품 후 30일 이내" />
+            </datalist>
+            <p className="field-hint">지급 요건은 목록에서 고르거나 직접 입력할 수 있어요.</p>
             <ul className="term-rows">
               {terms.map((t, i) => (
                 <li key={i}>
                   <div className="term-row-head">
-                    <select className="input input-sm" aria-label="지급 단계" value={t.stage} onChange={(e) => setTerm(i, { stage: e.target.value })}>
+                    <select className="input input-sm" aria-label="지급 단계" value={t.stage} onChange={(e) => setTerm(i, { stage: e.target.value as Stage })}>
                       {STAGE_OPTIONS.map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label}
                         </option>
                       ))}
                     </select>
-                    <input className="input input-sm" aria-label="단계 이름" value={t.label} maxLength={50} onChange={(e) => setTerm(i, { label: e.target.value })} />
+                    <input id={`term-label-${i}`} className="input input-sm" aria-label="단계 이름" value={t.label} maxLength={50} onChange={(e) => setTerm(i, { label: e.target.value })} />
                     {terms.length > 1 && (
                       <button type="button" className="icon-button" aria-label="단계 삭제" onClick={() => setTerms((ts) => ts.filter((_, j) => j !== i))}>
                         ×
                       </button>
                     )}
                   </div>
-                  <AmountField label="금액" value={t.amount} onChange={(v) => setTerm(i, { amount: v })} />
+                  <AmountField id={`term-amount-${i}`} label="금액" value={t.amount} onChange={(v) => setTerm(i, { amount: v })} />
                   <TextField
                     label="지급 요건"
+                    list="payment-requirements"
                     placeholder="예: 검수 완료 후"
                     value={t.requirement}
                     maxLength={200}
@@ -344,11 +442,11 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
               + 단계 추가
             </button>
             <p className={totalMatches ? 'field-hint' : 'field-error'} style={{ margin: '14px 0 8px' }}>
-              단계 합계 {formatWon(termsTotal.toString())} / 계약 금액 {formatWon(amount || '0')}
+              단계 합계 {formatWon(termsTotal.toString())} / 계약 금액 {formatWon(parseWonBigInt(amount).toString())}
               {!totalMatches && ' — 합계가 같아야 해요'}
             </p>
             <label className="checkbox">
-              <input type="checkbox" checked={termsChecked} onChange={(e) => setTermsChecked(e.target.checked)} />
+              <input id="terms-confirm" type="checkbox" checked={termsChecked} onChange={(e) => setTermsChecked(e.target.checked)} />
               지급 조건을 확인했습니다
             </label>
           </section>

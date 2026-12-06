@@ -472,3 +472,115 @@ def test_referenced_rows_still_cannot_be_deleted_alone(client: TestClient) -> No
         get_engine().begin() as conn,
     ):
         conn.execute(text("DELETE FROM files"))
+
+
+def test_f13_store_version_rejects_in_progress_under_lock(client: TestClient) -> None:
+    import io
+
+    from fastapi import UploadFile
+
+    from app.api.routes.contracts import _store_version
+    from app.core.errors import AppError
+    from app.db.models import Contract, User
+
+    register(client)
+    cid = upload(client, text_pdf([CONTRACT_LINES])).json()["contract"]["id"]
+    run_worker_once()
+    # v2 업로드 후 아직 'uploaded' 상태
+    res = client.post(
+        f"{API}/contracts/{cid}/versions",
+        files={"file": ("v2.pdf", text_pdf([CONTRACT_LINES]), "application/pdf")},
+    )
+    assert res.status_code == 202
+
+    storage = get_storage()
+    with get_sessionmaker()() as db:
+        user = db.query(User).one()
+        contract = db.get(Contract, uuid.UUID(cid))
+        assert contract is not None
+        before_files = db.query(StoredFile).count()
+        up = UploadFile(filename="v3.pdf", file=io.BytesIO(text_pdf([CONTRACT_LINES])))
+        with pytest.raises(AppError) as exc:
+            _store_version(db, user, storage, up, contract=contract)
+        assert exc.value.status_code == 409 and exc.value.code == "version_in_progress"
+        assert db.query(StoredFile).count() == before_files
+
+
+def test_xc05_contract_upload_storage_quota_exceeded(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    register(client)
+    monkeypatch.setattr(get_settings(), "max_user_storage_mb", 0)
+    res = upload(client, text_pdf([CONTRACT_LINES]))
+    assert res.status_code == 413
+    assert res.json()["error"]["code"] == "storage_quota_exceeded"
+    with get_sessionmaker()() as db:
+        assert db.query(StoredFile).count() == 0
+
+
+def test_p_be_17_concurrent_uploads_enforce_storage_quota(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.main import create_app
+
+    register(client)
+    monkeypatch.setattr(get_settings(), "max_user_storage_mb", 1)
+
+    # 약 600KB 크기의 유효한 PDF (2개를 동시에 올리면 1MB 한도를 넘는다)
+    large_pdf = text_pdf([["A" * 1000] * 600])
+    assert 550 * 1024 < len(large_pdf) < 900 * 1024
+
+    cookies = dict(client.cookies)
+    app = create_app()
+    barrier = threading.Barrier(2)
+
+    def _upload_one(idx: int) -> int:
+        with TestClient(app) as c:
+            c.cookies.update(cookies)
+            barrier.wait(timeout=10)
+            res = c.post(
+                f"{API}/contracts",
+                files={"file": (f"big_{idx}.pdf", large_pdf, "application/pdf")},
+                data={"title": f"동시 업로드 {idx}"},
+            )
+            return res.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = sorted(pool.map(_upload_one, [1, 2]))
+
+    assert statuses == [202, 413]
+    with get_sessionmaker()() as db:
+        files = db.query(StoredFile).all()
+        assert len(files) == 1
+        assert sum(f.size_bytes for f in files) <= 1024 * 1024
+
+
+def test_p_be_04_blank_title_and_dot_pdf_uses_non_empty_fallback(client: TestClient) -> None:
+    register(client)
+    res = upload(client, text_pdf([CONTRACT_LINES]), name=".pdf", title="   ")
+    assert res.status_code == 202, res.text
+    contract = res.json()["contract"]
+    assert contract["title"] == "새 계약서"
+
+    # PATCH로 공백만 있는 제목을 저장하려 해도 비어 있는 제목은 허용하지 않는다
+    patch = client.patch(f"{API}/contracts/{contract['id']}", json={"title": "   "})
+    assert patch.status_code == 422 and patch.json()["error"]["code"] == "validation_error"
+
+
+def test_confirmed_revision_count_ignores_unconfirmed_field(client: TestClient) -> None:
+    from app.services.contracts import confirmed_revision_count
+
+    register(client)
+    contract_id = upload(client, text_pdf([CONTRACT_LINES])).json()["contract"]["id"]
+    run_worker_once()
+    patch = client.patch(
+        f"{API}/contracts/{contract_id}/fields",
+        json={"values": {"revision_count": "3회"}, "confirm": False},
+    )
+    assert patch.status_code == 200
+    version_id = uuid.UUID(patch.json()["version_id"])
+    with get_sessionmaker()() as db:
+        assert confirmed_revision_count(db, version_id) is None

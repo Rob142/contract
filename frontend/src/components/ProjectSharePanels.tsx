@@ -6,6 +6,7 @@ import {
   useAddFeedback,
   useAttachmentActions,
   useAttachments,
+  useConvertFeedbackToRevision,
   useProjectFeedback,
   useRevisionActions,
   useRevisions,
@@ -16,7 +17,8 @@ import {
 } from '../api/sharing'
 import { formatWon } from '../lib/format'
 import { eulReul, withIGa } from '../lib/korean'
-import { EmptyState, Loading } from './ui'
+import { EmptyState, LoadError, Loading } from './ui'
+import { TextField } from './Field'
 
 const stamp = (iso: string) => {
   const d = new Date(iso)
@@ -41,8 +43,20 @@ export function ShareCard({ projectId }: { projectId: string }) {
   const copy = async () => {
     if (!url) return
     try {
-      await navigator.clipboard.writeText(url)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url)
+      } else {
+        const el = document.createElement('textarea')
+        el.value = url
+        el.style.position = 'fixed'
+        el.style.opacity = '0'
+        document.body.appendChild(el)
+        el.select()
+        document.execCommand('copy')
+        document.body.removeChild(el)
+      }
       setCopied(true)
+      window.setTimeout(() => setCopied(false), 3000)
     } catch {
       setCopied(false)
     }
@@ -66,6 +80,8 @@ export function ShareCard({ projectId }: { projectId: string }) {
       </div>
       {state.isPending ? (
         <Loading />
+      ) : state.isError ? (
+        <LoadError error={state.error} onRetry={() => void state.refetch()} />
       ) : !link ? (
         <div className="stack-sm">
           <p className="muted">링크를 받은 클라이언트는 가입 없이 진행 상황·결과물을 보고 피드백과 수정 요청을 남길 수 있어요.</p>
@@ -78,11 +94,18 @@ export function ShareCard({ projectId }: { projectId: string }) {
       ) : (
         <div className="stack-sm">
           {url ? (
-            <div className="inline-add">
-              <input className="input" readOnly value={url} aria-label="공유 링크" onFocus={(e) => e.currentTarget.select()} />
-              <button type="button" className="btn btn-secondary" onClick={() => void copy()}>
-                {copied ? '복사했어요' : '복사'}
-              </button>
+            <div className="stack-xs">
+              <div className="inline-add">
+                <input className="input" readOnly value={url} aria-label="공유 링크" onFocus={(e) => e.currentTarget.select()} />
+                <button type="button" className={copied ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => void copy()}>
+                  {copied ? '✓ 복사했어요' : '링크 복사'}
+                </button>
+              </div>
+              {copied && (
+                <p className="small" role="status" style={{ color: 'var(--color-primary-text)', fontWeight: 600, margin: 0 }}>
+                  ✓ 클립보드에 공유 링크를 복사했어요.
+                </p>
+              )}
             </div>
           ) : (
             <p className="muted small">보안을 위해 링크 주소는 만들 때 한 번만 보여 줘요. 잃어버렸다면 다시 발급해 주세요.</p>
@@ -144,6 +167,8 @@ export function FeedbackCard({ projectId, tasks }: { projectId: string; tasks: T
   const feedback = useProjectFeedback(projectId)
   const events = useViewEvents(projectId)
   const add = useAddFeedback(projectId)
+  const convert = useConvertFeedbackToRevision(projectId)
+  const [convertedIds, setConvertedIds] = useState<Record<string, boolean>>({})
   const [taskId, setTaskId] = useState('')
   const [body, setBody] = useState('')
 
@@ -167,6 +192,8 @@ export function FeedbackCard({ projectId, tasks }: { projectId: string; tasks: T
       </div>
       {feedback.isPending ? (
         <Loading />
+      ) : feedback.isError ? (
+        <LoadError error={feedback.error} onRetry={() => void feedback.refetch()} />
       ) : (feedback.data ?? []).length === 0 && acks.length === 0 ? (
         <EmptyState title="아직 기록이 없어요." />
       ) : (
@@ -178,6 +205,23 @@ export function FeedbackCard({ projectId, tasks }: { projectId: string; tasks: T
                   {f.author_role === 'client' ? '클라이언트' : '나'}
                 </span>{' '}
                 <strong>{f.author_name}</strong> · {titleOf(f.task_id)}
+                {f.author_role === 'client' && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="link-button small"
+                      disabled={convert.isPending || convertedIds[f.id]}
+                      onClick={() =>
+                        convert.mutate(f.id, {
+                          onSuccess: () => setConvertedIds((prev) => ({ ...prev, [f.id]: true })),
+                        })
+                      }
+                    >
+                      {convertedIds[f.id] ? '✓ 수정 요청 등록됨' : '수정 요청으로 등록'}
+                    </button>
+                  </>
+                )}
                 <p>{f.body}</p>
               </>
             ) })),
@@ -205,11 +249,26 @@ export function FeedbackCard({ projectId, tasks }: { projectId: string; tasks: T
               </option>
             ))}
           </select>
-          <input className="input" value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} placeholder="답변·메모 남기기" aria-label="답변" />
+          <input
+            className="input"
+            value={body}
+            onChange={(e) => {
+              setBody(e.target.value)
+              if (add.error) add.reset()
+            }}
+            maxLength={2000}
+            placeholder="답변·메모 남기기"
+            aria-label="답변"
+          />
           <button type="submit" className="btn btn-secondary" disabled={add.isPending || !body.trim()}>
             남기기
           </button>
         </form>
+      )}
+      {add.isError && (
+        <p className="field-error" role="alert">
+          {messageOf(add.error)}
+        </p>
       )}
     </section>
   )
@@ -225,7 +284,18 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
   const [quote, setQuote] = useState({ title: '추가 수정', amount: '' })
 
   if (state.isPending) return <Loading />
-  if (state.isError) return null
+  if (state.isError) {
+    return (
+      <section className="card" aria-labelledby="revision-title">
+        <div className="card-head">
+          <h2 id="revision-title" className="card-title">
+            수정 요청 카운터
+          </h2>
+        </div>
+        <LoadError error={state.error} onRetry={() => void state.refetch()} />
+      </section>
+    )
+  }
   const { counter, requests, quotes } = state.data
 
   return (
@@ -247,7 +317,17 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
               <div>
                 <strong>{r.seq}회차</strong> · {r.requester_name} <span className="muted small">{stamp(r.created_at)}</span>{' '}
                 {r.over_limit && <span className="badge badge-red">포함 횟수 초과</span>}{' '}
-                {r.excluded_at && <span className="badge badge-gray">카운트 제외 · {r.excluded_reason}</span>}
+                {r.excluded_at && (
+                  <>
+                    <span className="badge badge-gray">카운트 제외</span>
+                    {r.excluded_reason && (
+                      <span className="muted small" style={{ overflowWrap: 'anywhere' }}>
+                        {' '}
+                        · {r.excluded_reason}
+                      </span>
+                    )}
+                  </>
+                )}
                 <p>{r.body}</p>
                 {!r.excluded_at &&
                   (excluding === r.id ? (
@@ -255,11 +335,12 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
                       className="inline-add"
                       onSubmit={(e) => {
                         e.preventDefault()
+                        if (actions.exclude.isPending || !reason.trim()) return
                         actions.exclude.mutate({ id: r.id, reason: reason.trim() }, { onSuccess: () => { setExcluding(null); setReason('') } })
                       }}
                     >
                       <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="제외 사유" maxLength={200} aria-label="제외 사유" autoFocus />
-                      <button type="submit" className="btn btn-secondary btn-sm" disabled={!reason.trim()}>
+                      <button type="submit" className="btn btn-secondary btn-sm" disabled={actions.exclude.isPending || !reason.trim()}>
                         제외
                       </button>
                     </form>
@@ -274,15 +355,21 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
                       className="inline-add"
                       onSubmit={(e) => {
                         e.preventDefault()
+                        if (actions.quote.isPending || !quote.amount || !quote.title.trim()) return
                         actions.quote.mutate(
                           { title: quote.title.trim(), amount: quote.amount, revision_request_id: r.id },
-                          { onSuccess: () => setQuoting(null) },
+                          {
+                            onSuccess: () => {
+                              setQuoting(null)
+                              setQuote({ title: '추가 수정', amount: '' })
+                            },
+                          },
                         )
                       }}
                     >
                       <input className="input" value={quote.title} onChange={(e) => setQuote({ ...quote, title: e.target.value })} aria-label="견적 제목" />
                       <input className="input" inputMode="numeric" value={quote.amount} onChange={(e) => setQuote({ ...quote, amount: e.target.value.replace(/\D/g, '') })} placeholder="금액(원)" aria-label="견적 금액" />
-                      <button type="submit" className="btn btn-primary btn-sm" disabled={!quote.amount || !quote.title.trim()}>
+                      <button type="submit" className="btn btn-primary btn-sm" disabled={actions.quote.isPending || !quote.amount || !quote.title.trim()}>
                         견적 저장
                       </button>
                     </form>
@@ -399,96 +486,180 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
   return (
     <section className="card" aria-labelledby="attach-title">
       <div className="card-head">
-        <h2 id="attach-title" className="card-title">
-          결과물·증빙
-        </h2>
+        <div>
+          <h2 id="attach-title" className="card-title">
+            결과물·증빙
+          </h2>
+          <p className="muted small" style={{ margin: '2px 0 0' }}>
+            결과물은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요.
+          </p>
+        </div>
+        {(list.data?.length ?? 0) > 0 && <span className="badge badge-gray">{list.data?.length}건</span>}
       </div>
       {list.isPending ? (
         <Loading />
+      ) : list.isError ? (
+        <LoadError error={list.error} onRetry={() => void list.refetch()} />
       ) : (list.data ?? []).length === 0 ? (
         <EmptyState title="올린 자료가 없어요." />
       ) : (
-        <ul className="row-list">
+        <ul className="attach-list">
           {(list.data ?? []).map((a) => (
-            <li key={a.id}>
-              <span className={a.kind === 'deliverable' ? 'badge badge-blue' : 'badge badge-gray'}>{KIND_LABEL[a.kind]}</span>{' '}
-              {a.url ? (
-                <a href={a.url} target="_blank" rel="noopener noreferrer">
-                  {a.title}
-                </a>
-              ) : (
-                <a href={`/api/v1/attachments/${a.id}/file?download=true`}>{a.title}</a>
-              )}
-              {a.task_id && <span className="muted small"> · {tasks.find((t) => t.id === a.task_id)?.title}</span>}
-              {a.amount && <span className="muted small"> · {formatWon(a.amount)}</span>}{' '}
-              {confirmDelete === a.id ? (
-                <>
-                  <button
-                    type="button"
-                    className="link-button"
-                    disabled={actions.remove.isPending}
-                    onClick={() => {
-                      clearErrors()
-                      actions.remove.mutate(a.id, { onSettled: () => setConfirmDelete(null) })
-                    }}
-                  >
-                    정말 삭제
-                  </button>{' '}
-                  <button type="button" className="link-button" onClick={() => setConfirmDelete(null)}>
-                    취소
+            <li key={a.id} className="attach-item">
+              <div className="attach-main">
+                <span className={a.kind === 'deliverable' ? 'badge badge-green' : a.kind === 'evidence' ? 'badge badge-amber' : 'badge badge-gray'}>
+                  {KIND_LABEL[a.kind]}
+                </span>
+                <div className="attach-info">
+                  {a.url ? (
+                    <a href={a.url} target="_blank" rel="noopener noreferrer" className="attach-link">
+                      {a.title} ↗
+                    </a>
+                  ) : (
+                    <a href={`/api/v1/attachments/${a.id}/file?download=true`} className="attach-link">
+                      {a.title}
+                    </a>
+                  )}
+                  {(a.task_id || a.amount) && (
+                    <span className="muted small">
+                      {a.task_id ? tasks.find((t) => t.id === a.task_id)?.title : ''}
+                      {a.task_id && a.amount ? ' · ' : ''}
+                      {a.amount ? formatWon(a.amount) : ''}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="attach-actions">
+                {confirmDelete === a.id ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-danger-text btn-sm"
+                      disabled={actions.remove.isPending}
+                      onClick={() => {
+                        clearErrors()
+                        actions.remove.mutate(a.id, { onSettled: () => setConfirmDelete(null) })
+                      }}
+                    >
+                      정말 삭제
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmDelete(null)}>
+                      취소
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="link-button small" onClick={() => setConfirmDelete(a.id)}>
+                    삭제
                   </button>
-                </>
-              ) : (
-                <button type="button" className="link-button" onClick={() => setConfirmDelete(a.id)}>
-                  삭제
-                </button>
-              )}
+                )}
+              </div>
             </li>
           ))}
         </ul>
       )}
-      <form className="stack-sm" onSubmit={onLink}>
-        <div className="inline-add">
-          <select className="input" value={kind} onChange={(e) => setKind(e.target.value as AttachmentKind)} aria-label="종류">
-            <option value="deliverable">결과물</option>
-            <option value="evidence">증빙</option>
-            <option value="other">기타</option>
-          </select>
-          <select className="input" value={taskId} onChange={(e) => setTaskId(e.target.value)} aria-label="단계">
-            <option value="">단계 선택 안 함</option>
-            {tasks.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="제목" maxLength={200} aria-label="제목" />
+
+      <form className="attach-panel" onSubmit={onLink}>
+        <div className="period-segmented" role="tablist" aria-label="자료 종류">
+          {(['deliverable', 'evidence', 'other'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={kind === k}
+              className={kind === k ? 'period-tab is-active' : 'period-tab'}
+              onClick={() => setKind(k)}
+            >
+              {KIND_LABEL[k]}
+            </button>
+          ))}
         </div>
-        {kind === 'evidence' && (
-          <div className="inline-add">
-            <select className="input" value={docType} onChange={(e) => setDocType(e.target.value)} aria-label="증빙 종류">
-              <option value="">증빙 종류</option>
-              {DOC_TYPES.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
+
+        <div className="form-grid">
+          <div className="field">
+            <label className="field-label" htmlFor="attach-title-input">
+              제목 (선택)
+            </label>
+            <input
+              id="attach-title-input"
+              className="input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="예: 1차 시안 PDF, 세금계산서"
+              maxLength={200}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="attach-task-select">
+              연결할 단계 (선택)
+            </label>
+            <select id="attach-task-select" className="input" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+              <option value="">단계 선택 안 함</option>
+              {tasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
                 </option>
               ))}
             </select>
-            <input className="input" type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} aria-label="발행일" />
-            <input className="input" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} placeholder="금액(원)" aria-label="금액" />
           </div>
-        )}
-        <div className="inline-add">
-          <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https:// 링크 붙여넣기" aria-label="링크" />
-          <button type="submit" className="btn btn-secondary" disabled={!url.trim() || actions.addLink.isPending}>
-            링크 추가
-          </button>
-          <input ref={fileRef} type="file" className="visually-hidden" id="attach-file" onChange={onFile} />
-          <label htmlFor="attach-file" className="btn btn-secondary" aria-disabled={actions.addFile.isPending}>
-            {actions.addFile.isPending ? '올리는 중…' : '파일 올리기'}
-          </label>
+          {kind === 'evidence' && (
+            <>
+              <div className="field">
+                <label className="field-label" htmlFor="attach-doctype">
+                  증빙 종류
+                </label>
+                <select id="attach-doctype" className="input" value={docType} onChange={(e) => setDocType(e.target.value)}>
+                  <option value="">선택 안 함</option>
+                  {DOC_TYPES.map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <TextField label="발행일" type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} />
+              <div className="field span-2">
+                <label className="field-label" htmlFor="attach-amount">
+                  금액 (원)
+                </label>
+                <input
+                  id="attach-amount"
+                  className="input"
+                  inputMode="numeric"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
+                  placeholder="예: 1500000"
+                />
+              </div>
+            </>
+          )}
         </div>
-        <p className="muted small">결과물로 올린 자료만 클라이언트 공유 페이지에 보여요. 증빙·기타는 나만 볼 수 있어요.</p>
+
+        <div className="attach-upload-row">
+          <input
+            ref={fileRef}
+            type="file"
+            className="visually-hidden"
+            id="attach-file"
+            disabled={actions.addFile.isPending}
+            onChange={onFile}
+          />
+          <label htmlFor="attach-file" className="attach-dropzone" aria-disabled={actions.addFile.isPending}>
+            <strong>{actions.addFile.isPending ? '파일 올리는 중…' : '+ 파일 선택해서 올리기'}</strong>
+            <span className="muted small">PDF, 이미지, 문서, 압축 파일 등</span>
+          </label>
+          <div className="inline-add" style={{ flex: 1 }}>
+            <input
+              className="input"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="또는 https:// 외부 링크 붙여넣기"
+              aria-label="링크"
+            />
+            <button type="submit" className="btn btn-secondary" disabled={!url.trim() || actions.addLink.isPending}>
+              링크 추가
+            </button>
+          </div>
+        </div>
       </form>
       {error && (
         <p className="field-error" role="alert">

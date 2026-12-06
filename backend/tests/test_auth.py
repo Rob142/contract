@@ -193,12 +193,16 @@ def test_change_password_and_login_with_new_one(client: TestClient) -> None:
 
     client.cookies.clear()
     assert (
-        client.post(f"{API}/auth/login", json={"email": "jiyoon@example.com", "password": "new-pass-456"}).status_code
+        client.post(
+            f"{API}/auth/login", json={"email": "jiyoon@example.com", "password": "new-pass-456"}
+        ).status_code
         == 200
     )
     client.cookies.clear()
     assert (
-        client.post(f"{API}/auth/login", json={"email": "jiyoon@example.com", "password": "password123"}).status_code
+        client.post(
+            f"{API}/auth/login", json={"email": "jiyoon@example.com", "password": "password123"}
+        ).status_code
         == 401
     )
 
@@ -217,7 +221,9 @@ def test_change_password_rejects_wrong_current_and_same_password(client: TestCli
     assert res.status_code == 422
     assert res.json()["error"]["code"] == "same_password"
 
-    res = client.patch(f"{API}/users/me/password", json={"current_password": "password123", "new_password": "짧음"})
+    res = client.patch(
+        f"{API}/users/me/password", json={"current_password": "password123", "new_password": "짧음"}
+    )
     assert res.status_code == 422
 
 
@@ -230,6 +236,7 @@ def test_change_password_revokes_other_sessions(client: TestClient) -> None:
     assert res.status_code == 200
     second_session = client.cookies.get("fh_session")
 
+    client.cookies.clear()
     client.cookies.set("fh_session", second_session)
     res = client.patch(
         f"{API}/users/me/password", json={"current_password": "password123", "new_password": "new-pass-456"}
@@ -237,7 +244,9 @@ def test_change_password_revokes_other_sessions(client: TestClient) -> None:
     assert res.status_code == 204
 
     # 변경에 쓴 세션은 유지되고, 다른 세션은 무효가 된다
+    client.cookies.clear()
     client.cookies.set("fh_session", second_session)
     assert client.get(f"{API}/users/me").status_code == 200
+    client.cookies.clear()
     client.cookies.set("fh_session", first_session)
     assert client.get(f"{API}/users/me").status_code == 401

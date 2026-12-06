@@ -20,16 +20,20 @@ def key() -> dict[str, str]:
 
 
 def confirmed_contract(
-    client: TestClient, amount: str = "1000000", terms: str = "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%"
+    client: TestClient,
+    amount: str = "1000000",
+    terms: str = "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%",
+    final_due_date: str | None = None,
 ) -> str:
     contract_id = upload(client, text_pdf([CONTRACT_LINES]), title="브랜드 디자인 용역 계약서").json()[
         "contract"
     ]["id"]
     run_worker_once()
+    due = final_due_date or (today() + timedelta(days=14)).isoformat()
     res = client.patch(
         f"{API}/contracts/{contract_id}/fields",
         json={
-            "values": {"contract_amount": amount, "final_due_date": "2026-11-20", "payment_terms": terms},
+            "values": {"contract_amount": amount, "final_due_date": due, "payment_terms": terms},
             "confirm": True,
         },
     )
@@ -603,3 +607,320 @@ def test_unlink_contract(client: TestClient) -> None:
     assert client.get(f"{API}/contracts/{project['contract_id']}").json()["project_id"] is None
     res = client.delete(f"{API}/projects/{project['id']}/contract")
     assert res.status_code == 409 and res.json()["error"]["code"] == "project_has_no_contract"
+
+
+def test_past_final_due_date_project_draft_omits_start_date(client: TestClient) -> None:
+    register(client)
+    past_due = (today() - timedelta(days=10)).isoformat()
+    contract_id = confirmed_contract(client, final_due_date=past_due)
+    draft = client.post(f"{API}/contracts/{contract_id}/project-draft").json()
+    assert draft["start_date"] is None
+    assert draft["due_date"] == past_due
+    body = {
+        "name": draft["name"],
+        "new_client_name": "모노 스튜디오",
+        "job_type": draft["job_type"],
+        "start_date": draft["start_date"],
+        "due_date": draft["due_date"],
+        "contract_amount": draft["contract_amount"],
+        "payment_terms": [
+            {k: t[k] for k in ("stage", "label", "ratio", "amount", "requirement")}
+            for t in draft["payment_terms"]
+        ],
+    }
+    res = client.post(f"{API}/contracts/{contract_id}/project", json=body, headers=key())
+    assert res.status_code == 201, res.text
+
+
+def test_f01_payment_void_succeeds_without_legacy_doc_trigger(client: TestClient) -> None:
+    with get_engine().connect() as conn:
+        tg = conn.execute(
+            text("SELECT count(*) FROM pg_trigger WHERE tgname = 'payments_invalidate_documents'")
+        ).scalar_one()
+        fn = conn.execute(
+            text("SELECT count(*) FROM pg_proc WHERE proname = 'payments_invalidate_documents'")
+        ).scalar_one()
+    assert tg == 0 and fn == 0
+
+    register(client)
+    project, _ = project_from_contract(client)
+    terms = term_ids(client, project["id"])
+    inv = stage_invoice(client, project["id"], terms["선금 50%"], "500000", "선금")
+    assert client.post(f"{API}/invoices/{inv['id']}/issue", json={}, headers=key()).status_code == 200
+    paid = client.post(
+        f"{API}/invoices/{inv['id']}/payments",
+        json={"amount": "500000", "paid_on": today().isoformat()},
+        headers=key(),
+    ).json()
+    void_res = client.post(
+        f"{API}/payments/{paid['payments'][0]['id']}/void", json={"reason": "테스트 취소"}
+    )
+    assert void_res.status_code == 200
+
+
+def test_f09_stage_ratio_out_of_bounds_does_not_crash_draft(client: TestClient) -> None:
+    from app.extraction.fields import TextLine, find_fields
+
+    lines = [TextLine("p1-b001", "선금 0%, 잔금 150%")]
+    assert "payment_terms" not in {f.key for f in find_fields(lines)}
+    assert parse_payment_terms("선금 0%, 잔금 150%", Decimal(1000000)) == []
+
+    register(client)
+    contract_id = confirmed_contract(client, terms="선금 0%, 잔금 150%")
+    res = client.post(f"{API}/contracts/{contract_id}/project-draft")
+    assert res.status_code == 200, res.text
+    assert [t["label"] for t in res.json()["payment_terms"]] == ["일시불 100%"]
+
+
+def test_f10_next_invoice_no_above_999(client: TestClient) -> None:
+    from app.db.models import User
+    from app.db.session import get_sessionmaker
+    from app.services.invoices import next_invoice_no
+
+    register(client)
+    project, _ = project_from_contract(client)
+    year = today().year
+    with get_sessionmaker()() as db:
+        owner = db.query(User).one()
+        db.execute(
+            text(
+                "INSERT INTO invoices (owner_id, project_id, invoice_no, status, title, issue_date, "
+                "due_date, subtotal, total, issued_at, snapshot) VALUES "
+                "(:o, :p, :n1, 'issued', 'A', :d, :d, 1000, 1000, now(), '{}'::jsonb), "
+                "(:o, :p, :n2, 'issued', 'B', :d, :d, 1000, 1000, now(), '{}'::jsonb)"
+            ),
+            {
+                "o": owner.id,
+                "p": project["id"],
+                "n1": f"INV-{year}-999",
+                "n2": f"INV-{year}-1000",
+                "d": today(),
+            },
+        )
+        db.commit()
+        assert next_invoice_no(db, owner.id, year) == f"INV-{year}-1001"
+
+
+def test_f11_hourly_task_over_billing_returns_409_over_billed(client: TestClient) -> None:
+    register(client)
+    project = client.post(
+        f"{API}/projects", json={"name": "시간제", "new_client_name": "클라이언트"}, headers=key()
+    ).json()
+    task = client.post(
+        f"{API}/projects/{project['id']}/tasks",
+        json={"title": "개발 작업", "hours": "2", "hourly_rate": "50000"},
+    ).json()
+    item = {"kind": "hourly", "description": "개발", "unit_price": "100000", "task_id": task["id"]}
+    due = (today() + timedelta(days=7)).isoformat()
+    inv1 = client.post(
+        f"{API}/invoices",
+        json={"project_id": project["id"], "title": "1차", "due_date": due, "items": [item]},
+    ).json()
+    inv2 = client.post(
+        f"{API}/invoices",
+        json={"project_id": project["id"], "title": "2차", "due_date": due, "items": [item]},
+    ).json()
+    assert client.post(f"{API}/invoices/{inv1['id']}/issue", json={}, headers=key()).status_code == 200
+    res = client.post(f"{API}/invoices/{inv2['id']}/issue", json={}, headers=key())
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "over_billed"
+
+
+def test_f17_extra_quote_billing_tracking_and_reissue(client: TestClient) -> None:
+    register(client)
+    project, _ = project_from_contract(client)
+    quote = client.post(
+        f"{API}/projects/{project['id']}/extra-quotes",
+        json={"title": "추가 시안", "amount": "50000"},
+    ).json()
+    other_project = client.post(
+        f"{API}/projects", json={"name": "다른 프로젝트", "new_client_name": "타사"}, headers=key()
+    ).json()
+    other_quote = client.post(
+        f"{API}/projects/{other_project['id']}/extra-quotes",
+        json={"title": "타사 추가", "amount": "10000"},
+    ).json()
+
+    due = (today() + timedelta(days=7)).isoformat()
+    bad = client.post(
+        f"{API}/invoices",
+        json={
+            "project_id": project["id"],
+            "title": "오류",
+            "due_date": due,
+            "items": [
+                {
+                    "kind": "extra",
+                    "description": "타사",
+                    "unit_price": "10000",
+                    "extra_quote_id": other_quote["id"],
+                }
+            ],
+        },
+    )
+    assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_extra_quote"
+
+    inv = client.post(
+        f"{API}/invoices",
+        json={
+            "project_id": project["id"],
+            "title": "추가 청구",
+            "due_date": due,
+            "items": [
+                {
+                    "kind": "extra",
+                    "description": quote["title"],
+                    "unit_price": quote["amount"],
+                    "extra_quote_id": quote["id"],
+                }
+            ],
+        },
+    ).json()
+    assert inv["items"][0]["extra_quote_id"] == quote["id"]
+    cands = client.get(f"{API}/projects/{project['id']}/billing-candidates").json()["extra_quotes"]
+    assert cands[0]["drafted_amount"] == "50000" and cands[0]["billed_amount"] == "0"
+
+    assert client.post(f"{API}/invoices/{inv['id']}/issue", json={}, headers=key()).status_code == 200
+    cands = client.get(f"{API}/projects/{project['id']}/billing-candidates").json()["extra_quotes"]
+    assert cands[0]["billed_amount"] == "50000" and cands[0]["drafted_amount"] == "0"
+
+    assert client.post(f"{API}/invoices/{inv['id']}/cancel", json={"reason": "수정"}).status_code == 200
+    reissued = client.post(f"{API}/invoices/{inv['id']}/reissue").json()
+    assert reissued["items"][0]["extra_quote_id"] == quote["id"]
+
+
+def test_p_be_05_extra_quote_prevents_over_billing_and_duplicate_billing(client: TestClient) -> None:
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.main import create_app
+
+    register(client)
+    project, _ = project_from_contract(client)
+    quote = client.post(
+        f"{API}/projects/{project['id']}/extra-quotes",
+        json={"title": "추가 시안 2종", "amount": "100000"},
+    ).json()
+    due = (today() + timedelta(days=7)).isoformat()
+
+    # 초안 저장 단계에서 단일 청구/합산 금액이 견적 금액을 넘으면 409 over_billed로 막힌다
+    over_draft = client.post(
+        f"{API}/invoices",
+        json={
+            "project_id": project["id"],
+            "title": "초과 초안",
+            "due_date": due,
+            "items": [
+                {
+                    "kind": "extra",
+                    "description": "항목1",
+                    "unit_price": "60000",
+                    "extra_quote_id": quote["id"],
+                },
+                {
+                    "kind": "extra",
+                    "description": "항목2",
+                    "unit_price": "50000",
+                    "extra_quote_id": quote["id"],
+                },
+            ],
+        },
+    )
+    assert over_draft.status_code == 409 and over_draft.json()["error"]["code"] == "over_billed"
+
+    # 경쟁하는 초안 2개(각 60,000원)를 만든 뒤 동시에 발행하면 1개만 성공하고 1개는 over_billed로 거절된다
+    def make_draft(title: str, amount: str) -> dict:
+        res = client.post(
+            f"{API}/invoices",
+            json={
+                "project_id": project["id"],
+                "title": title,
+                "due_date": due,
+                "items": [
+                    {
+                        "kind": "extra",
+                        "description": quote["title"],
+                        "unit_price": amount,
+                        "extra_quote_id": quote["id"],
+                    }
+                ],
+            },
+        )
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    inv1 = make_draft("추가 1", "60000")
+    inv2 = make_draft("추가 2", "60000")
+    cookies = dict(client.cookies)
+    app = create_app()
+    barrier = threading.Barrier(2)
+
+    def issue_one(inv_id: str) -> tuple[int, str | None]:
+        with TestClient(app) as c:
+            c.cookies.update(cookies)
+            barrier.wait(timeout=10)
+            res = c.post(f"{API}/invoices/{inv_id}/issue", json={}, headers=key())
+            code = res.json()["error"]["code"] if res.status_code >= 400 else None
+            return res.status_code, code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = sorted(pool.map(issue_one, [inv1["id"], inv2["id"]]))
+
+    assert results == [(200, None), (409, "over_billed")]
+
+    # 이미 60,000원 발행된 상태에서 남은 40,000원을 넘는 새 초안은 저장 단계에서 거절된다
+    too_much = client.post(
+        f"{API}/invoices",
+        json={
+            "project_id": project["id"],
+            "title": "잔여 초과",
+            "due_date": due,
+            "items": [
+                {
+                    "kind": "extra",
+                    "description": quote["title"],
+                    "unit_price": "40001",
+                    "extra_quote_id": quote["id"],
+                }
+            ],
+        },
+    )
+    assert too_much.status_code == 409 and too_much.json()["error"]["code"] == "over_billed"
+
+
+def test_p_be_13_zero_amount_invoice_draft_saves_and_issue_returns_422(client: TestClient) -> None:
+    register(client)
+    contract_id = confirmed_contract(client, amount="0", terms="일시불 100%")
+    draft = client.post(f"{API}/contracts/{contract_id}/project-draft").json()
+    project = client.post(
+        f"{API}/contracts/{contract_id}/project",
+        json={
+            "name": draft["name"],
+            "new_client_name": "0원 거래처",
+            "job_type": draft["job_type"],
+            "start_date": draft["start_date"],
+            "due_date": draft["due_date"],
+            "contract_amount": draft["contract_amount"],
+            "payment_terms": [
+                {k: t[k] for k in ("stage", "label", "ratio", "amount", "requirement")}
+                for t in draft["payment_terms"]
+            ],
+        },
+        headers=key(),
+    ).json()
+
+    due = (today() + timedelta(days=7)).isoformat()
+    inv = client.post(
+        f"{API}/invoices",
+        json={
+            "project_id": project["id"],
+            "title": "0원 초안",
+            "due_date": due,
+            "items": [{"kind": "extra", "description": "무상 작업", "unit_price": "0"}],
+        },
+    )
+    assert inv.status_code == 201, inv.text
+
+    issued = client.post(f"{API}/invoices/{inv.json()['id']}/issue", json={}, headers=key())
+    assert issued.status_code == 422
+    assert issued.json()["error"]["code"] == "zero_amount_invoice"

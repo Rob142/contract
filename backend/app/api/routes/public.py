@@ -14,7 +14,7 @@ from app.api.routes.attachments import stream_file
 from app.core.errors import AppError, not_found
 from app.core.rate_limit import SlidingWindowLimiter
 from app.core.storage import FileStorage, get_storage
-from app.db.models import Attachment, ShareLink, StoredFile, Task, TaskFeedback
+from app.db.models import Attachment, Invoice, ShareLink, StoredFile, Task, TaskFeedback
 from app.db.session import get_db
 from app.schemas.sharing import (
     AckIn,
@@ -24,6 +24,7 @@ from app.schemas.sharing import (
     RevisionRequestIn,
     RevisionRequestOut,
 )
+from app.services.documents import invoice_pdf
 from app.services.sharing import (
     add_revision_request,
     build_public_project,
@@ -44,10 +45,15 @@ def public_headers(response: Response) -> None:
 router = APIRouter(prefix="/public/p/{token}", tags=["public"], dependencies=[Depends(public_headers)])
 
 _write_limiter = SlidingWindowLimiter(max_attempts=30, window_seconds=60)
+_view_event_limiter = SlidingWindowLimiter(max_attempts=1, window_seconds=60)
 
 
 def get_write_limiter() -> SlidingWindowLimiter:
     return _write_limiter
+
+
+def get_view_event_limiter() -> SlidingWindowLimiter:
+    return _view_event_limiter
 
 
 def limit_writes(request: Request, token: str) -> None:
@@ -75,12 +81,17 @@ def _task_of(db: Session, link: ShareLink, task_id: UUID) -> Task:
 
 @router.get("", response_model=PublicProject)
 def read_project(
-    token: str, record: bool = Query(default=True), db: Session = Depends(get_db)
+    token: str,
+    request: Request,
+    record: bool = Query(default=True),
+    db: Session = Depends(get_db),
 ) -> PublicProject:
     link = _link(token, db)
     if record:
-        touch_link(db, link, "open", None)
-        db.commit()
+        ip = request.client.host if request.client else "unknown"
+        if get_view_event_limiter().allow_and_record(f"{ip}|{token[:12]}|open"):
+            touch_link(db, link, "open", None)
+            db.commit()
     return build_public_project(db, link)
 
 
@@ -134,6 +145,7 @@ def request_revision(
 def download_deliverable(
     token: str,
     attachment_id: UUID,
+    request: Request,
     db: Session = Depends(get_db),
     storage: FileStorage = Depends(get_storage),
 ) -> StreamingResponse:
@@ -149,6 +161,38 @@ def download_deliverable(
     stored = db.get(StoredFile, att.file_id) if att and att.file_id else None
     if stored is None:
         raise not_found("file")
-    touch_link(db, link, "deliverable", None)
-    db.commit()
+    ip = request.client.host if request.client else "unknown"
+    if get_view_event_limiter().allow_and_record(f"{ip}|{token[:12]}|deliverable|{attachment_id}"):
+        touch_link(db, link, "deliverable", None)
+        db.commit()
     return stream_file(stored, storage, download=True)
+
+
+@router.get("/invoices/{invoice_id}/pdf")
+def download_public_invoice_pdf(
+    token: str,
+    invoice_id: UUID,
+    db: Session = Depends(get_db),
+) -> Response:
+    """인보이스 공개가 켜진 공유 링크에서 발행된 인보이스 PDF를 내려받는다."""
+    link = _link(token, db)
+    if not link.show_invoices:
+        raise not_found("invoice")
+    invoice = db.execute(
+        select(Invoice).where(
+            Invoice.id == invoice_id,
+            Invoice.project_id == link.project_id,
+            Invoice.status == "issued",
+        )
+    ).scalar_one_or_none()
+    if invoice is None or not invoice.snapshot or not invoice.invoice_no:
+        raise not_found("invoice")
+    content = invoice_pdf(invoice.invoice_no, invoice.issue_date, invoice.due_date, invoice.snapshot)
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{invoice.invoice_no}.pdf"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { ApiError } from '../api/client'
+import { messageOf } from '../api/messages'
 import { useProjects } from '../api/projects'
 import {
   usePortfolio,
@@ -13,10 +13,11 @@ import {
 import { Dialog } from '../components/Dialog'
 import { EmptyState, LoadError, Loading } from '../components/ui'
 import { JOB_TYPE_LABELS, formatFullDate } from '../lib/format'
+import { missingPortfolioPublishItems } from '../lib/portfolioReadiness'
 
 const VISIBILITY = { private: '비공개', link: '링크 공유', public: '전체 공개' } as const
 const STATUS = { draft: '초안', ready: '공개 준비됨', archived: '보관' } as const
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : e ? '요청에 실패했어요.' : null)
+const errorText = (e: unknown) => (e ? messageOf(e) : null)
 
 /** 초안을 고쳐 카드로 확정한다 */
 function DraftDialog({ draft, onClose }: { draft: PortfolioDraft; onClose: () => void }) {
@@ -110,12 +111,43 @@ function DraftDialog({ draft, onClose }: { draft: PortfolioDraft; onClose: () =>
 
 function CardEditor({ item, onClose }: { item: Portfolio; onClose: () => void }) {
   const actions = usePortfolioActions()
+  const [prevItem, setPrevItem] = useState(item)
   const [title, setTitle] = useState(item.title)
   const [description, setDescription] = useState(item.description ?? '')
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const patch = (body: Parameters<typeof actions.update.mutate>[0]['body']) =>
-    actions.update.mutate({ id: item.id, body: { ...body, version: item.version } })
+  const [savedMsg, setSavedMsg] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  if (prevItem !== item) {
+    setPrevItem(item)
+    if (title === prevItem.title) setTitle(item.title)
+    if (description === (prevItem.description ?? '')) setDescription(item.description ?? '')
+  }
+
+  const patch = (body: Parameters<typeof actions.update.mutate>[0]['body'], message = '설정을 저장했어요.') => {
+    setSavedMsg(null)
+    actions.update.mutate(
+      { id: item.id, body: { ...body, version: item.version } },
+      { onSuccess: () => setSavedMsg(message) },
+    )
+  }
   const shareUrl = item.share_slug ? `${window.location.origin}/p/${item.share_slug}` : null
+  const missingToPublish = missingPortfolioPublishItems({
+    title,
+    description,
+    status: item.status,
+    quotesCount: item.quotes.length,
+    hasFeedbackConsent: item.feedback_consent_at !== null,
+  })
+  const copyShareUrl = async () => {
+    if (!shareUrl) return
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
 
   return (
     <Dialog
@@ -127,6 +159,7 @@ function CardEditor({ item, onClose }: { item: Portfolio; onClose: () => void })
           <button
             type="button"
             className="btn btn-danger-text"
+            disabled={actions.remove.isPending}
             onClick={() => (confirmDelete ? actions.remove.mutate(item.id, { onSuccess: onClose }) : setConfirmDelete(true))}
           >
             {confirmDelete ? '정말 삭제할까요?' : '카드 삭제'}
@@ -139,7 +172,7 @@ function CardEditor({ item, onClose }: { item: Portfolio; onClose: () => void })
             type="button"
             className="btn btn-primary"
             disabled={!title.trim() || actions.update.isPending}
-            onClick={() => patch({ title: title.trim(), description: description.trim() || null })}
+            onClick={() => patch({ title: title.trim(), description: description.trim() || null }, '저장했어요.')}
           >
             제목·설명 저장
           </button>
@@ -149,24 +182,64 @@ function CardEditor({ item, onClose }: { item: Portfolio; onClose: () => void })
       <div className="stack-sm">
         <label className="field">
           <span className="field-label">제목</span>
-          <input className="input" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
+          <input
+            className="input"
+            value={title}
+            maxLength={100}
+            onChange={(e) => {
+              setTitle(e.target.value)
+              setSavedMsg(null)
+            }}
+          />
         </label>
         <label className="field">
           <span className="field-label">설명</span>
-          <textarea className="input" rows={3} value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} />
+          <textarea
+            className="input"
+            rows={3}
+            value={description}
+            maxLength={2000}
+            onChange={(e) => {
+              setDescription(e.target.value)
+              setSavedMsg(null)
+            }}
+          />
         </label>
 
         <h3 className="list-subhead">공개 설정</h3>
-        <label className="checkbox">
-          <input type="checkbox" checked={item.status === 'ready'} onChange={(e) => patch({ status: e.target.checked ? 'ready' : 'draft' })} />
-          <span>공개할 준비가 됐어요 (체크해야 공개할 수 있어요)</span>
-        </label>
+        <div className="publish-toggle-row">
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={item.status === 'ready'}
+              disabled={actions.update.isPending}
+              onChange={(e) => {
+                const checked = e.target.checked
+                const trimmedTitle = title.trim()
+                const nextDesc = description.trim() || null
+                patch({
+                  status: checked ? 'ready' : 'draft',
+                  ...(checked && trimmedTitle && trimmedTitle !== item.title ? { title: trimmedTitle } : {}),
+                  ...(checked && nextDesc !== (item.description ?? null) ? { description: nextDesc } : {}),
+                })
+              }}
+            />
+            <span>공개할 준비가 됐어요 (체크해야 공개할 수 있어요)</span>
+          </label>
+          {missingToPublish.length > 0 ? (
+            <span className="badge badge-amber badge-wrap" role="status">
+              미입력 필수 항목: {missingToPublish.join(', ')}
+            </span>
+          ) : (
+            <span className="badge badge-green">공개 가능</span>
+          )}
+        </div>
         <label className="field">
           <span className="field-label">공개 범위</span>
           <select
             className="input"
             value={item.visibility}
-            disabled={item.status !== 'ready'}
+            disabled={item.status !== 'ready' || actions.update.isPending}
             onChange={(e) => patch({ visibility: e.target.value as Portfolio['visibility'] })}
           >
             {Object.entries(VISIBILITY).map(([v, l]) => (
@@ -177,19 +250,39 @@ function CardEditor({ item, onClose }: { item: Portfolio; onClose: () => void })
           </select>
         </label>
         {shareUrl && item.visibility !== 'private' && (
-          <input className="input" readOnly value={shareUrl} aria-label="공개 주소" onFocus={(e) => e.currentTarget.select()} />
+          <div className="inline-add">
+            <input className="input" readOnly value={shareUrl} aria-label="공개 주소" onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" className="btn btn-secondary" onClick={() => void copyShareUrl()}>
+              {copied ? '복사했어요' : '복사'}
+            </button>
+          </div>
         )}
         <label className="checkbox">
-          <input type="checkbox" checked={item.show_client_name} onChange={(e) => patch({ show_client_name: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={item.show_client_name}
+            disabled={actions.update.isPending}
+            onChange={(e) => patch({ show_client_name: e.target.checked })}
+          />
           <span>클라이언트명 보여 주기 ({item.client_name}) — 클라이언트 동의를 받은 경우에만 켜 주세요</span>
         </label>
         {item.quotes.length > 0 && (
           <label className="checkbox">
-            <input type="checkbox" checked={item.feedback_consent_at !== null} onChange={(e) => patch({ feedback_consent: e.target.checked })} />
+            <input
+              type="checkbox"
+              checked={item.feedback_consent_at !== null}
+              disabled={actions.update.isPending}
+              onChange={(e) => patch({ feedback_consent: e.target.checked })}
+            />
             <span>피드백 {item.quotes.length}건을 공개해도 된다고 클라이언트에게 동의받았어요 (이름은 익명으로 표시돼요)</span>
           </label>
         )}
         <p className="muted small">금액과 계약 조건은 공개 페이지에 나오지 않아요.</p>
+        {savedMsg && !actions.update.isError && (
+          <p className="alert alert-success" role="status">
+            {savedMsg}
+          </p>
+        )}
         {(actions.update.isError || actions.remove.isError) && (
           <p className="field-error" role="alert">
             {errorText(actions.update.error ?? actions.remove.error)}
@@ -221,8 +314,17 @@ export function PortfolioPage() {
           <p className="page-desc">완료한 프로젝트의 결과물·기간·직군·피드백으로 카드 초안을 만들어요.</p>
         </div>
         <div className="head-actions">
-          <select className="input" value={pick} onChange={(e) => setPick(e.target.value)} aria-label="카드로 만들 프로젝트">
-            <option value="">프로젝트 선택</option>
+          <select
+            className="input"
+            value={pick}
+            disabled={projects.isPending || projects.isError}
+            onChange={(e) => {
+              setPick(e.target.value)
+              makeDraft.reset()
+            }}
+            aria-label="카드로 만들 프로젝트"
+          >
+            <option value="">{projects.isError ? '프로젝트를 불러오지 못했어요' : '프로젝트 선택'}</option>
             {candidates.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -233,7 +335,7 @@ export function PortfolioPage() {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!pick || makeDraft.isPending}
+            disabled={!pick || projects.isError || makeDraft.isPending}
             onClick={() => makeDraft.mutate(pick, { onSuccess: setDraft })}
           >
             카드 초안 만들기
@@ -241,10 +343,20 @@ export function PortfolioPage() {
         </div>
       </div>
 
+      {projects.isError && !portfolio.isError && (
+        <LoadError error={projects.error} onRetry={() => void projects.refetch()} />
+      )}
+
       {portfolio.isPending ? (
         <Loading />
       ) : portfolio.isError ? (
-        <LoadError error={portfolio.error} onRetry={() => void portfolio.refetch()} />
+        <LoadError
+          error={portfolio.error}
+          onRetry={() => {
+            void portfolio.refetch()
+            if (projects.isError) void projects.refetch()
+          }}
+        />
       ) : portfolio.data.items.length === 0 ? (
         <EmptyState title="아직 포트폴리오 카드가 없어요.">
           위에서 프로젝트를 고르면 결과물과 피드백으로 초안을 만들어 줘요. <Link to="/projects">프로젝트 보기</Link>
@@ -271,7 +383,7 @@ export function PortfolioPage() {
         </p>
       )}
       {draft && <DraftDialog draft={draft} onClose={() => setDraft(null)} />}
-      {editingItem && <CardEditor key={editingItem.id + editingItem.version} item={editingItem} onClose={() => setEditing(null)} />}
+      {editingItem && <CardEditor key={editingItem.id} item={editingItem} onClose={() => setEditing(null)} />}
     </>
   )
 }

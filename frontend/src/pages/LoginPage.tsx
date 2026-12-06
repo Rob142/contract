@@ -2,8 +2,14 @@ import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
 import { useLogin } from '../api/auth'
+import { fieldErrorsOf } from '../api/client'
 import { messageOf } from '../api/messages'
 import { TextField } from '../components/Field'
+
+const FIELD_MESSAGES: Record<string, string> = {
+  email: '올바른 이메일 형식이 아니에요.',
+  password: '비밀번호를 입력해 주세요.',
+}
 
 /** 01 로그인. 성공하면 GuestOnly가 ?next 위치로 보낸다. */
 export function LoginPage() {
@@ -12,6 +18,11 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(false)
+
+  const serverErrors = Object.fromEntries(
+    Object.keys(fieldErrorsOf(login.error)).map((field) => [field, FIELD_MESSAGES[field] ?? '값을 확인해 주세요.']),
+  )
+  const formError = login.isError && Object.keys(serverErrors).length === 0 ? messageOf(login.error) : null
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -35,7 +46,11 @@ export function LoginPage() {
         autoComplete="username"
         placeholder="이메일을 입력하세요"
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        onChange={(e) => {
+          setEmail(e.target.value)
+          if (login.error) login.reset()
+        }}
+        error={serverErrors.email}
         required
       />
       <TextField
@@ -44,7 +59,11 @@ export function LoginPage() {
         autoComplete="current-password"
         placeholder="비밀번호를 입력하세요"
         value={password}
-        onChange={(e) => setPassword(e.target.value)}
+        onChange={(e) => {
+          setPassword(e.target.value)
+          if (login.error) login.reset()
+        }}
+        error={serverErrors.password}
         required
       />
 
@@ -53,9 +72,9 @@ export function LoginPage() {
         로그인 상태 유지
       </label>
 
-      {login.isError && (
+      {formError && (
         <div className="alert alert-error" role="alert">
-          {messageOf(login.error)}
+          {formError}
         </div>
       )}
 

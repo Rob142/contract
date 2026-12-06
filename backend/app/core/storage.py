@@ -12,7 +12,12 @@ from pathlib import Path
 from typing import BinaryIO, Protocol
 from uuid import UUID
 
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
 from app.core.config import get_settings
+from app.core.errors import AppError
+from app.db.models import StoredFile, User
 
 CHUNK_SIZE = 1024 * 1024
 
@@ -90,3 +95,21 @@ class LocalFileStorage:
 @lru_cache
 def get_storage() -> FileStorage:
     return LocalFileStorage(get_settings().storage_root)
+
+
+def enforce_user_storage_quota(db: Session, owner_id: UUID, new_bytes: int) -> None:
+    settings = get_settings()
+    limit_bytes = settings.max_user_storage_mb * 1024 * 1024
+    # 소유자 행을 잠가 같은 사용자의 동시 업로드가 한도를 넘기지 못하게 직렬화한다
+    db.execute(select(User.id).where(User.id == owner_id).with_for_update(key_share=True))
+    used = db.execute(
+        select(func.coalesce(func.sum(StoredFile.size_bytes), 0)).where(
+            StoredFile.owner_id == owner_id, StoredFile.deleted_at.is_(None)
+        )
+    ).scalar_one()
+    if int(used) + new_bytes > limit_bytes:
+        raise AppError(
+            413,
+            "storage_quota_exceeded",
+            f"total storage exceeds {settings.max_user_storage_mb}MB",
+        )

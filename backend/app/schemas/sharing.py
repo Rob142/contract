@@ -38,10 +38,35 @@ class LinkAttachmentIn(BaseModel):
     url: str = Field(min_length=1, max_length=2000)
     kind: AttachmentKind = "deliverable"
     task_id: UUID | None = None
+    invoice_id: UUID | None = None
 
     @field_validator("url")
     @classmethod
     def _http_only(cls, v: str) -> str:
+        v = v.strip()
+        if not v.lower().startswith(("http://", "https://")):
+            raise ValueError("url must start with http:// or https://")
+        return v
+
+
+class AttachmentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    kind: AttachmentKind | None = None
+    task_id: UUID | None = None
+    invoice_id: UUID | None = None
+    doc_type: DocType | None = None
+    issued_on: date | None = None
+    amount: Won | None = None
+    memo: str | None = Field(default=None, max_length=1000)
+    url: str | None = Field(default=None, min_length=1, max_length=2000)
+
+    @field_validator("url")
+    @classmethod
+    def _http_only(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
         v = v.strip()
         if not v.lower().startswith(("http://", "https://")):
             raise ValueError("url must start with http:// or https://")
@@ -202,6 +227,7 @@ class PublicContract(BaseModel):
 
 
 class PublicInvoice(BaseModel):
+    id: UUID
     invoice_no: str
     total: Won
     due_date: date | None
@@ -217,6 +243,7 @@ class PublicProject(BaseModel):
     revision: RevisionCounter
     allow_feedback: bool
     tasks: list[PublicTask]
+    deliverables: list[PublicAttachment] = Field(default_factory=list)
     invoices: list[PublicInvoice] | None
     revision_requests: list[RevisionRequestOut]
 

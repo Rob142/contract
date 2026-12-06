@@ -4,9 +4,10 @@
 """
 
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import now_utc
@@ -185,7 +186,15 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         raise not_found("share link")
 
     tasks = (
-        db.execute(select(Task).where(Task.project_id == project.id).order_by(Task.position)).scalars().all()
+        db.execute(
+            select(Task)
+            .where(Task.project_id == project.id)
+            .order_by(
+                case({"todo": 0, "doing": 1, "done": 2}, value=Task.status), Task.position, Task.created_at
+            )
+        )
+        .scalars()
+        .all()
     )
     deliverables = db.execute(
         select(Attachment, StoredFile.id.label("fid"))
@@ -251,7 +260,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         rows = db.execute(
             text(
                 """
-                SELECT b.invoice_no, b.total, b.due_date, b.payment_status
+                SELECT b.invoice_id, b.invoice_no, b.total, b.due_date, b.payment_status
                   FROM v_invoice_balances b
                  WHERE b.project_id = :pid AND b.status = 'issued'
                  ORDER BY b.due_date NULLS LAST, b.invoice_no
@@ -261,6 +270,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         ).mappings()
         invoices = [
             PublicInvoice(
+                id=r["invoice_id"],
                 invoice_no=r["invoice_no"],
                 total=r["total"],
                 due_date=r["due_date"],
@@ -269,10 +279,27 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
             for r in rows
         ]
 
+    progress_pct = (
+        int((Decimal(done * 100) / Decimal(len(tasks))).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        if tasks
+        else None
+    )
+    project_deliverables = [
+        PublicAttachment(
+            id=a.id,
+            title=a.title,
+            url=a.url,
+            has_file=a.file_id is not None,
+            created_at=a.created_at,
+        )
+        for a, _fid in deliverables
+        if a.task_id is None
+    ]
+
     return PublicProject(
         name=project.name,
         job_type=project.job_type,  # type: ignore[arg-type]
-        progress_pct=round(done * 100 / len(tasks)) if tasks else None,
+        progress_pct=progress_pct,
         freelancer_name=owner.issuer_name or owner.name,
         contract=PublicContract(
             contract_amount=project.contract_amount,
@@ -283,6 +310,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         revision=revision_counter(db, project),
         allow_feedback=link.allow_feedback,
         tasks=public_tasks,
+        deliverables=project_deliverables,
         invoices=invoices,
         revision_requests=[RevisionRequestOut.model_validate(r) for r in revision_requests],
     )

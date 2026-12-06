@@ -68,7 +68,11 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
   }
   const termsTotal = terms.reduce((sum, t) => sum + won(t.amount), 0n)
   const carriedTotal = billedOld.reduce((sum, o) => sum + need(o), 0n)
+  const dueBeforeStart = Boolean(draft.project_start_date && dueDate && dueDate < draft.project_start_date)
   const problems: string[] = []
+  if (dueBeforeStart) {
+    problems.push(`최종 납기는 프로젝트 시작일(${formatFullDate(draft.project_start_date!)}) 이후여야 해요.`)
+  }
   if (termsTotal !== won(amount)) problems.push(`단계 합계 ${formatWon(termsTotal.toString())}가 계약 금액 ${formatWon(amount || '0')}와 달라요.`)
   if (carriedTotal > won(amount)) problems.push('새 계약 금액이 이미 청구한 금액보다 적어요. 청구를 취소·재발행해 맞춘 뒤 반영해 주세요.')
   for (const o of billedOld) if (!carry[o.term_id] || !terms.some((t) => t.key === carry[o.term_id])) problems.push(`'${o.label}'을 이어 붙일 새 단계를 골라 주세요.`)
@@ -214,7 +218,13 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
           {draft.payment_terms_text && <p className="muted small">계약서: {draft.payment_terms_text}</p>}
           <div className="form-grid">
             <AmountField label="계약 금액" value={amount} onChange={setAmount} />
-            <TextField label="최종 납기" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            <TextField
+              label="최종 납기"
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              error={dueBeforeStart ? `시작일(${formatFullDate(draft.project_start_date!)}) 이후여야 해요.` : undefined}
+            />
           </div>
           <ul className="term-rows">
             {terms.map((t, i) => {
@@ -312,6 +322,18 @@ export function RevisionPage() {
   if (!contractId) {
     return (
       <EmptyState title="계약서가 연결되지 않은 프로젝트예요.">
+        <Link to={`/projects/${projectId}`} className="btn btn-secondary">
+          프로젝트로 돌아가기
+        </Link>
+      </EmptyState>
+    )
+  }
+  if (contractId && !versionId && contract.isError) {
+    return <LoadError error={contract.error} onRetry={() => void contract.refetch()} />
+  }
+  if (!versionId) {
+    return (
+      <EmptyState title="반영할 계약서 버전을 찾을 수 없어요.">
         <Link to={`/projects/${projectId}`} className="btn btn-secondary">
           프로젝트로 돌아가기
         </Link>

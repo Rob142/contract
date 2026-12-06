@@ -5,6 +5,12 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   dev: '개발자',
   video: '영상 제작자',
   marketing: '마케터',
+  writing: '작가·콘텐츠 작성자',
+  translation: '번역가·통역사',
+  education: '강사·교육 전문가',
+  consulting: '컨설턴트·기획자',
+  photography: '사진가',
+  other: '기타 프리랜서',
 }
 
 export const LLM_MODE_LABELS: Record<LlmMode, string> = {
@@ -41,6 +47,12 @@ export const JOB_TYPE_SHORT: Record<JobType, string> = {
   dev: '개발',
   video: '영상',
   marketing: '마케팅',
+  writing: '글·콘텐츠',
+  translation: '번역·통역',
+  education: '교육',
+  consulting: '컨설팅·기획',
+  photography: '사진',
+  other: '기타',
 }
 
 // ---------------------------------------------------------------- 금액 (십진 문자열 그대로, 부동소수점 금지)
@@ -63,6 +75,13 @@ export function formatWon(value: string | number | null | undefined): string {
 /** 입력란의 금액 문자열에서 숫자만 남긴다 ("1,000,000원" → "1000000") */
 export function digitsOnly(input: string): string {
   return input.replace(/\D/g, '').replace(/^0+(?=\d)/, '')
+}
+
+export const MAX_AMOUNT_DIGITS = 14
+
+/** 금액 입력값을 숫자만으로 정규화하고 최대 자릿수로 자른다. */
+export function normalizeAmountDigits(input: string, maxDigits = MAX_AMOUNT_DIGITS): string {
+  return digitsOnly(input).slice(0, maxDigits)
 }
 
 // ---------------------------------------------------------------- 날짜 (YYYY-MM-DD 문자열을 시간대 변환 없이 다룬다)
@@ -109,4 +128,27 @@ export function daysBetween(a: string, b: string): number {
 /** 사용자 기기 기준 오늘 (YYYY-MM-DD) */
 export function todayIso(): string {
   return localDateOf(new Date().toISOString())
+}
+
+const kstDateFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** 한국 표준시(KST, Asia/Seoul) 기준 오늘 (YYYY-MM-DD) */
+export function todayKstIso(now: Date = new Date()): string {
+  const parts = kstDateFormatter.formatToParts(now)
+  const year = parts.find((p) => p.type === 'year')?.value ?? '0000'
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01'
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01'
+  return `${year}-${month}-${day}`
+}
+
+/** YYYY-MM-DD 날짜에 일수를 더한 YYYY-MM-DD 문자열을 반환한다. */
+export function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = parts(isoDate)
+  const dt = new Date(Date.UTC(y, m - 1, d + days))
+  return dt.toISOString().slice(0, 10)
 }

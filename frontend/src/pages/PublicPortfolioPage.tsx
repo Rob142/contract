@@ -40,7 +40,7 @@ export function PublicPortfolioPage() {
       </div>
       {c.description && (
         <section className="card">
-          <p style={{ whiteSpace: 'pre-wrap' }}>{c.description}</p>
+          <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{c.description}</p>
         </section>
       )}
       {c.assets.length > 0 && (
@@ -68,8 +68,8 @@ export function PublicPortfolioPage() {
           <h2 id="quotes-title" className="card-title">
             클라이언트 한마디
           </h2>
-          {c.quotes.map((q) => (
-            <blockquote key={q.quote}>
+          {c.quotes.map((q, idx) => (
+            <blockquote key={`${idx}-${q.quote}`}>
               &ldquo;{q.quote}&rdquo; <span className="muted small">— {q.author}</span>
             </blockquote>
           ))}

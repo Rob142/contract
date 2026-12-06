@@ -6,12 +6,18 @@
 - 완료: 결과 저장은 run_id가 아직 내 것일 때만 한다. 늦게 끝난 작업자의 결과는 버린다.
 """
 
+import logging
+import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -32,6 +38,44 @@ class LeaseLostError(Exception):
 
 class JobCancelledError(Exception):
     pass
+
+
+@dataclass
+class HeartbeatState:
+    error: BaseException | None = None
+
+
+@contextmanager
+def heartbeat_loop(
+    maker: sessionmaker[Session],
+    job: ClaimedJob,
+    stage: str | None,
+    lease_seconds: int,
+    interval: float = 30.0,
+) -> Iterator[HeartbeatState]:
+    """긴 단일 모델·OCR 호출 동안 별도 짧은 세션으로 점유를 주기적으로 갱신한다."""
+    state = HeartbeatState()
+    stop = threading.Event()
+
+    def _run() -> None:
+        while not stop.wait(interval):
+            try:
+                with maker() as hb_db:
+                    heartbeat(hb_db, job, stage, lease_seconds)
+            except (LeaseLostError, JobCancelledError) as exc:
+                state.error = exc
+                stop.set()
+                return
+            except Exception:
+                logger.warning("background heartbeat failed for job %s", job.id, exc_info=True)
+
+    thread = threading.Thread(target=_run, name=f"hb-{job.id}", daemon=True)
+    thread.start()
+    try:
+        yield state
+    finally:
+        stop.set()
+        thread.join(timeout=2.0)
 
 
 def claim_job(db: Session, kinds: list[str], lease_seconds: int) -> ClaimedJob | None:
