@@ -77,6 +77,7 @@ def register(body: RegisterIn, request: Request, response: Response, db: Session
         preferred_mode=body.preferred_mode,
         issuer_name=body.name.strip(),
         issuer_contact=email,
+        issuer_email=email,
         terms_agreed_at=datetime.now(UTC),
     )
     db.add(user)

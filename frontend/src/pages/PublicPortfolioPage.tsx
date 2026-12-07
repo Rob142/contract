@@ -23,12 +23,16 @@ export function PublicPortfolioPage() {
     )
   }
   const c = card.data
+  const clientVerified = c.quotes.length > 0
   return (
     <main className="app-main client-page">
       <div className="page-head">
         <div>
           <p className="page-eyebrow">
-            {c.freelancer_name} · {JOB_TYPE_LABELS[c.job_type]}
+            {c.freelancer_name} · {JOB_TYPE_LABELS[c.job_type]} ·{' '}
+            <span className={clientVerified ? 'badge badge-green' : 'badge badge-info'}>
+              {clientVerified ? '고객 확인 이력' : '프로젝트 기록 연결'}
+            </span>
           </p>
           <h1 className="page-title">{c.title}</h1>
           <p className="page-desc">

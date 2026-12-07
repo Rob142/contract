@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
+import { actionQueueKey } from '../api/clientService'
 
 const DOMAIN_ERROR_TEXT: Record<string, string> = {
   provider_job_type_required:
@@ -59,6 +60,7 @@ export function ActionForm({
     try {
       await onSubmit(data)
       await Promise.all([
+        qc.invalidateQueries({ queryKey: actionQueueKey }),
         qc.invalidateQueries({ queryKey: ['client-service'] }),
         qc.invalidateQueries({ queryKey: ['projects'] }),
         qc.invalidateQueries({ queryKey: ['dashboard'] }),

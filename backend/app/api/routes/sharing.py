@@ -2,14 +2,17 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.routes.attachments import stream_file
 from app.core.audit import record_audit
 from app.core.clock import now_utc
 from app.core.errors import AppError, not_found
+from app.core.storage import FileStorage, get_storage
 from app.db.models import ExtraQuote, ImagePin, Project, RevisionRequest, TaskFeedback, User, ViewEvent
 from app.db.session import get_db
 from app.schemas.sharing import (
@@ -32,7 +35,13 @@ from app.schemas.sharing import (
     ViewEventOut,
 )
 from app.services.drafts import draft_board
-from app.services.photo import catalog_files, save_catalog, selection_state
+from app.services.photo import (
+    attach_preview_files,
+    catalog_files,
+    get_preview_file,
+    save_catalog,
+    selection_state,
+)
 from app.services.projects import get_owned_project, get_owned_task
 from app.services.sharing import (
     active_link,
@@ -263,6 +272,41 @@ def update_photo_sources(
     files = save_catalog(db, project, body.raw)
     db.commit()
     return {"files": files}
+
+
+@router.post("/projects/{project_id}/photo-sources/previews", status_code=201, response_model=PhotoCatalogOut)
+def upload_photo_previews(
+    project_id: UUID,
+    files: list[UploadFile] = File(...),
+    source: str = Form(default="원본", max_length=120),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: FileStorage = Depends(get_storage),
+) -> dict:
+    """셀렉용 경량 미리보기 이미지를 올려 원본 카탈로그에 연결한다."""
+    project = get_owned_project(db, user.id, project_id, lock=True)
+    try:
+        updated, replaced_keys = attach_preview_files(db, project, user.id, source, files, storage)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    for key in replaced_keys:
+        storage.delete(key)
+    return {"files": updated}
+
+
+@router.get("/projects/{project_id}/photo-sources/{source_id}/preview", response_class=StreamingResponse)
+def read_photo_preview(
+    project_id: UUID,
+    source_id: UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: FileStorage = Depends(get_storage),
+) -> StreamingResponse:
+    get_owned_project(db, user.id, project_id)
+    stored = get_preview_file(db, project_id, source_id)
+    return stream_file(stored, storage, download=False)
 
 
 @router.get("/projects/{project_id}/selection", response_model=SelectionState)

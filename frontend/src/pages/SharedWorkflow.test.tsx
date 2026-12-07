@@ -1,4 +1,5 @@
 import { CollaborationInbox } from '../components/CollaborationInbox'
+import { DealEnginePanel } from '../components/DealEnginePanel'
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
@@ -212,6 +213,298 @@ describe('paired project actions', () => {
     expect(html).toContain('#1 결제 모듈 개발')
     expect(html).toContain('범위 내 버그 작업 등록')
     expect(html).toContain('추가 변경 합의 제안')
+  })
+
+  it('allows non-approver with can_review to see delivery approval controls and can_terms to accept extra quotes', () => {
+    const qc = setup(false)
+    qc.setQueryData(['client-service', '/projects/project'], {
+      ...shared,
+      owner: false,
+      can_approve: false,
+      can_review: true,
+      can_terms: true,
+      can_finance: true,
+      deliveries: [
+        {
+          id: 'ver-1',
+          delivery_id: 'del-1',
+          title: '결제 모듈 납품',
+          seq: 1,
+          state: 'pending',
+          current: true,
+          due_date: null,
+          created_at: '2026-12-06T00:00:00Z',
+          payload: { note: 'v1', attachments: [], tasks: [], professional_records: [] },
+          events: [],
+        },
+      ],
+      extra_quotes: [
+        {
+          id: 'eq-1',
+          title: '긴급 추가 기능',
+          description: '결제 옵션 추가',
+          amount: '200000',
+          accepted: false,
+        },
+      ],
+    })
+    const delivHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/client/projects/project?tab=deliveries']}>
+          <ClientProjectView id="project" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(delivHtml).toContain('v1 승인')
+    expect(delivHtml).toContain('수정 요청 제출 · 1회 기록')
+
+    const finHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/client/projects/project?tab=finance']}>
+          <ClientProjectView id="project" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(finHtml).toContain('추가 견적 수락')
+  })
+
+  it('renders external PO conflict controls, freelancer recovery approval, manager-only matrix, and AI item selection', () => {
+    const baseEngine = {
+      project_id: 'project',
+      project_name: '공동 프로젝트',
+      job_type: 'dev',
+      specialty: null,
+      viewer_permissions: {
+        is_owner: true,
+        can_manage: false,
+        can_review: false,
+        can_terms: false,
+        can_finance: true,
+      },
+      active_scope_version_id: 'sv-1',
+      scope_versions: [
+        {
+          id: 'sv-1',
+          seq: 1,
+          source_kind: 'quote_acceptance',
+          source_id: null,
+          status: 'active',
+          total_amount: '1000000',
+          included_revisions: 2,
+          due_date: null,
+          client_due_date: null,
+          scope_summary: '기본 개발',
+          exclusions: '',
+          payment_summary: '50/50',
+          rate_plan: {},
+          external_source_ref: 'PO-2026-01',
+          accepted_by: null,
+          accepted_at: null,
+          created_at: '2026-12-06T00:00:00Z',
+        },
+      ],
+      obligations: [],
+      change_proposals: [],
+      entitlements: [
+        {
+          id: 'ent-1',
+          seq: 1,
+          kind: 'deposit',
+          label: '선금 (50%)',
+          amount: '500000',
+          due_date: null,
+          obligation_id: null,
+          payment_term_id: null,
+          extra_quote_id: null,
+          change_proposal_id: null,
+          professional_record_id: null,
+          conflict_status: 'blocked_external_conflict',
+          conflict_note: 'PO 금액 불일치',
+          external_conflict_amount: '450000',
+          billed_amount: '0',
+          drafted_amount: '0',
+          remaining_amount: '500000',
+          eligibility_status: 'blocked',
+          block_reasons: [
+            {
+              code: 'external_conflict',
+              message: '외부 발주서와 금액이 충돌합니다',
+              actor_side: 'both',
+              target_id: 'ent-1',
+            },
+          ],
+          created_at: '2026-12-06T00:00:00Z',
+        },
+      ],
+      states: {
+        lifecycle: 'active',
+        work_closed_at: null,
+        settlement_closed_at: null,
+        closure_reason: null,
+        closure_note: '',
+        derived_flags: {
+          materials_missing: false,
+          awaiting_review: false,
+          pending_changes: false,
+          external_conflict: true,
+          unbilled: true,
+          receivable_outstanding: false,
+          overdue_review: false,
+        },
+        money_summary: {
+          contract_total: '1000000',
+          eligible_to_bill_total: '0',
+          blocked_total: '500000',
+          paid_total: '0',
+          receivable_total: '0',
+        },
+      },
+      members: [
+        {
+          user_id: 'u-client',
+          name: '김검수',
+          email: 'rev@example.test',
+          workspace_role: 'member',
+          approver: false,
+          can_comment: true,
+          can_review: true,
+          can_terms: false,
+          can_finance: false,
+        },
+      ],
+    }
+
+    const qc = setup(true)
+    qc.setQueryData(['deal-engine', 'project'], baseEngine)
+    qc.setQueryData(['project-recovery', 'project'], [
+      {
+        id: 'rec-1',
+        project_id: 'project',
+        workspace_id: 'workspace',
+        requested_by_name: '대표님',
+        proposed_manager_id: 'u-rep',
+        proposed_manager_name: '이후임',
+        reason: '기존 담당자 퇴사',
+        status: 'pending',
+        decided_at: null,
+        created_at: '2026-12-06T00:00:00Z',
+      },
+    ])
+    qc.setQueryData(['ai-drafts', 'project'], {
+      ai_external_enabled: false,
+      ai_call_budget: 20,
+      ai_calls_used: 0,
+      drafts: [
+        {
+          id: 'dr-1',
+          project_id: 'project',
+          event_kind: 'feedback_scope_triage',
+          source_scope_version_id: 'sv-1',
+          source_delivery_version_id: null,
+          status: 'suggested',
+          mode: 'rule_fallback',
+          summary: '피드백 2건 분류',
+          items: [
+            {
+              id: 'it-1',
+              title: '버튼 정렬 수정',
+              classification: 'in_scope_task',
+              rationale: '범위 내 수정',
+              source_ref: 'v1',
+              selected: true,
+            },
+            {
+              id: 'it-2',
+              title: '간편결제 추가',
+              classification: 'out_of_scope_change',
+              rationale: '추가 협의 후보',
+              source_ref: 'v1',
+              selected: true,
+            },
+          ],
+          citations: [],
+          created_at: '2026-12-06T00:00:00Z',
+        },
+      ],
+    })
+
+    // 1) Billing tab shows external conflict record + resolve actions
+    const billingHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <DealEnginePanel projectId="project" initialSubTab="billing" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(billingHtml).toContain('+ 외부 금액 충돌 기록')
+    expect(billingHtml).toContain('합의 금액 유지')
+    expect(billingHtml).toContain('외부 금액 채택')
+
+    // 2) Closure tab shows freelancer manager recovery approval controls
+    const closureHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <DealEnginePanel projectId="project" initialSubTab="closure" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(closureHtml).toContain('담당자 복구 요청 1건')
+    expect(closureHtml).toContain('후임 담당자: 이후임')
+    expect(closureHtml).toContain('복구 승인')
+
+    // 3) AI tab shows per-item selection checkboxes and inline edit button
+    const aiHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <DealEnginePanel projectId="project" initialSubTab="ai" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(aiHtml).toContain('버튼 정렬 수정 반영 선택')
+    expect(aiHtml).toContain('선택한 2건 반영')
+    expect(aiHtml).toContain('문구 편집')
+
+    // 4) Non-manager client with can_terms=true has disabled permission matrix checkboxes; manager has enabled checkboxes
+    const qcNonMgr = setup(false)
+    qcNonMgr.setQueryData(['deal-engine', 'project'], {
+      ...baseEngine,
+      viewer_permissions: {
+        is_owner: false,
+        can_manage: false,
+        can_review: false,
+        can_terms: true,
+        can_finance: true,
+      },
+    })
+    const nonMgrHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qcNonMgr}>
+        <MemoryRouter>
+          <DealEnginePanel projectId="project" initialSubTab="closure" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(nonMgrHtml).toMatch(/aria-label="김검수 검수 권한"[^>]*disabled=""/)
+
+    const qcMgr = setup(false)
+    qcMgr.setQueryData(['deal-engine', 'project'], {
+      ...baseEngine,
+      viewer_permissions: {
+        is_owner: false,
+        can_manage: true,
+        can_review: false,
+        can_terms: false,
+        can_finance: true,
+      },
+    })
+    const mgrHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qcMgr}>
+        <MemoryRouter>
+          <DealEnginePanel projectId="project" initialSubTab="closure" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(mgrHtml).toMatch(/aria-label="김검수 검수 권한"/)
+    expect(mgrHtml).not.toMatch(/aria-label="김검수 검수 권한"[^>]*disabled=""/)
   })
 })
 

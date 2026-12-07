@@ -13,6 +13,7 @@ import {
   type SelectionState,
 } from '../api/sharing'
 import { PinnedImage, type PinMark } from '../components/PinnedImage'
+import { PhotoPreviewGallery } from '../components/PhotoPreviewGallery'
 import { EmptyState, Loading, ProgressBar } from '../components/ui'
 import { useNoIndex } from '../lib/useNoIndex'
 import { formatFullDate, formatWon } from '../lib/format'
@@ -440,6 +441,22 @@ function SelectionBlock({
   const preview = checkedRaw === raw && !actions.selectionPreview.isPending ? actions.selectionPreview.data : null
   const { included, current } = state
   const overBy = preview?.over ?? 0
+  const catalogFiles = sources.data?.files ?? []
+  const rawTokens = raw
+    .split(/[\n,]+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+  const rawTokenSet = new Set(rawTokens)
+  const toggleChipFile = (fullLabel: string) => {
+    const next = rawTokenSet.has(fullLabel)
+      ? rawTokens.filter((t) => t !== fullLabel)
+      : [...rawTokens, fullLabel]
+    setRaw(next.join(', '))
+    setCheckedRaw('')
+    actions.selectionPreview.reset()
+    setSent(false)
+    setOverConfirmed(false)
+  }
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -485,8 +502,18 @@ function SelectionBlock({
         </p>
       )}
       <form className="stack-sm" onSubmit={submit}>
+        {catalogFiles.length > 0 && (
+          <PhotoPreviewGallery
+            files={catalogFiles}
+            previewUrlOf={(id) => `/api/v1/public/p/${token}/photo-sources/${id}/preview`}
+            included={included}
+            selectedLabels={rawTokenSet}
+            selectable
+            onToggle={toggleChipFile}
+          />
+        )}
         <textarea
-          className="input"
+          className="input mono-num"
           rows={3}
           value={raw}
           onChange={(e) => {

@@ -18,7 +18,7 @@ from app.api.routes.attachments import stream_file
 from app.core.audit import record_audit
 from app.core.clock import today
 from app.core.config import get_settings
-from app.core.errors import AppError, conflict, not_found
+from app.core.errors import AppError, conflict, error_body, not_found
 from app.core.idempotency import require_idempotency_key, run_idempotent
 from app.core.security import new_session_token, token_digest
 from app.core.storage import FileStorage, get_storage
@@ -69,6 +69,7 @@ from app.schemas.client_service import (
     QuoteIn,
     QuoteJobTypeConfirmIn,
     ReviewIn,
+    ReviewInviteIn,
     WorkspaceIn,
 )
 from app.schemas.sharing import DraftBoard, DraftChoiceOut, DraftChooseIn, PinsIn, RevisionRequestOut
@@ -77,6 +78,7 @@ from app.services.client_service import (
     check_approver,
     member,
     project_access,
+    project_grant,
     project_out,
     require_manager,
     required,
@@ -206,6 +208,9 @@ def invite_out(i: ClientInvitation) -> dict[str, Any]:
         id=i.id,
         email=i.email,
         role=i.role,
+        invite_kind=i.invite_kind,
+        project_id=i.project_id,
+        grant_can_review=i.grant_can_review,
         expires_at=i.expires_at,
         used_at=i.used_at,
         revoked_at=i.revoked_at,
@@ -214,18 +219,24 @@ def invite_out(i: ClientInvitation) -> dict[str, Any]:
 
 
 def make_invite(
-    db: Db, user: User, body: InviteIn, wid: UUID | None = None, pid: UUID | None = None
+    db: Db, user: User, body: InviteIn | ReviewInviteIn, wid: UUID | None = None, pid: UUID | None = None
 ) -> dict[str, Any]:
     if body.send_email:
         raise AppError(409, "mail_not_connected", "이메일 발송은 화면 검수 후 연결합니다")
     token = new_session_token()
+    if isinstance(body, ReviewInviteIn):
+        kind, role, can_review = "project_review", "member", body.can_review
+    else:
+        kind = "project_connection" if pid is not None else "workspace_membership"
+        role, can_review = body.role, False
     i = ClientInvitation(
         creator_id=user.id,
         workspace_id=wid,
         project_id=pid,
         email=body.email.lower(),
-        role=body.role,
-        invite_kind="project_connection" if (pid and not wid) else "workspace_membership",
+        role=role,
+        invite_kind=kind,
+        grant_can_review=can_review,
         token_hash=token_digest(token),
         expires_at=datetime.now(UTC) + timedelta(days=3),
     )
@@ -249,7 +260,10 @@ def invitations(wid: UUID, user: User = Depends(get_current_user), db: Db = Depe
         invite_out(i)
         for i in db.scalars(
             select(ClientInvitation)
-            .where(ClientInvitation.workspace_id == wid)
+            .where(
+                ClientInvitation.workspace_id == wid,
+                ClientInvitation.invite_kind == "workspace_membership",
+            )
             .order_by(ClientInvitation.created_at.desc())
         )
     ]
@@ -267,12 +281,61 @@ def project_invite(
     return make_invite(db, user, body, pid=pid)
 
 
+@router.post("/projects/{pid}/review-invitations", status_code=201)
+def create_review_invite(
+    pid: UUID, body: ReviewInviteIn, user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> dict[str, Any]:
+    link = db.scalar(select(ClientProjectLink).where(ClientProjectLink.project_id == pid))
+    if link is None:
+        project = db.get(Project, pid)
+        if project is not None and project.owner_id == user.id:
+            fail("고객 공간에 연결된 프로젝트에서만 검수 참여를 초대할 수 있습니다")
+        raise not_found("project")
+    db.scalar(select(Workspace).where(Workspace.id == link.workspace_id).with_for_update(key_share=True))
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
+    link = require_manager(db, pid, user.id)
+    return make_invite(db, user, body, wid=link.workspace_id, pid=pid)
+
+
+@router.get("/projects/{pid}/review-invitations")
+def review_invitations(
+    pid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> list[dict[str, Any]]:
+    link = require_manager(db, pid, user.id)
+    return [
+        invite_out(i)
+        for i in db.scalars(
+            select(ClientInvitation)
+            .where(
+                ClientInvitation.invite_kind == "project_review",
+                ClientInvitation.project_id == pid,
+                ClientInvitation.workspace_id == link.workspace_id,
+            )
+            .order_by(ClientInvitation.created_at.desc())
+        )
+    ]
+
+
 @router.delete("/invitations/{iid}")
 def revoke_invite(iid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> dict:
+    pid = db.scalar(select(ClientInvitation.project_id).where(ClientInvitation.id == iid))
+    if pid is not None:
+        db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     i = db.scalar(select(ClientInvitation).where(ClientInvitation.id == iid).with_for_update())
     if i is None:
         raise not_found("invitation")
-    if i.workspace_id:
+    if i.invite_kind == "project_review":
+        if i.project_id is None:
+            raise not_found("invitation")
+        try:
+            link = require_manager(db, i.project_id, user.id)
+        except AppError as exc:
+            if exc.status_code == 404:
+                raise not_found("invitation") from exc
+            raise
+        if link.workspace_id != i.workspace_id:
+            raise not_found("invitation")
+    elif i.workspace_id:
         member(db, i.workspace_id, user.id, manage=True)
     elif i.creator_id != user.id:
         raise not_found("invitation")
@@ -296,39 +359,138 @@ class InvitePreviewIn(BaseModel):
     token: str = Field(min_length=8, max_length=200)
 
 
-@router.post("/invitations/preview")
+def _review_invite_link(db: Db, i: ClientInvitation) -> ClientProjectLink | None:
+    return db.scalar(
+        select(ClientProjectLink)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == ClientProjectLink.workspace_id)
+        .join(ClientProjectMember, ClientProjectMember.link_id == ClientProjectLink.id)
+        .where(
+            ClientProjectLink.project_id == i.project_id,
+            ClientProjectLink.workspace_id == i.workspace_id,
+            WorkspaceMember.user_id == i.creator_id,
+            WorkspaceMember.role.in_(("owner", "admin")),
+            ClientProjectMember.user_id == i.creator_id,
+            ClientProjectMember.can_manage.is_(True),
+        )
+    )
+
+
+def _recipient_workspace_member(db: Db, wid: UUID, user_id: UUID) -> WorkspaceMember | None:
+    return db.scalar(
+        select(WorkspaceMember).where(WorkspaceMember.workspace_id == wid, WorkspaceMember.user_id == user_id)
+    )
+
+
+def _invite_preview_revision(
+    db: Db, i: ClientInvitation, user: User, review_link: ClientProjectLink | None = None
+) -> str:
+    extra = ""
+    if i.workspace_id is not None:
+        wm = _recipient_workspace_member(db, i.workspace_id, user.id)
+        extra = wm.role if wm is not None else "none"
+        if i.invite_kind == "project_review":
+            grant = project_grant(db, review_link.id, user.id) if review_link else None
+            grant_state = (
+                (grant.id, grant.can_review, grant.can_terms, grant.can_finance, grant.can_manage)
+                if grant else None
+            )
+            link_state = (review_link.id, review_link.approver_id) if review_link else None
+            extra = f"{extra}:{i.grant_can_review}:{link_state}:{grant_state}"
+    elif i.project_id is not None:
+        linked = bool(
+            db.scalar(select(ClientProjectLink.id).where(ClientProjectLink.project_id == i.project_id))
+        )
+        extra = "linked" if linked else "unlinked"
+    rev_src = (
+        f"{i.id}:{i.invite_kind}:{i.workspace_id}:{i.project_id}:{i.role}:{i.expires_at.isoformat()}:{extra}"
+    )
+    return hashlib.sha256(rev_src.encode()).hexdigest()[:16]
+
+
+def _accepted_invite_still_accessible(
+    db: Db, i: ClientInvitation, user: User, now: datetime
+) -> UUID | None:
+    """D1: Return destination workspace_id only if same acceptor still holds active access within 30 days."""
+    if i.used_at is None or i.revoked_at is not None or i.accepted_user_id != user.id:
+        return None
+    if i.created_at < now - timedelta(days=30):
+        return None
+    wid = i.accepted_workspace_id or i.workspace_id
+    if wid is None:
+        return None
+    if _recipient_workspace_member(db, wid, user.id) is None:
+        return None
+    if i.project_id is not None:
+        link = db.scalar(
+            select(ClientProjectLink).where(
+                ClientProjectLink.project_id == i.project_id,
+                ClientProjectLink.workspace_id == wid,
+            )
+        )
+        if link is None:
+            return None
+        if project_grant(db, link.id, user.id) is None:
+            return None
+    return wid
+
+
+def _invitation_error(exc: AppError) -> JSONResponse:
+    return JSONResponse(
+        error_body(exc.code, exc.message, exc.details),
+        status_code=exc.status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _unavailable_invitation() -> JSONResponse:
+    return _invitation_error(not_found("invitation"))
+
+
+@router.post("/invitations/preview", response_model=dict[str, Any])
 def preview_invite(
     body: InvitePreviewIn,
     response: Response,
     user: User = Depends(get_current_user),
     db: Db = Depends(get_db),
-) -> dict[str, Any]:
+) -> dict[str, Any] | JSONResponse:
     """E2: Authenticated pre-accept invite preview with minimal safe metadata & anti-enumeration."""
     response.headers["Cache-Control"] = "no-store"
     i = db.scalar(select(ClientInvitation).where(ClientInvitation.token_hash == token_digest(body.token)))
     now = datetime.now(UTC)
-    if i is None or i.revoked_at is not None or i.expires_at <= now:
-        raise not_found("invitation")
+    if i is None or i.revoked_at is not None:
+        return _unavailable_invitation()
 
-    email_matches = i.email.casefold() == user.email.casefold()
     if i.used_at is not None:
-        if i.accepted_user_id == user.id:
+        accessible_wid = _accepted_invite_still_accessible(db, i, user, now)
+        if accessible_wid is not None:
             return dict(
                 status="already_accepted",
                 invite_kind=i.invite_kind,
-                workspace_id=i.accepted_workspace_id or i.workspace_id,
+                workspace_id=accessible_wid,
                 project_id=i.project_id,
                 email_matches=True,
                 requires_email_verification=False,
             )
-        raise not_found("invitation")
+        return _unavailable_invitation()
 
-    if not email_matches:
-        raise not_found("invitation")
+    if i.expires_at <= now or i.email.casefold() != user.email.casefold():
+        return _unavailable_invitation()
+
+    review_link = None
+    if i.invite_kind == "project_review":
+        review_link = _review_invite_link(db, i)
+        if review_link is None:
+            return _unavailable_invitation()
+    try:
+        _require_verified_email_for_new_grant(user)
+    except AppError as exc:
+        return _invitation_error(exc)
 
     inviter = db.get(User, i.creator_id)
     ws = db.get(Workspace, i.workspace_id) if i.workspace_id else None
     proj = db.get(Project, i.project_id) if i.project_id else None
+    if review_link is not None and (ws is None or proj is None):
+        return _unavailable_invitation()
     eligible_workspaces: list[dict[str, Any]] = []
     if i.workspace_id is None:
         for w, wm in db.execute(
@@ -342,12 +504,8 @@ def preview_invite(
         ):
             eligible_workspaces.append(dict(id=w.id, name=w.name, role=wm.role))
 
-    needs_verif = bool(
-        get_settings().require_email_verification_for_new_grants and not user.email_verified
-    )
-    rev_src = f"{i.id}:{i.invite_kind}:{i.workspace_id}:{i.project_id}:{i.role}:{i.expires_at.isoformat()}"
-    preview_revision = hashlib.sha256(rev_src.encode()).hexdigest()[:16]
-    return dict(
+    preview_revision = _invite_preview_revision(db, i, user, review_link)
+    result: dict[str, Any] = dict(
         status="pending",
         invite_kind=i.invite_kind,
         role=i.role,
@@ -358,50 +516,115 @@ def preview_invite(
         target_project_name=proj.name if proj else None,
         expires_at=i.expires_at,
         email_matches=True,
-        requires_email_verification=needs_verif,
+        requires_email_verification=False,
         preview_revision=preview_revision,
         eligible_workspaces=eligible_workspaces,
     )
+    if review_link is not None:
+        wm = _recipient_workspace_member(db, review_link.workspace_id, user.id)
+        can_comment = wm is None or wm.role != "viewer"
+        result.update(
+            selection_required=False,
+            granted_permissions=dict(
+                can_comment=can_comment,
+                can_review=can_comment and i.grant_can_review,
+                can_terms=False,
+                can_finance=False,
+            ),
+        )
+    return result
 
 
-@router.post("/invitations/accept")
-def accept_invite(body: AcceptIn, user: User = Depends(get_current_user), db: Db = Depends(get_db)) -> dict:
-    _require_verified_email_for_new_grant(user)
+@router.post("/invitations/accept", response_model=dict[str, Any])
+def accept_invite(
+    body: AcceptIn, user: User = Depends(get_current_user), db: Db = Depends(get_db)
+) -> dict[str, Any] | JSONResponse:
+    token_hash = token_digest(body.token)
+    target = db.execute(
+        select(ClientInvitation.id, ClientInvitation.workspace_id, ClientInvitation.project_id)
+        .where(ClientInvitation.token_hash == token_hash)
+    ).one_or_none()
+    if target is None:
+        return _unavailable_invitation()
+
+    # Serialize membership changes first, then match project deletion's parent-before-child lock order.
+    wid = target.workspace_id or body.workspace_id
+    if wid is not None:
+        db.scalar(select(Workspace.id).where(Workspace.id == wid).with_for_update())
+    project = None
+    if target.project_id is not None:
+        project = db.scalar(select(Project).where(Project.id == target.project_id).with_for_update())
+        if project is None:
+            return _unavailable_invitation()
     i = db.scalar(
         select(ClientInvitation)
-        .where(ClientInvitation.token_hash == token_digest(body.token))
+        .where(ClientInvitation.id == target.id, ClientInvitation.token_hash == token_hash)
         .with_for_update()
     )
-    if (
-        i is None
-        or i.used_at
-        or i.revoked_at
-        or i.expires_at <= datetime.now(UTC)
-        or i.email.casefold() != user.email.casefold()
+    now = datetime.now(UTC)
+    if i is None or i.revoked_at is not None:
+        return _unavailable_invitation()
+    if i.used_at is not None:
+        accessible_wid = _accepted_invite_still_accessible(db, i, user, now)
+        if accessible_wid is not None:
+            receipt: dict[str, Any] = dict(
+                workspace_id=accessible_wid, project_id=i.project_id, already_accepted=True
+            )
+            if i.invite_kind == "project_review":
+                receipt["invite_kind"] = i.invite_kind
+            return receipt
+        return _unavailable_invitation()
+    if i.expires_at <= now or i.email.casefold() != user.email.casefold():
+        return _unavailable_invitation()
+    review_link = None
+    if i.invite_kind == "project_review":
+        review_link = _review_invite_link(db, i)
+        if project is None or review_link is None:
+            return _unavailable_invitation()
+    _require_verified_email_for_new_grant(user)
+    if review_link is not None and project is not None:
+        if body.preview_revision is None:
+            raise conflict("invitation_confirmation_required", "초대 정보를 먼저 확인한 뒤 수락해 주세요.")
+        if project.owner_id == user.id:
+            fail("자신의 프로젝트를 클라이언트로 수락할 수 없습니다")
+    if body.preview_revision is not None and body.preview_revision != _invite_preview_revision(
+        db, i, user, review_link
     ):
-        raise not_found("invitation")
-    wid = i.workspace_id or body.workspace_id
+        raise conflict(
+            "invitation_changed",
+            "초대 상태나 권한 정보가 변경되었습니다. 최신 정보를 다시 확인한 뒤 수락해 주세요.",
+        )
     if wid is None:
         fail("연결할 워크스페이스를 선택하세요")
-    db.scalar(select(Workspace).where(Workspace.id == wid).with_for_update())
     if i.workspace_id:
-        existing = db.scalar(
-            select(WorkspaceMember).where(
-                WorkspaceMember.workspace_id == wid, WorkspaceMember.user_id == user.id
-            )
-        )
+        existing = _recipient_workspace_member(db, wid, user.id)
         if existing is None:
             db.add(WorkspaceMember(workspace_id=wid, user_id=user.id, role=i.role))
+        if review_link is not None:
+            can_review = i.grant_can_review and (existing is None or existing.role != "viewer")
+            grant = project_grant(db, review_link.id, user.id)
+            if grant is None:
+                db.add(
+                    ClientProjectMember(
+                        link_id=review_link.id,
+                        user_id=user.id,
+                        can_review=can_review,
+                        can_finance=False,
+                        can_terms=False,
+                        can_manage=False,
+                    )
+                )
+            else:
+                grant.can_review = grant.can_review or can_review
     else:
         member(db, wid, user.id, manage=True)
-        p = db.scalar(select(Project).where(Project.id == i.project_id).with_for_update())
-        if p is None:
-            raise not_found("project")
-        if p.owner_id == user.id:
+        if project is None:
+            return _unavailable_invitation()
+        if project.owner_id == user.id:
             fail("자신의 프로젝트를 클라이언트로 수락할 수 없습니다")
-        if db.scalar(select(ClientProjectLink.id).where(ClientProjectLink.project_id == p.id)):
+        if db.scalar(select(ClientProjectLink.id).where(ClientProjectLink.project_id == project.id)):
             fail("이미 연결된 프로젝트입니다")
-        link = ClientProjectLink(project_id=p.id, workspace_id=wid, approver_id=user.id)
+        link = ClientProjectLink(project_id=project.id, workspace_id=wid, approver_id=user.id)
         db.add(link)
         db.flush()
         db.add(
@@ -417,6 +640,8 @@ def accept_invite(body: AcceptIn, user: User = Depends(get_current_user), db: Db
     i.accepted_user_id = user.id
     i.accepted_workspace_id = wid
     db.commit()
+    if review_link is not None:
+        return dict(workspace_id=wid, project_id=i.project_id, invite_kind=i.invite_kind)
     return dict(workspace_id=wid, project_id=i.project_id)
 
 
@@ -460,8 +685,8 @@ def grant_project(
 ) -> dict:
     # same lock as reviews: an approver cannot be changed concurrently with a decision
     db.scalar(select(Project).where(Project.id == pid).with_for_update())
-    _require_verified_email_for_new_grant(user)
     link = require_manager(db, pid, user.id)
+    _require_verified_email_for_new_grant(user)
     target = member(db, link.workspace_id, body.user_id)
     if (body.approver or body.can_review or body.can_terms) and target.role == "viewer":
         fail("열람자는 검수·합의·승인 권한을 가질 수 없습니다")
@@ -481,8 +706,10 @@ def grant_project(
         db.add(grant)
     else:
         grant.can_finance = body.can_finance
-        grant.can_review = body.can_review or body.approver
-        grant.can_terms = body.can_terms or body.approver
+        if body.approver or "can_review" in body.model_fields_set:
+            grant.can_review = body.can_review or body.approver
+        if body.approver or "can_terms" in body.model_fields_set:
+            grant.can_terms = body.can_terms or body.approver
     if body.approver:
         link.approver_id = body.user_id
     elif link.approver_id == body.user_id:
@@ -809,7 +1036,12 @@ def accept_extra(qid: UUID, user: User = Depends(get_current_user), db: Db = Dep
     _, link, _ = project_access(db, q.project_id, user.id, write=True, finance=True)
     if link is None:
         raise not_found("quote")
-    check_approver(db, link, user.id)
+    if not has_project_permission(db, link, user.id, "terms"):
+        raise AppError(
+            403,
+            "terms_permission_required",
+            "조건·비용 합의 권한(terms)이 있는 담당자만 추가 견적을 수락할 수 있습니다.",
+        )
     if not db.scalar(select(ClientExtraAcceptance.id).where(ClientExtraAcceptance.quote_id == qid)):
         db.add(
             ClientExtraAcceptance(

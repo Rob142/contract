@@ -1,14 +1,42 @@
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence, motion } from 'motion/react'
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  ChevronRight,
+  Clock,
+  Copy,
+  FileUp,
+  FolderKanban,
+  Plus,
+  Sparkles,
+  Wallet,
+  X,
+} from 'lucide-react'
 
 import type { User } from '../api/auth'
+import { api } from '../api/client'
 import { useCS } from '../api/clientService'
 import { useActionQueue } from '../api/dealEngine'
-import { useDashboard, type Dashboard } from '../api/projects'
-import { PersonalCalendar } from '../components/PersonalCalendar'
+import { keys, useDashboard, type Dashboard } from '../api/projects'
 import { NewProjectDialog } from '../components/ProjectForm'
 import { EmptyState, LoadError, Loading, ProgressBar } from '../components/ui'
-import { displayName, formatMonthDay, formatShortDate, formatWon, todayLine } from '../lib/format'
+import { WeeklyScheduleCard } from '../components/WeeklyScheduleCard'
+import { mergeUnifiedActions, todoPath, type InboxRow, type UnifiedActionItem } from '../lib/actionSummary'
+import {
+  JOB_TYPE_LABELS,
+  daysBetween,
+  displayName,
+  formatMonthDay,
+  formatWon,
+  todayLine,
+} from '../lib/format'
+import { showToast } from '../lib/toast'
+
+export { todoPath }
 
 const PAYMENT_STATUS: Record<Dashboard['invoices'][number]['payment_status'], string> = {
   unpaid: '미입금',
@@ -16,251 +44,379 @@ const PAYMENT_STATUS: Record<Dashboard['invoices'][number]['payment_status'], st
   paid: '완납',
 }
 
-type Todo = Dashboard['todos'][number]
-
-/** 할 일의 target을 실제 화면 경로로 바꾼다 */
-export function todoPath(t: Todo): string {
-  switch (t.target) {
-    case 'contract':
-      return `/contracts/${t.target_id}`
-    case 'contract_project':
-      return `/contracts/${t.target_id}/project`
-    case 'invoice':
-      return `/invoices/${t.target_id}`
-    case 'invoice_new':
-      return `/invoices/new?project=${t.target_id}`
-    case 'project':
-      return t.kind === 'client_revision' || t.kind === 'client_feedback'
-        ? `/projects/${t.target_id}?section=share`
-        : `/projects/${t.target_id}`
-    case 'project_revision':
-      return `/projects/${t.target_id}/revise`
+const ONBOARDING_DISMISS_KEY = 'fh-onboarding-dismissed'
+function loadOnboardingDismissed(): boolean {
+  try {
+    return localStorage.getItem(ONBOARDING_DISMISS_KEY) === '1'
+  } catch {
+    return false
   }
 }
 
-const TODO_BADGE: Record<Todo['tone'], string> = {
-  warning: 'badge badge-red',
-  action: 'badge badge-green',
-  info: 'badge badge-gray',
-}
-const TODO_LABEL: Record<Todo['tone'], string> = { warning: '급해요', action: '할 일', info: '추천' }
-
-type InboxRow = {
-  project_id: string
-  project_name: string
-  event_id: string
-  kind: 'conversation' | 'deliveries' | 'schedule' | 'professional' | 'tasks'
-  title: string
-  detail: string
-  bucket: 'mine' | 'waiting'
-  side: 'freelancer' | 'client'
+function formatDday(today: string, targetDate: string): { label: string; urgent: boolean; overdue: boolean } {
+  const diff = daysBetween(today, targetDate)
+  if (diff < 0) return { label: `D+${Math.abs(diff)}`, urgent: true, overdue: true }
+  if (diff === 0) return { label: 'D-day', urgent: true, overdue: false }
+  return { label: `D-${diff}`, urgent: diff <= 3, overdue: false }
 }
 
-const INBOX_KIND_LABEL: Record<InboxRow['kind'], string> = {
-  conversation: '대화',
-  deliveries: '검수',
-  schedule: '일정',
-  professional: '자료',
-  tasks: '고객 자료',
+async function copyText(text: string, toastMessage: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    showToast(toastMessage, { tone: 'info' })
+  } catch {
+    showToast('복사에 실패했어요. 직접 선택해 복사해 주세요.', { tone: 'warning' })
+  }
 }
 
-const inboxTabFor = (kind: InboxRow['kind']) =>
-  kind === 'tasks' ? 'schedule' : kind === 'professional' ? 'professional' : kind
+/** 3단계 실데이터 우선순위 AI 매니저 브리핑 (실제 주의 항목이 0건이면 숨김) */
+function AiBriefingCard({ dashboard }: { dashboard: Dashboard }) {
+  const [copied, setCopied] = useState(false)
 
-type UnifiedItem = {
-  key: string
-  href: string
-  badgeClass: string
-  badgeLabel: string
-  title: string
-  meta: string
-  priority: number
-}
-
-/** 대시보드 통합 액션 큐: 거래 엔진 큐 + 협업 요청함 + 계약/청구 할 일을 중복 없이 하나로 묶는다 */
-function UnifiedActionCard({ todos }: { todos: Todo[] }) {
-  const queue = useActionQueue()
-  const inbox = useCS<InboxRow[]>('/inbox')
-  const [view, setView] = useState<'mine' | 'waiting'>('mine')
-  const [expanded, setExpanded] = useState(false)
-
-  const queueItems = queue.data ?? []
-  const inboxRows = (inbox.data ?? []).filter((item) => item.side === 'freelancer')
-  const waitingRows = inboxRows.filter((item) => item.bucket === 'waiting')
-
-  const mergedMine: UnifiedItem[] = []
-  const coveredProjectCats = new Set<string>()
-
-  for (const item of queueItems) {
-    if (item.project_id) {
-      coveredProjectCats.add(`${item.project_id}:${item.category}`)
+  const briefing = (() => {
+    if (dashboard.ai_briefing) {
+      const b = dashboard.ai_briefing
+      return {
+        context: b.evidence_page ? `${b.evidence_page}쪽 원문 근거` : '계약서 AI 검토',
+        headline: `${b.contract_title} 주의 조항 ${b.caution_count}건`,
+        body: b.explanation,
+        draft: b.draft_message,
+        copyLabel: '초안 복사',
+        linkLabel: '원문 근거 보기',
+        href: `/contracts/${b.contract_id}/analysis`,
+      }
     }
-    mergedMine.push({
-      key: `aq:${item.key}`,
-      href: item.href,
-      badgeClass: item.is_overdue
-        ? 'badge badge-red'
-        : item.side === 'client'
-          ? 'badge badge-info'
-          : 'badge badge-green',
-      badgeLabel: item.is_overdue ? '기한 경과' : item.side === 'client' ? '의뢰 공간' : '내 차례',
-      title: item.title,
-      meta: [item.project_name, item.detail].filter(Boolean).join(' · '),
-      priority: item.is_overdue ? 200 : 100 + item.priority,
-    })
-  }
 
-  for (const row of inboxRows) {
-    if (row.bucket !== 'mine') continue
-    // 검수·자료는 action-queue와 겹치므로 대화·일정·미포함 항목만 보강한다
-    if (row.kind === 'deliveries' && coveredProjectCats.has(`${row.project_id}:delivery_review`)) continue
-    if (
-      row.kind === 'tasks' &&
-      (coveredProjectCats.has(`${row.project_id}:material_request`) ||
-        coveredProjectCats.has(`${row.project_id}:material_sufficiency`))
-    ) {
-      continue
+    const overdueInv = dashboard.invoices.find((inv) => inv.is_overdue)
+    if (overdueInv) {
+      const draft = `안녕하세요, ${overdueInv.client_name} 담당자님. ${overdueInv.invoice_no}(${overdueInv.title}) 잔액 ${formatWon(overdueInv.balance)}의 지급 기한(${formatMonthDay(overdueInv.due_date)})이 지나 확인차 연락드립니다. 입금 예정 일정을 공유해 주시면 감사하겠습니다.`
+      return {
+        context: '지급 기한 경과',
+        headline: `${overdueInv.client_name} 연체 입금 ${formatWon(overdueInv.balance)}`,
+        body: `${overdueInv.invoice_no} · ${overdueInv.title}의 지급 기한(${formatMonthDay(overdueInv.due_date)})이 지났어요. 정중한 확인 문구를 준비했어요.`,
+        draft,
+        copyLabel: '안내 문구 복사',
+        linkLabel: '인보이스 보기',
+        href: `/invoices/${overdueInv.invoice_id}`,
+      }
     }
-    mergedMine.push({
-      key: `inbox:${row.kind}:${row.event_id}`,
-      href: `/projects/${row.project_id}?tab=${inboxTabFor(row.kind)}`,
-      badgeClass: 'badge badge-info',
-      badgeLabel: INBOX_KIND_LABEL[row.kind],
-      title: row.title,
-      meta: [row.project_name, row.detail].filter(Boolean).join(' · '),
-      priority: 120,
-    })
-  }
 
-  for (const t of todos) {
-    if (
-      (t.kind === 'client_revision' || t.kind === 'client_feedback') &&
-      coveredProjectCats.has(`${t.target_id}:delivery_review`)
-    ) {
-      continue
+    const urgentTask = dashboard.upcoming.find((t) => daysBetween(dashboard.today, t.due_date) <= 1)
+    if (urgentTask) {
+      const dday = formatDday(dashboard.today, urgentTask.due_date)
+      const draft = `안녕하세요, ${urgentTask.project_name} 진행 상황 공유드립니다. '${urgentTask.title}' 항목을 ${formatMonthDay(urgentTask.due_date)} 일정에 맞춰 마무리 중입니다. 전달 전 추가로 반영할 내용이 있으면 편하게 말씀해 주세요.`
+      return {
+        context: dday.label === 'D-day' ? '오늘 마감' : '내일 마감',
+        headline: `${urgentTask.project_name} 마감 임박`,
+        body: `'${urgentTask.title}' 마감이 ${formatMonthDay(urgentTask.due_date)}(${dday.label})예요. 클라이언트에 보낼 짧은 진행 공유 초안을 준비했어요.`,
+        draft,
+        copyLabel: '진행 공유 복사',
+        linkLabel: '작업 보드 보기',
+        href: `/projects/${urgentTask.project_id}?tab=schedule&task=${urgentTask.task_id}`,
+      }
     }
-    mergedMine.push({
-      key: `todo:${t.kind}:${t.target_id}:${t.title}`,
-      href: todoPath(t),
-      badgeClass: TODO_BADGE[t.tone],
-      badgeLabel: TODO_LABEL[t.tone],
-      title: t.title,
-      meta: `${t.detail}${t.due_date ? ` · ${formatShortDate(t.due_date)}` : ''}`,
-      priority: t.tone === 'warning' ? 180 : t.tone === 'action' ? 90 : 50,
-    })
+
+    return null
+  })()
+
+  if (!briefing) return null
+
+  const handleCopy = async () => {
+    await copyText(briefing.draft, '초안을 클립보드에 복사했어요.')
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 1800)
   }
-
-  mergedMine.sort((a, b) => b.priority - a.priority)
-
-  const activeItems: UnifiedItem[] =
-    view === 'mine'
-      ? mergedMine
-      : waitingRows.map((row) => ({
-          key: `wait:${row.kind}:${row.event_id}`,
-          href: `/projects/${row.project_id}?tab=${inboxTabFor(row.kind)}`,
-          badgeClass: 'badge badge-gray',
-          badgeLabel: INBOX_KIND_LABEL[row.kind],
-          title: row.title,
-          meta: [row.project_name, row.detail].filter(Boolean).join(' · '),
-          priority: 0,
-        }))
-
-  const visible = expanded ? activeItems : activeItems.slice(0, 6)
-  const hasMore = activeItems.length > 6
 
   return (
-    <section id="workflow-inbox" className="card todo-card" aria-labelledby="todo-title">
-      <div className="card-head">
-        <div>
-          <h2 id="todo-title" className="card-title">
-            오늘 내가 처리할 일
-          </h2>
-          <p className="muted small" style={{ margin: '4px 0 0' }}>
-            계약·청구·검수·자료·일정 요청을 한곳에 모았습니다. 실제 처리를 마치면 자동으로 정리됩니다.
-          </p>
-        </div>
-        <div className="head-actions" role="group" aria-label="할 일 보기 전환">
+    <motion.section
+      className="card ai-briefing-card"
+      aria-labelledby="ai-briefing-title"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
+    >
+      <div className="ai-briefing-top">
+        <span className="ai-briefing-badge">
+          <Sparkles size={13} strokeWidth={2} aria-hidden="true" />
+          <span>AI 매니저 브리핑</span>
+        </span>
+        <span className="ai-briefing-context">{briefing.context}</span>
+      </div>
+
+      <h2 id="ai-briefing-title" className="ai-briefing-headline">
+        {briefing.headline}
+      </h2>
+      <p className="ai-briefing-body">{briefing.body}</p>
+
+      <blockquote className="ai-briefing-quote">&ldquo;{briefing.draft}&rdquo;</blockquote>
+
+      <div className="ai-briefing-actions">
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleCopy()}>
+          {copied ? (
+            <>
+              <Check size={14} strokeWidth={2.2} aria-hidden="true" />
+              <span>복사됨</span>
+            </>
+          ) : (
+            <>
+              <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
+              <span>{briefing.copyLabel}</span>
+            </>
+          )}
+        </button>
+        <Link to={briefing.href} className="ai-briefing-link">
+          <span>{briefing.linkLabel}</span>
+          <ChevronRight size={15} strokeWidth={1.8} aria-hidden="true" />
+        </Link>
+      </div>
+    </motion.section>
+  )
+}
+
+/** 왼쪽 하단 '지금 처리할 일 / 상대방 대기' 세그먼트 탭 카드 (헤더 '내 차례'와 숫자 100% 일치) */
+function FocusActionsCard({
+  today,
+  mine,
+  waiting,
+  queueError,
+  inboxError,
+  onRetryQueue,
+  onRetryInbox,
+}: {
+  today: string
+  mine: UnifiedActionItem[]
+  waiting: UnifiedActionItem[]
+  queueError: unknown
+  inboxError: unknown
+  onRetryQueue: () => void
+  onRetryInbox: () => void
+}) {
+  const qc = useQueryClient()
+  const [view, setView] = useState<'mine' | 'waiting'>('mine')
+  const [expanded, setExpanded] = useState(false)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+
+  const activeItems = view === 'mine' ? mine : waiting
+  const visible = expanded ? activeItems : activeItems.slice(0, 5)
+  const hasMore = activeItems.length > 5
+
+  const handleCompleteTask = async (item: UnifiedActionItem) => {
+    if (!item.completableTaskId || !item.completableProjectId) return
+    setBusyKey(item.key)
+    try {
+      await api('POST', `/tasks/${item.completableTaskId}/move`, { status: 'done', index: 0 })
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: keys.dashboard }),
+        qc.invalidateQueries({ queryKey: keys.projects }),
+        qc.invalidateQueries({ queryKey: keys.tasks(item.completableProjectId) }),
+      ])
+      showToast(`«${item.title}» 작업을 완료했어요.`, {
+        action: {
+          label: '되돌리기',
+          onClick: () => {
+            void api('POST', `/tasks/${item.completableTaskId}/move`, { status: 'todo', index: 0 }).then(() =>
+              Promise.all([
+                qc.invalidateQueries({ queryKey: keys.dashboard }),
+                qc.invalidateQueries({ queryKey: keys.projects }),
+                qc.invalidateQueries({ queryKey: keys.tasks(item.completableProjectId!) }),
+              ]),
+            )
+          },
+        },
+      })
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  return (
+    <section id="workflow-inbox" className="card focus-actions-card" aria-labelledby="todo-title">
+      <div className="focus-tabs-head">
+        <h2 id="todo-title" className="visually-hidden">
+          지금 처리할 일 및 상대방 대기
+        </h2>
+        <div className="focus-segmented" role="tablist" aria-label="할 일 구분">
           <button
             type="button"
-            className={view === 'mine' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-            aria-pressed={view === 'mine'}
+            role="tab"
+            aria-selected={view === 'mine'}
+            className={`focus-seg-btn${view === 'mine' ? ' is-active' : ''}`}
             onClick={() => {
               setView('mine')
               setExpanded(false)
             }}
           >
-            내 차례 {mergedMine.length}
+            {view === 'mine' && (
+              <motion.span
+                layoutId="focus-seg-indicator"
+                className="focus-seg-bg"
+                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+              />
+            )}
+            <span className="focus-seg-label">
+              지금 처리할 일 <span className="focus-seg-count">({mine.length})</span>
+            </span>
           </button>
           <button
             type="button"
-            className={view === 'waiting' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-            aria-pressed={view === 'waiting'}
+            role="tab"
+            aria-selected={view === 'waiting'}
+            className={`focus-seg-btn${view === 'waiting' ? ' is-active' : ''}`}
             onClick={() => {
               setView('waiting')
               setExpanded(false)
             }}
           >
-            상대방 대기 {waitingRows.length}
+            {view === 'waiting' && (
+              <motion.span
+                layoutId="focus-seg-indicator"
+                className="focus-seg-bg"
+                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+              />
+            )}
+            <span className="focus-seg-label">
+              상대방 대기 <span className="focus-seg-count">({waiting.length})</span>
+            </span>
           </button>
         </div>
       </div>
 
-      {queue.error && <LoadError error={queue.error} onRetry={() => void queue.refetch()} />}
-      {inbox.error && <LoadError error={inbox.error} onRetry={() => void inbox.refetch()} />}
+      {Boolean(queueError) && <LoadError error={queueError} onRetry={onRetryQueue} />}
+      {Boolean(inboxError) && <LoadError error={inboxError} onRetry={onRetryInbox} />}
 
-      {visible.length === 0 ? (
-        view === 'mine' ? (
-          <EmptyState title="지금 밀린 일이 없어요.">
-            <Link to="/contracts" className="btn btn-secondary">
-              새 계약서 올리기
-            </Link>
-          </EmptyState>
-        ) : (
-          <EmptyState title="상대방 응답을 기다리는 요청이 없어요." />
-        )
-      ) : (
-        <>
-          <ul className="row-list">
-            {visible.map((item) => (
-              <li key={item.key}>
-                <Link to={item.href} className="todo-row">
-                  <span className={item.badgeClass}>{item.badgeLabel}</span>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <span className="muted">{item.meta}</span>
-                  </div>
-                  <span className="todo-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {hasMore && (
-            <div style={{ marginTop: 12, textAlign: 'center' }}>
-              <button
-                type="button"
-                className="link-button small"
-                onClick={() => setExpanded((prev) => !prev)}
-              >
-                {expanded ? '접기 ▴' : `나머지 ${activeItems.length - 6}건 더 보기 ▾`}
-              </button>
-            </div>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={view}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.15, ease: 'easeOut' }}
+        >
+          {visible.length === 0 ? (
+            <p className="focus-empty">
+              {view === 'mine'
+                ? '지금 바로 처리할 항목이 없어요. 여유 있게 다음 일정을 준비해 보세요.'
+                : '상대방 응답을 기다리는 요청이 없어요.'}
+            </p>
+          ) : (
+            <>
+              <ul className="focus-list">
+                {visible.map((item) => {
+                  const dday = item.dueDate ? formatDday(today, item.dueDate) : null
+                  const isBusy = busyKey === item.key
+                  return (
+                    <li key={item.key} className="focus-row">
+                      {view === 'mine' && item.completableTaskId ? (
+                        <button
+                          type="button"
+                          className="focus-check-btn"
+                          disabled={isBusy}
+                          aria-label={`${item.title} 완료 처리`}
+                          onClick={() => void handleCompleteTask(item)}
+                        />
+                      ) : (
+                        <span
+                          className={`focus-status-dot${
+                            item.isOverdue
+                              ? ' is-danger'
+                              : view === 'waiting'
+                                ? ' is-waiting'
+                                : ' is-active'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      )}
+
+                      <Link to={item.href} className="focus-row-main">
+                        <strong className="focus-row-title">{item.title}</strong>
+                        {item.meta && <span className="focus-row-meta">{item.meta}</span>}
+                      </Link>
+
+                      <div className="focus-row-right">
+                        {view === 'waiting' ? (
+                          <button
+                            type="button"
+                            className="focus-remind-btn"
+                            onClick={() => {
+                              const projectPrefix = item.projectName ? `${item.projectName}의 ` : ''
+                              const text = `안녕하세요, ${projectPrefix}'${item.title}' 항목 확인 부탁드립니다. 편하실 때 회신 주시면 다음 단계로 바로 진행하겠습니다.`
+                              void copyText(text, '정중한 리마인드 문구를 복사했어요.')
+                            }}
+                          >
+                            <Copy size={12} strokeWidth={1.8} aria-hidden="true" />
+                            <span>리마인드 복사</span>
+                          </button>
+                        ) : dday && item.completableTaskId ? (
+                          <Link
+                            to={item.href}
+                            className={`focus-action-pill${dday.overdue ? ' is-danger' : dday.urgent ? ' is-warn' : ''}`}
+                          >
+                            {dday.label}
+                          </Link>
+                        ) : (
+                          <Link
+                            to={item.href}
+                            className={`focus-action-pill${
+                              item.actionTone === 'danger'
+                                ? ' is-danger'
+                                : item.actionTone === 'primary'
+                                  ? ' is-primary'
+                                  : ''
+                            }`}
+                          >
+                            {item.actionLabel ?? item.badgeLabel}
+                          </Link>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+              {hasMore && (
+                <div className="focus-more-wrap">
+                  <button
+                    type="button"
+                    className="link-button small"
+                    onClick={() => setExpanded((prev) => !prev)}
+                  >
+                    {expanded ? '접기' : `나머지 ${activeItems.length - 5}건 더 보기`}
+                  </button>
+                </div>
+              )}
+            </>
           )}
-        </>
-      )}
+        </motion.div>
+      </AnimatePresence>
     </section>
   )
 }
 
 /** 누르면 숫자의 근거가 되는 목록으로 이동한다 */
-function Kpi({ label, value, sub, to }: { label: string; value: string; sub: string; to: string }) {
+function Kpi({
+  label,
+  value,
+  sub,
+  to,
+  icon,
+  tone = 'default',
+}: {
+  label: string
+  value: string
+  sub: string
+  to: string
+  icon: React.ReactNode
+  tone?: 'default' | 'teal' | 'warn'
+}) {
   return (
-    <Link to={to} className="card kpi kpi-link" aria-label={`${label} ${value} — 자세히 보기`}>
+    <Link
+      to={to}
+      className={`card kpi kpi-link${tone !== 'default' ? ` kpi-tone-${tone}` : ''}`}
+      aria-label={`${label} ${value} — 자세히 보기`}
+    >
       <p className="kpi-label">
-        {label}
-        <span className="kpi-arrow" aria-hidden="true">
-          →
+        <span>{label}</span>
+        <span className="kpi-icon" aria-hidden="true">
+          {icon}
         </span>
       </p>
       <p className="kpi-value">{value}</p>
@@ -269,22 +425,56 @@ function Kpi({ label, value, sub, to }: { label: string; value: string; sub: str
   )
 }
 
-/** 03 통합 대시보드 */
+/** 03 통합 대시보드 (Stitch _13 고도화 4카드 구조) */
 export function DashboardPage() {
   const user = useOutletContext<User>()
   const dashboard = useDashboard()
+  const queue = useActionQueue()
+  const inbox = useCS<InboxRow[]>('/inbox')
   const [creating, setCreating] = useState(false)
+  const [onboardingDismissed, setOnboardingDismissed] = useState(loadOnboardingDismissed)
+
+  const dismissOnboarding = () => {
+    setOnboardingDismissed(true)
+    try {
+      localStorage.setItem(ONBOARDING_DISMISS_KEY, '1')
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const unified = mergeUnifiedActions(
+    queue.data ?? [],
+    inbox.data ?? [],
+    dashboard.data?.todos ?? [],
+    dashboard.data?.upcoming ?? [],
+  )
+
+  const summaryLine = !dashboard.isSuccess
+    ? null
+    : unified.mine.length > 0
+      ? `오늘 확인할 항목 ${unified.mine.length}건이 있어요.`
+      : dashboard.data.tasks_due_this_week > 0
+        ? `이번 주 마감 작업 ${dashboard.data.tasks_due_this_week}건이 예정되어 있어요.`
+        : '오늘 급하게 처리할 항목이 없어요.'
 
   const head = (
-    <div className="page-head">
+    <div className="page-head dashboard-head">
       <div>
-        <p className="page-eyebrow">나의 워크스페이스</p>
+        <p className="page-eyebrow dashboard-date">{todayLine()}</p>
         <h1 className="page-title">안녕하세요, {displayName(user.name)}님</h1>
-        <p className="page-desc">{todayLine()} 이번 주 업무를 확인하세요.</p>
+        {summaryLine && <p className="page-desc dashboard-summary-line">{summaryLine}</p>}
       </div>
-      <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-        새 프로젝트
-      </button>
+      <div className="head-actions">
+        <Link to="/contracts" className="btn btn-secondary">
+          <FileUp size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span>계약서 PDF 올리기</span>
+        </Link>
+        <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+          <Plus size={16} strokeWidth={2} aria-hidden="true" />
+          <span>새 프로젝트</span>
+        </button>
+      </div>
     </div>
   )
 
@@ -305,169 +495,185 @@ export function DashboardPage() {
   }
 
   const d = dashboard.data
-  const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && user.issuer_contact)
+  const issuerContact = user.issuer_email || user.issuer_phone || user.issuer_contact
+  const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && issuerContact)
   const hasProject = d.active_projects > 0 || d.projects.length > 0
-  const showOnboarding = !issuerReady || !hasProject
+  const showSetupBar = !onboardingDismissed && (!issuerReady || !hasProject)
 
   return (
     <>
       {head}
-      {!user.job_type && (
-        <section className="notice" aria-label="프리랜서 시작 안내" style={{ marginBottom: 20 }}>
-          <p>프리랜서로 일을 받으려면 먼저 기본 직업군을 선택해 주세요.</p>
-          <Link to="/settings#profile" className="link-strong">직업군 설정하기 →</Link>
-        </section>
-      )}
-      {showOnboarding && (
-        <section className="card" aria-label="시작 가이드" style={{ marginBottom: 20 }}>
-          <div className="card-head">
-            <h2 className="card-title">처음 시작하기</h2>
-            <span className="muted small">필수 설정을 마치면 계약부터 청구까지 한 번에 이어져요</span>
+
+      {showSetupBar && (
+        <section className="dashboard-setup-strip" aria-label="초기 설정 안내">
+          <div className="dashboard-setup-text">
+            <span className="dashboard-setup-dot" aria-hidden="true" />
+            {!issuerReady ? (
+              <span>
+                인보이스 발행을 위해 <strong>발행자·입금 계좌 정보</strong>를 등록하면 초기 설정이 끝나요.
+              </span>
+            ) : (
+              <span>첫 프로젝트를 만들면 일정·작업·정산이 한곳에서 이어져요.</span>
+            )}
           </div>
-          <ul className="row-list">
-            <li>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <span>
-                  <span className={issuerReady ? 'badge badge-green' : 'badge badge-amber'}>
-                    {issuerReady ? '완료' : '1단계'}
-                  </span>{' '}
-                  <strong>발행자·입금 계좌 정보 등록</strong>
-                  <span className="muted small"> · 인보이스 발행에 필요해요</span>
-                </span>
-                {!issuerReady && (
-                  <Link to="/settings" className="link-strong small">
-                    설정하러 가기 →
-                  </Link>
-                )}
-              </div>
-            </li>
-            <li>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <span>
-                  <span className="badge badge-gray">2단계</span> <strong>계약서 PDF 올리기 (선택)</strong>
-                  <span className="muted small"> · 금액·지급 조건을 자동 추출해요</span>
-                </span>
-                <Link to="/contracts" className="link-strong small">
-                  계약서 올리기 →
-                </Link>
-              </div>
-            </li>
-            <li>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <span>
-                  <span className={hasProject ? 'badge badge-green' : 'badge badge-amber'}>
-                    {hasProject ? '완료' : '3단계'}
-                  </span>{' '}
-                  <strong>첫 프로젝트 시작하기</strong>
-                </span>
-                {!hasProject && (
-                  <button type="button" className="link-button small" onClick={() => setCreating(true)}>
-                    새 프로젝트 만들기 →
-                  </button>
-                )}
-              </div>
-            </li>
-          </ul>
+          <div className="dashboard-setup-actions">
+            {!issuerReady ? (
+              <Link to="/settings" className="btn btn-secondary btn-sm">
+                설정하러 가기
+              </Link>
+            ) : (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCreating(true)}>
+                첫 프로젝트 만들기
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="초기 설정 안내 닫기"
+              onClick={dismissOnboarding}
+            >
+              <X size={15} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </div>
         </section>
       )}
 
-      <UnifiedActionCard todos={d.todos} />
-
-      <div className="kpi-grid">
+      <div className="kpi-grid dashboard-kpis">
         <Kpi
           label="진행 중 프로젝트"
-          value={`${d.active_projects}개`}
+          value={`${d.active_projects}건`}
           sub={`이번 달 완료 작업 ${d.tasks_completed_this_month}개`}
           to="/projects?status=active"
+          icon={<FolderKanban size={17} strokeWidth={1.75} />}
         />
         <Kpi
-          label="이번 주 마감 작업"
-          value={`${d.tasks_due_this_week}개`}
-          sub={d.nearest_due_date ? `가장 가까운 마감 ${formatMonthDay(d.nearest_due_date)}` : '예정된 마감이 없어요'}
+          label="이번 주 마감"
+          value={`${d.tasks_due_this_week}건`}
+          sub={d.nearest_due_date ? `가장 가까운 마감 ${formatMonthDay(d.nearest_due_date)}` : '예정된 마감 없음'}
           to={d.upcoming[0] ? `/projects/${d.upcoming[0].project_id}?tab=schedule` : '/projects?status=active'}
+          icon={<Clock size={17} strokeWidth={1.75} />}
         />
         <Kpi
           label="이번 달 수입"
           value={formatWon(d.received_this_month)}
-          sub={`입금일 기준 · 발행 청구액 ${formatWon(d.billed_this_month)}`}
+          sub={`발행 청구액 ${formatWon(d.billed_this_month)}`}
           to="/settlement"
+          icon={<Wallet size={17} strokeWidth={1.75} />}
+          tone="teal"
         />
         <Kpi
-          label="미수액"
+          label="미수금"
           value={formatWon(d.outstanding_total)}
           sub={`누적 입금액 ${formatWon(d.paid_total)}`}
           to="/invoices?group=outstanding"
+          icon={<AlertCircle size={17} strokeWidth={1.75} />}
+          tone={Number(d.outstanding_total) > 0 ? 'warn' : 'default'}
         />
       </div>
 
-      <div className="dashboard-calendar-layout">
-        <section className="card" aria-labelledby="active-projects">
-          <div className="card-head">
-            <h2 id="active-projects" className="card-title">
-              진행 중인 프로젝트
-            </h2>
-            <Link to="/projects" className="link-strong">
-              전체 보기 →
-            </Link>
-          </div>
-          {d.projects.length === 0 ? (
-            <EmptyState title="진행 중인 프로젝트가 없어요.">
-              <button type="button" className="btn btn-secondary" onClick={() => setCreating(true)}>
-                새 프로젝트 만들기
-              </button>
-            </EmptyState>
-          ) : (
-            <ul className="row-list">
-              {d.projects.map((p) => (
-                <li key={p.id}>
-                  <Link to={`/projects/${p.id}`} className="project-row">
-                    <div className="project-row-head">
-                      <div>
-                        <strong>{p.name}</strong>
-                        <span className="muted">
-                          {p.client.name} · 계약 금액 {formatWon(p.contract_amount)}
-                        </span>
-                      </div>
-                      {p.due_date && <span className="badge badge-gray">{formatMonthDay(p.due_date)} 마감</span>}
-                    </div>
-                    <div className="progress-row">
-                      <ProgressBar value={p.progress_pct} label={`${p.name} 진행률`} />
-                      <span className="muted">{p.progress_pct === null ? '산정 전' : `${p.progress_pct}%`}</span>
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+      <div className="dashboard-stitch-grid">
+        <div className="dashboard-main-col">
+          <WeeklyScheduleCard today={d.today} />
 
-        <section className="card" aria-labelledby="upcoming">
-          <h2 id="upcoming" className="card-title">
-            나만의 일정
-          </h2>
-          <PersonalCalendar today={d.today} />
-          <div className="notice" style={{ marginTop: 16 }}>
-            <p>
-              {d.tasks_due_today > 0
-                ? `별도로, 오늘 마감인 프로젝트 작업이 ${d.tasks_due_today}개 있어요.`
-                : '오늘 마감인 프로젝트 작업은 없어요.'}
-            </p>
-          </div>
-        </section>
+          <FocusActionsCard
+            today={d.today}
+            mine={unified.mine}
+            waiting={unified.waiting}
+            queueError={queue.error}
+            inboxError={inbox.error}
+            onRetryQueue={() => void queue.refetch()}
+            onRetryInbox={() => void inbox.refetch()}
+          />
+        </div>
+
+        <div className="dashboard-side-col">
+          <AiBriefingCard dashboard={d} />
+
+          <section className="card active-projects-card" aria-labelledby="active-projects">
+            <div className="card-head">
+              <h2 id="active-projects" className="card-title">
+                진행 프로젝트 현황
+              </h2>
+              <Link to="/projects" className="link-strong small">
+                전체 {d.active_projects}건 보기
+              </Link>
+            </div>
+            {d.projects.length === 0 ? (
+              <EmptyState title="진행 중인 프로젝트가 없어요.">
+                <button type="button" className="btn btn-secondary" onClick={() => setCreating(true)}>
+                  새 프로젝트 만들기
+                </button>
+              </EmptyState>
+            ) : (
+              <ul className="dash-project-list">
+                {d.projects.map((p) => {
+                  const dday = p.due_date ? formatDday(d.today, p.due_date) : null
+                  const unpaid = Number(p.outstanding_amount) > 0
+                  return (
+                    <li key={p.id} className="dash-project-card">
+                      <Link to={`/projects/${p.id}`} className="dash-project-link">
+                        <div className="dash-project-top">
+                          <strong className="dash-project-name">{p.name}</strong>
+                          {dday && (
+                            <span
+                              className={`dash-project-dday${
+                                dday.overdue ? ' is-overdue' : dday.urgent ? ' is-urgent' : ''
+                              }`}
+                            >
+                              {dday.label}
+                            </span>
+                          )}
+                        </div>
+                        <p className="dash-project-meta">
+                          <span>{JOB_TYPE_LABELS[p.job_type]}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{p.client.name}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            작업 {p.done_tasks}/{p.total_tasks}
+                          </span>
+                          {unpaid && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="dash-project-unpaid">미수 {formatWon(p.outstanding_amount)}</span>
+                            </>
+                          )}
+                        </p>
+                        <div className="dash-project-progress">
+                          <ProgressBar value={p.progress_pct} label={`${p.name} 진행률`} />
+                          <span className="dash-project-pct">
+                            {p.progress_pct === null ? '—' : `${p.progress_pct}%`}
+                          </span>
+                        </div>
+                      </Link>
+                      <div className="dash-project-quick" aria-label={`${p.name} 빠른 이동`}>
+                        <Link to={`/projects/${p.id}?tab=schedule`} className="dash-quick-chip">
+                          보드
+                        </Link>
+                        <Link to={`/invoices/new?project=${p.id}`} className="dash-quick-chip">
+                          청구
+                        </Link>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
       </div>
 
-      <section className="card" aria-labelledby="billing" style={{ marginTop: 24 }}>
-        <div className="card-head">
-          <h2 id="billing" className="card-title">
-            청구와 입금 현황
-          </h2>
-          <Link to="/invoices" className="link-strong">
-            전체 보기 →
-          </Link>
-        </div>
-        {d.invoices.length === 0 ? (
-          <EmptyState title="미수금이 남은 인보이스가 없어요." />
-        ) : (
+      {d.invoices.length > 0 && (
+        <section className="card" aria-labelledby="billing" style={{ marginTop: 20 }}>
+          <div className="card-head">
+            <h2 id="billing" className="card-title">
+              미수 인보이스
+            </h2>
+            <Link to="/invoices" className="link-strong small">
+              <span>전체 보기</span>
+              <ArrowRight size={13} strokeWidth={1.8} style={{ display: 'inline', marginLeft: 3 }} aria-hidden="true" />
+            </Link>
+          </div>
           <div className="table-wrap">
             <table className="table table-links">
               <thead>
@@ -508,8 +714,8 @@ export function DashboardPage() {
               </tbody>
             </table>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {dialog}
     </>

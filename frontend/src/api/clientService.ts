@@ -1,11 +1,22 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { api } from './client'
+
+export const actionQueueKey = ['action-queue'] as const
+export const clientServiceKey = (path: string) => ['client-service', path] as const
+export const inquiryActionsKey = clientServiceKey('/inquiry-actions')
+
+export function invalidateActionQueues(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: actionQueueKey }),
+    qc.invalidateQueries({ queryKey: inquiryActionsKey }),
+  ])
+}
 
 export const cs = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
   api<T>(method, `/client-service${path}`, body)
 export const useCS = <T>(path: string, enabled = true) =>
   useQuery({
-    queryKey: ['client-service', path],
+    queryKey: clientServiceKey(path),
     queryFn: () => cs<T>('GET', path),
     enabled,
     retry: false,
@@ -17,6 +28,8 @@ export type Grant = {
   id: string
   name: string
   can_finance: boolean
+  can_review?: boolean
+  can_terms?: boolean
   approver: boolean
 }
 export type Work = {
@@ -117,6 +130,8 @@ export type ClientProject = {
   can_manage: boolean
   can_write: boolean
   can_approve: boolean
+  can_review?: boolean
+  can_terms?: boolean
   can_finance: boolean
   contract_amount: string | null
   freelancer_name: string
@@ -223,10 +238,47 @@ export type Inquiry = {
     created_at: string
   }[]
 }
+export type InviteKind = 'workspace_membership' | 'project_connection' | 'project_review'
+
+export type InvitePreview = {
+  status: 'pending' | 'already_accepted'
+  invite_kind: InviteKind
+  role?: string
+  inviter_name?: string
+  target_workspace_id?: string | null
+  target_workspace_name?: string | null
+  target_project_id?: string | null
+  target_project_name?: string | null
+  workspace_id?: string | null
+  project_id?: string | null
+  expires_at?: string
+  email_matches: boolean
+  requires_email_verification: boolean
+  preview_revision?: string
+  eligible_workspaces?: { id: string; name: string; role: string }[]
+  selection_required?: boolean
+  granted_permissions?: {
+    can_comment: boolean
+    can_review: boolean
+    can_terms: boolean
+    can_finance: boolean
+  }
+}
+
+export type InviteAcceptance = {
+  workspace_id: string
+  project_id: string | null
+  invite_kind?: InviteKind
+  already_accepted?: boolean
+}
+
 export type Invitation = {
   id: string
   email: string
   role: string
+  invite_kind: InviteKind
+  project_id: string | null
+  grant_can_review: boolean
   expires_at: string
   used_at: string | null
   revoked_at: string | null

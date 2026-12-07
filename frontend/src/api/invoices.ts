@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import { api } from './client'
+import { actionQueueKey } from './clientService'
 import { contractKeys } from './contracts'
+import type { EntitlementItem } from './dealEngine'
 import { keys as projectKeys, type ProjectDetail } from './projects'
 import type { components } from './schema'
 import { sharingKeys } from './sharing'
@@ -13,7 +15,14 @@ export type InvoiceList = S['InvoiceList']
 export type InvoiceInput = S['InvoiceIn']
 export type InvoiceItemInput = S['InvoiceItemIn']
 export type InvoiceGroup = 'draft' | 'unpaid' | 'partial' | 'paid' | 'overdue' | 'cancelled' | 'outstanding'
-export type BillingCandidates = S['BillingCandidates']
+export type BillingEntitlement = Pick<
+  EntitlementItem,
+  'seq' | 'kind' | 'label' | 'amount' | 'billed_amount' | 'drafted_amount'
+  | 'remaining_amount' | 'eligibility_status' | 'block_reasons'
+> & { entitlement_id: string }
+export type BillingCandidates = Omit<S['BillingCandidates'], 'entitlements'> & {
+  entitlements?: BillingEntitlement[]
+}
 export type Payment = S['PaymentOut']
 export type PaymentInput = S['PaymentIn']
 export type ProjectDraft = S['ProjectDraft']
@@ -36,6 +45,8 @@ function invalidateBilling(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: sharingKeys.income })
   void qc.invalidateQueries({ queryKey: sharingKeys.monthDetailRoot })
   void qc.invalidateQueries({ queryKey: ['client-service'] })
+  void qc.invalidateQueries({ queryKey: actionQueueKey })
+  void qc.invalidateQueries({ queryKey: ['deal-engine'] })
 }
 
 export const invoicePdfUrl = (id: string, download = false) =>

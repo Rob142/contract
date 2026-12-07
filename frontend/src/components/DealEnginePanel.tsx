@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useId, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
 
 import {
   useAiDrafts,
@@ -11,12 +11,18 @@ import {
   useCreateObligation,
   useDealEngine,
   useDecideChangeProposal,
+  useDecideManagerRecovery,
   useDraftEntitlementInvoice,
   useGenerateAiDraft,
+  useProjectRecovery,
+  useRecordExternalConflict,
+  useResolveExternalConflict,
   useSubmitMaterial,
   useUpdateAiDraft,
   useUpdateAiSettings,
   useUpdateMemberPermissions,
+  type AiDraftItem,
+  type AiEventKind,
   type EntitlementItem,
   type ObligationItem,
 } from '../api/dealEngine'
@@ -24,6 +30,14 @@ import { messageOf } from '../api/messages'
 import { formatWon } from '../lib/format'
 
 type SubTab = 'obligations' | 'changes' | 'billing' | 'closure' | 'ai'
+
+const ENGINE_TABS = {
+  obligations: 'obligations',
+  changes: 'changes',
+  entitlements: 'billing',
+  governance: 'closure',
+  ai: 'ai',
+} as const satisfies Record<string, SubTab>
 
 const OB_KIND_LABEL: Record<string, string> = {
   deliverable: '결과물',
@@ -66,12 +80,49 @@ const AI_CLASS_LABEL: Record<string, string> = {
   out_of_scope_change: '추가 변경 후보',
   status_report: '진행 보고',
   billing_note: '청구 근거',
+  quote_clause: '견적 조건',
+  material_followup: '자료 보완 요청',
+  action_task: '후속 작업',
+  open_question: '미결 질문',
+  scope_change_candidate: '범위 변경 후보',
 }
 
-export function DealEnginePanel({ projectId }: { projectId: string }) {
+const AI_EVENT_LABEL = {
+  feedback_scope_triage: '피드백 범위 분류',
+  inquiry_questions: '누락 질문 생성',
+  schedule_status_report: '진행 보고 초안',
+  billing_readiness_explain: '청구 차단 근거 설명',
+  quote_draft: 'A-02 견적·조건 초안',
+  material_gap_check: 'A-03 자료 누락 확인',
+  meeting_notes_summary: 'A-07 회의록·전사문 정리',
+  requirements_to_tasks: '요구서 → 칸반·달력',
+} satisfies Record<AiEventKind, string>
+
+const AI_QUICK_EVENTS = [
+  'feedback_scope_triage',
+  'inquiry_questions',
+  'schedule_status_report',
+  'billing_readiness_explain',
+  'quote_draft',
+  'material_gap_check',
+] as const satisfies readonly AiEventKind[]
+
+export function DealEnginePanel({
+  projectId,
+  initialSubTab = 'obligations',
+}: {
+  projectId: string
+  initialSubTab?: SubTab
+}) {
   const navigate = useNavigate()
   const engine = useDealEngine(projectId)
-  const [subTab, setSubTab] = useState<SubTab>('obligations')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTab = Object.entries(ENGINE_TABS).find(([key]) => key === searchParams.get('engine'))?.[1]
+  const setSubTab = (key: keyof typeof ENGINE_TABS) => {
+    const next = new URLSearchParams(searchParams)
+    next.set('engine', key)
+    setSearchParams(next)
+  }
   const [feedback, setFeedback] = useState('')
   const [errMsg, setErrMsg] = useState('')
 
@@ -91,21 +142,49 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
 
   const [materialNotes, setMaterialNotes] = useState<Record<string, string>>({})
 
+  // External PO conflict states
+  const [showAddConflict, setShowAddConflict] = useState(false)
+  const [conflictEntId, setConflictEntId] = useState('')
+  const [conflictRef, setConflictRef] = useState('')
+  const [conflictAmount, setConflictAmount] = useState('')
+  const [conflictNote, setConflictNote] = useState('')
+
+  // AI Draft per-item selection & inline editing states
+  const [draftEdits, setDraftEdits] = useState<Record<string, AiDraftItem[]>>({})
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null)
+  const [meetingInput, setMeetingInput] = useState({ projectId, text: '' })
+  const meetingInputId = useId()
+  const meetingText = meetingInput.projectId === projectId ? meetingInput.text : ''
+
   const createOb = useCreateObligation(projectId)
   const submitMat = useSubmitMaterial(projectId)
   const confirmMat = useConfirmMaterial(projectId)
   const createChange = useCreateChangeProposal(projectId)
   const decideChange = useDecideChangeProposal(projectId)
   const draftInv = useDraftEntitlementInvoice(projectId)
+  const recordConflict = useRecordExternalConflict(projectId)
+  const resolveConflict = useResolveExternalConflict(projectId)
   const closeWork = useCloseWork(projectId)
   const closeSettlement = useCloseSettlement(projectId)
   const updatePerms = useUpdateMemberPermissions(projectId)
+  const decideRecovery = useDecideManagerRecovery(projectId)
 
   const isOwner = Boolean(engine.data?.viewer_permissions.is_owner)
+  const canManage = Boolean(engine.data?.viewer_permissions.can_manage)
   const canTerms = Boolean(engine.data?.viewer_permissions.can_terms)
   const canFinance = Boolean(engine.data?.viewer_permissions.can_finance)
 
+  const selectedTab = requestedTab ?? initialSubTab
+  const subTab =
+    (selectedTab === 'billing' && !canFinance) || (selectedTab === 'ai' && !isOwner)
+      ? 'obligations'
+      : selectedTab
+
+  const projectRecovery = useProjectRecovery(projectId, isOwner)
+  const pendingRecoveries = (projectRecovery.data ?? []).filter((r) => r.status === 'pending')
+
   const aiDrafts = useAiDrafts(projectId, subTab === 'ai' && isOwner)
+  const aiUsage = aiDrafts.data?.usage_summary
   const updateAiSettings = useUpdateAiSettings(projectId)
   const genAiDraft = useGenerateAiDraft(projectId)
   const patchAiDraft = useUpdateAiDraft(projectId)
@@ -175,6 +254,9 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
           {flags.overdue_review && <span className="de-pill de-pill-danger">검수 기한 경과</span>}
           {flags.pending_changes && <span className="de-pill de-pill-warn">변경 합의 대기</span>}
           {flags.external_conflict && <span className="de-pill de-pill-danger">외부 금액 충돌</span>}
+          {pendingRecoveries.length > 0 && (
+            <span className="de-pill de-pill-warn">담당자 복구 요청 {pendingRecoveries.length}건</span>
+          )}
           {money && Number(money.eligible_to_bill_total) > 0 && (
             <span className="de-pill de-pill-ok">청구 가능 항목 있음</span>
           )}
@@ -261,7 +343,7 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
             role="tab"
             aria-selected={subTab === 'billing'}
             className={subTab === 'billing' ? 'de-tab is-active' : 'de-tab'}
-            onClick={() => setSubTab('billing')}
+            onClick={() => setSubTab('entitlements')}
           >
             청구 자격 ({d.entitlements.length})
           </button>
@@ -271,9 +353,9 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
           role="tab"
           aria-selected={subTab === 'closure'}
           className={subTab === 'closure' ? 'de-tab is-active' : 'de-tab'}
-          onClick={() => setSubTab('closure')}
+          onClick={() => setSubTab('governance')}
         >
-          종결·권한
+          종결·권한{pendingRecoveries.length > 0 ? ` (${pendingRecoveries.length})` : ''}
         </button>
         {isOwner && (
           <button
@@ -623,50 +705,182 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
       {/* TAB 3: Billing Entitlements */}
       {subTab === 'billing' && canFinance && (
         <div className="de-section">
-          <p className="muted small" style={{ marginBottom: 12 }}>
-            서버가 납품 승인·사실 확인·외부 충돌 여부를 자동 판정해 청구 가능 항목만 인보이스로 연결합니다.
-          </p>
+          <div className="de-section-head">
+            <p className="muted small">
+              서버가 납품 승인·사실 확인·외부 충돌 여부를 자동 판정해 청구 가능 항목만 인보이스로 연결합니다.
+            </p>
+            {(isOwner || canTerms) && d.entitlements.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setShowAddConflict((v) => !v)
+                  if (!conflictEntId && d.entitlements[0]) {
+                    setConflictEntId(d.entitlements[0].id)
+                  }
+                }}
+              >
+                {showAddConflict ? '닫기' : '+ 외부 금액 충돌 기록'}
+              </button>
+            )}
+          </div>
+
+          {showAddConflict && (isOwner || canTerms) && (
+            <form
+              className="de-inline-form"
+              aria-label="외부 발주서 금액 충돌 기록"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const targetId = conflictEntId || d.entitlements[0]?.id || ''
+                if (!targetId || !conflictRef.trim() || !conflictAmount.trim()) return
+                void runAction(async () => {
+                  await recordConflict.mutateAsync({
+                    entitlement_id: targetId,
+                    external_source_ref: conflictRef.trim(),
+                    external_amount: conflictAmount.replace(/\D/g, ''),
+                    note: conflictNote.trim(),
+                  })
+                  setConflictRef('')
+                  setConflictAmount('')
+                  setConflictNote('')
+                  setShowAddConflict(false)
+                }, '외부 계약·발주서 금액 충돌을 기록해 해당 항목 청구를 보류했습니다.')
+              }}
+            >
+              <div className="de-form-row">
+                <select
+                  className="input"
+                  aria-label="충돌 대상 청구 항목"
+                  value={conflictEntId || d.entitlements[0]?.id || ''}
+                  onChange={(e) => setConflictEntId(e.target.value)}
+                >
+                  {d.entitlements.map((ent) => (
+                    <option key={ent.id} value={ent.id}>
+                      #{ent.seq} {ent.label} ({formatWon(ent.amount)})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="input"
+                  placeholder="외부 문서 번호 (예: 발주서 PO-2026-01)"
+                  value={conflictRef}
+                  onChange={(e) => setConflictRef(e.target.value)}
+                  required
+                />
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  placeholder="외부 문서 금액(원)"
+                  value={conflictAmount}
+                  onChange={(e) => setConflictAmount(e.target.value)}
+                  required
+                />
+              </div>
+              <input
+                className="input"
+                placeholder="불일치 사유 메모 (선택)"
+                value={conflictNote}
+                onChange={(e) => setConflictNote(e.target.value)}
+              />
+              <div className="row">
+                <button type="submit" className="btn btn-primary" disabled={recordConflict.isPending}>
+                  충돌 기록 (해당 항목만 청구 보류)
+                </button>
+              </div>
+            </form>
+          )}
+
           {d.entitlements.length === 0 ? (
             <p className="muted small">등록된 청구 항목이 없습니다.</p>
           ) : (
             <ul className="de-list">
               {d.entitlements.map((ent) => {
                 const em = ELIG_META[ent.eligibility_status]
+                const hasConflict = ent.conflict_status === 'blocked_external_conflict'
                 return (
                   <li key={ent.id} className="de-item">
                     <div className="de-item-main">
                       <div className="de-item-top">
                         <strong>{ent.label}</strong>
                         <span className={em.cls}>{em.label}</span>
+                        {hasConflict && <span className="de-pill de-pill-danger">외부 충돌</span>}
                         <span className="de-amount">{formatWon(ent.amount)}</span>
                       </div>
                       <p className="muted small">
                         잔여 {formatWon(ent.remaining_amount)} · 발행 {formatWon(ent.billed_amount)}
                         {ent.due_date ? ` · 예정일 ${ent.due_date}` : ''}
                       </p>
+                      {hasConflict && ent.external_conflict_amount !== null && (
+                        <p className="de-note-line">
+                          외부 문서 금액 {formatWon(ent.external_conflict_amount)}
+                          {ent.conflict_note ? ` · ${ent.conflict_note}` : ''}
+                        </p>
+                      )}
                       {ent.block_reasons.map((br) => (
                         <p key={`${ent.id}-${br.code}`} className="de-block-reason">
                           차단 사유: {br.message}
                         </p>
                       ))}
                     </div>
-                    {isOwner && (ent.eligibility_status === 'eligible' || ent.eligibility_status === 'partially_billed') && (
-                      <div className="de-item-actions">
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={draftInv.isPending}
-                          onClick={() =>
-                            void runAction(async () => {
-                              const inv = await draftInv.mutateAsync(ent.id)
-                              navigate(`/invoices/${inv.id}/edit`)
-                            }, '청구 초안을 생성했습니다.')
-                          }
-                        >
-                          원클릭 인보이스 초안
-                        </button>
-                      </div>
-                    )}
+                    <div className="de-item-actions">
+                      {hasConflict && (isOwner || canTerms) && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={resolveConflict.isPending}
+                            onClick={() =>
+                              void runAction(
+                                () =>
+                                  resolveConflict.mutateAsync({
+                                    entitlementId: ent.id,
+                                    resolution: 'keep_current',
+                                    note: '기존 합의 금액 유지 확인',
+                                  }),
+                                '기존 합의 금액으로 충돌을 해결했습니다.',
+                              )
+                            }
+                          >
+                            합의 금액 유지
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={resolveConflict.isPending}
+                            onClick={() =>
+                              void runAction(
+                                () =>
+                                  resolveConflict.mutateAsync({
+                                    entitlementId: ent.id,
+                                    resolution: 'adopt_external',
+                                    note: '외부 문서 금액 채택 확인',
+                                  }),
+                                '외부 문서 금액을 채택하여 충돌을 해결했습니다.',
+                              )
+                            }
+                          >
+                            외부 금액 채택
+                          </button>
+                        </>
+                      )}
+                      {isOwner &&
+                        (ent.eligibility_status === 'eligible' || ent.eligibility_status === 'partially_billed') && (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={draftInv.isPending}
+                            onClick={() =>
+                              void runAction(async () => {
+                                const inv = await draftInv.mutateAsync(ent.id)
+                                navigate(`/invoices/${inv.id}/edit`)
+                              }, '청구 초안을 생성했습니다.')
+                            }
+                          >
+                            원클릭 인보이스 초안
+                          </button>
+                        )}
+                    </div>
                   </li>
                 )
               })}
@@ -727,18 +941,87 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
             </div>
           </div>
 
+          {isOwner && (projectRecovery.data?.length ?? 0) > 0 && (
+            <div style={{ marginTop: 18 }} aria-label="담당자 공백 복구 요청">
+              <h3 className="de-sub-heading">고객사 담당자 공백 복구 요청</h3>
+              <p className="muted small" style={{ marginBottom: 10 }}>
+                고객사 담당자가 이탈한 경우 워크스페이스 관리자가 후임 담당자를 추천합니다. 승인하면 해당 후임자에게 프로젝트 승인·합의·재무 권한이 부여됩니다.
+              </p>
+              <ul className="de-list">
+                {(projectRecovery.data ?? []).map((req) => (
+                  <li key={req.id} className="de-item">
+                    <div className="de-item-main">
+                      <div className="de-item-top">
+                        <strong>후임 담당자: {req.proposed_manager_name || req.proposed_manager_id}</strong>
+                        <span
+                          className={
+                            req.status === 'approved'
+                              ? 'de-pill de-pill-ok'
+                              : req.status === 'rejected'
+                                ? 'de-pill de-pill-neutral'
+                                : 'de-pill de-pill-warn'
+                          }
+                        >
+                          {req.status === 'approved' ? '승인됨' : req.status === 'rejected' ? '거절됨' : '승인 대기'}
+                        </span>
+                      </div>
+                      <p className="muted small">
+                        요청자: {req.requested_by_name || '고객 관리자'}
+                        {req.reason ? ` · 사유: ${req.reason}` : ''}
+                      </p>
+                    </div>
+                    {req.status === 'pending' && (
+                      <div className="de-item-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={decideRecovery.isPending}
+                          onClick={() =>
+                            void runAction(
+                              () => decideRecovery.mutateAsync({ requestId: req.id, decision: 'approved' }),
+                              `${req.proposed_manager_name || '후임 담당자'}님으로 프로젝트 담당자를 복구했습니다.`,
+                            )
+                          }
+                        >
+                          복구 승인
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={decideRecovery.isPending}
+                          onClick={() =>
+                            void runAction(
+                              () => decideRecovery.mutateAsync({ requestId: req.id, decision: 'rejected' }),
+                              '담당자 복구 요청을 거절했습니다.',
+                            )
+                          }
+                        >
+                          거절
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {d.members.length > 0 && (
             <div style={{ marginTop: 18 }}>
               <h3 className="de-sub-heading">참여자 4권한 매트릭스 (의견 · 검수 · 조건합의 · 재무)</h3>
+              <p className="muted small" style={{ marginBottom: 8 }}>
+                프로젝트에 참여 중인 고객사 워크스페이스 관리자(소유자·관리자)만 참여자 권한을 변경할 수 있습니다.
+              </p>
               <div className="de-table-wrap">
                 <table className="de-table">
                   <thead>
                     <tr>
-                      <th>참여자</th>
-                      <th>역할</th>
-                      <th>검수 (review)</th>
-                      <th>조건 합의 (terms)</th>
-                      <th>재무 (finance)</th>
+                      <th scope="col">참여자</th>
+                      <th scope="col">역할</th>
+                      <th scope="col">의견</th>
+                      <th scope="col">검수 (review)</th>
+                      <th scope="col">조건 합의 (terms)</th>
+                      <th scope="col">재무 (finance)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -750,10 +1033,16 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
                         </td>
                         <td>{m.approver ? '승인 담당자' : m.workspace_role}</td>
                         <td>
+                          <span className={m.can_comment ? 'de-pill de-pill-ok' : 'de-pill de-pill-neutral'}>
+                            {m.can_comment ? '의견 가능' : '의견 불가'}
+                          </span>
+                        </td>
+                        <td>
                           <input
                             type="checkbox"
+                            aria-label={`${m.name} 검수 권한`}
                             checked={m.can_review}
-                            disabled={isOwner || !canTerms || m.workspace_role === 'viewer' || updatePerms.isPending}
+                            disabled={m.approver || isOwner || !canManage || m.workspace_role === 'viewer' || updatePerms.isPending}
                             onChange={(e) =>
                               void runAction(
                                 () =>
@@ -768,12 +1057,14 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
                               )
                             }
                           />
+                          {m.approver && <div className="muted small">최종 승인자 기본</div>}
                         </td>
                         <td>
                           <input
                             type="checkbox"
+                            aria-label={`${m.name} 조건 합의 권한`}
                             checked={m.can_terms}
-                            disabled={isOwner || !canTerms || m.workspace_role === 'viewer' || updatePerms.isPending}
+                            disabled={m.approver || isOwner || !canManage || m.workspace_role === 'viewer' || updatePerms.isPending}
                             onChange={(e) =>
                               void runAction(
                                 () =>
@@ -788,12 +1079,14 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
                               )
                             }
                           />
+                          {m.approver && <div className="muted small">최종 승인자 기본</div>}
                         </td>
                         <td>
                           <input
                             type="checkbox"
+                            aria-label={`${m.name} 재무 권한`}
                             checked={m.can_finance}
-                            disabled={isOwner || !canTerms || updatePerms.isPending}
+                            disabled={isOwner || !canManage || updatePerms.isPending}
                             onChange={(e) =>
                               void runAction(
                                 () =>
@@ -821,13 +1114,36 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
 
       {/* TAB 5: Event-Driven HITL AI Assist */}
       {subTab === 'ai' && isOwner && (
-        <div className="de-section">
+        <div className="de-section de-ai-section">
+          {aiUsage && (
+            <section className="de-ai-usage" aria-label="프로젝트 누적 AI 사용량">
+              <h3>프로젝트 누적 AI 사용량</h3>
+              <dl className="de-ai-metrics">
+                <div>
+                  <dt>총 생성</dt>
+                  <dd>{aiUsage.total_drafts.toLocaleString('ko-KR')}건</dd>
+                </div>
+                <div>
+                  <dt>LLM / 규칙 기반</dt>
+                  <dd>{aiUsage.llm_calls.toLocaleString('ko-KR')}건 / {aiUsage.fallback_calls.toLocaleString('ko-KR')}건</dd>
+                </div>
+                <div>
+                  <dt>누적 토큰</dt>
+                  <dd>입력 {aiUsage.total_input_tokens.toLocaleString('ko-KR')} · 출력 {aiUsage.total_output_tokens.toLocaleString('ko-KR')} 토큰</dd>
+                </div>
+                <div>
+                  <dt>누적 예상 비용</dt>
+                  <dd>{formatWon(aiUsage.total_estimated_cost_krw)}</dd>
+                </div>
+              </dl>
+            </section>
+          )}
           <div className="de-ai-bar">
             <label className="row" style={{ cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={Boolean(aiDrafts.data?.ai_external_enabled)}
-                disabled={updateAiSettings.isPending}
+                disabled={!aiDrafts.data || updateAiSettings.isPending}
                 onChange={(e) =>
                   void runAction(
                     () =>
@@ -841,22 +1157,15 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
                   )
                 }
               />
-              <span>외부 AI 모델 전송 허용 (끄면 100% 로컬 규칙 기반 초안 생성)</span>
+              <span>외부 AI 모델 사용 (끄면 기본 규칙으로 초안 생성)</span>
             </label>
             <span className="muted small">
               호출 예산: {aiDrafts.data?.ai_calls_used ?? 0} / {aiDrafts.data?.ai_call_budget ?? 20}
             </span>
           </div>
 
-          <div className="row" style={{ marginBottom: 14 }}>
-            {(
-              [
-                ['feedback_scope_triage', '피드백 범위 분류'],
-                ['inquiry_questions', '누락 질문 생성'],
-                ['schedule_status_report', '진행 보고 초안'],
-                ['billing_readiness_explain', '청구 차단 근거 설명'],
-              ] as const
-            ).map(([kind, label]) => (
+          <div className="row de-ai-actions">
+            {AI_QUICK_EVENTS.map((kind) => (
               <button
                 key={kind}
                 type="button"
@@ -864,109 +1173,246 @@ export function DealEnginePanel({ projectId }: { projectId: string }) {
                 disabled={genAiDraft.isPending}
                 onClick={() =>
                   void runAction(
-                    () => genAiDraft.mutateAsync(kind),
-                    `${label} 초안을 생성했습니다. 검토 후 반영해 주세요.`,
+                    () => genAiDraft.mutateAsync({ event_kind: kind }),
+                    `${AI_EVENT_LABEL[kind]} 생성이 완료되었습니다. 검토 후 반영해 주세요.`,
                   )
                 }
               >
-                {label}
+                {AI_EVENT_LABEL[kind]}
               </button>
             ))}
           </div>
+
+          <form
+            className="de-inline-form de-ai-meeting"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!meetingText.trim() || genAiDraft.isPending) return
+              void runAction(async () => {
+                await genAiDraft.mutateAsync({ event_kind: 'meeting_notes_summary', source_text: meetingText })
+                setMeetingInput((current) => current.projectId === projectId ? { projectId, text: '' } : current)
+              }, '회의록·전사문 정리 초안을 생성했습니다. 검토 후 반영해 주세요.')
+            }}
+          >
+            <label htmlFor={meetingInputId}>회의록 또는 전사문</label>
+            <textarea
+              id={meetingInputId}
+              className="input"
+              rows={4}
+              maxLength={12_000}
+              required
+              aria-describedby={`${meetingInputId}-hint`}
+              value={meetingText}
+              disabled={genAiDraft.isPending}
+              onChange={(e) => setMeetingInput({ projectId, text: e.target.value })}
+            />
+            <p id={`${meetingInputId}-hint`} className="muted small">
+              자동 녹음 수집을 하지 않으며 입력한 내용만 사용합니다. 외부 모델 전송 전 이메일·연락처·계좌번호는 자동 마스킹됩니다.
+            </p>
+            <div className="row">
+              <button type="submit" className="btn btn-secondary" disabled={!meetingText.trim() || genAiDraft.isPending}>
+                {AI_EVENT_LABEL.meeting_notes_summary}
+              </button>
+              {genAiDraft.isPending && <span role="status" className="muted small">AI 초안을 생성하는 중…</span>}
+            </div>
+          </form>
 
           <p className="muted small" style={{ marginBottom: 12 }}>
             AI는 금액·권한·승인을 자동 확정하지 않습니다. 모든 초안은 근거 인용과 함께 사람이 직접 반영하거나 무시합니다.
           </p>
 
-          {(aiDrafts.data?.drafts ?? []).length === 0 ? (
+          {aiDrafts.isPending && <p role="status" className="muted small">AI 초안을 불러오는 중…</p>}
+          {aiDrafts.isError && (
+            <div className="row">
+              <p role="alert" className="muted small">AI 초안을 불러오지 못했습니다.</p>
+              <button type="button" className="btn btn-secondary" disabled={aiDrafts.isFetching} onClick={() => void aiDrafts.refetch()}>
+                다시 불러오기
+              </button>
+            </div>
+          )}
+          {aiDrafts.data?.drafts.length === 0 && (
             <p className="muted small">생성된 AI 초안이 아직 없습니다. 위 버튼을 눌러 사건별 초안을 만들어 보세요.</p>
-          ) : (
+          )}
+          {aiDrafts.data && aiDrafts.data.drafts.length > 0 && (
             <ul className="de-list">
-              {(aiDrafts.data?.drafts ?? []).map((dr) => (
-                <li key={dr.id} className="de-item de-item-col">
-                  <div className="de-item-top">
+              {aiDrafts.data.drafts.map((dr) => {
+                const isActionable = ['suggested', 'edited'].includes(dr.status)
+                const localItems = draftEdits[dr.id] ?? dr.items
+                const selectedIds = localItems.filter((x) => x.selected).map((x) => x.id)
+                const isEditing = editingDraftId === dr.id
+                const setLocalItem = (itemId: string, patch: Partial<AiDraftItem>) => {
+                  setDraftEdits((prev) => ({
+                    ...prev,
+                    [dr.id]: (prev[dr.id] ?? dr.items).map((it) =>
+                      it.id === itemId ? { ...it, ...patch } : it,
+                    ),
+                  }))
+                }
+                return (
+                  <li key={dr.id} className="de-item de-item-col">
+                    <div className="de-item-top">
+                      <span className="de-kind-tag">{AI_EVENT_LABEL[dr.event_kind] ?? dr.event_kind}</span>
+                      <span className="de-kind-tag">{dr.mode === 'llm' ? 'LLM' : '규칙 초안'}</span>
+                      <span
+                        className={
+                          dr.status === 'applied'
+                            ? 'de-pill de-pill-ok'
+                            : dr.status === 'stale'
+                              ? 'de-pill de-pill-danger'
+                              : 'de-pill de-pill-info'
+                        }
+                      >
+                        {dr.status === 'stale'
+                          ? '범위 변경됨 (재생성 필요)'
+                          : dr.status === 'applied'
+                            ? '반영됨'
+                            : dr.status === 'dismissed'
+                              ? '무시됨'
+                              : dr.status === 'edited'
+                                ? '수정됨 · 검토 대기'
+                                : '검토 대기'}
+                      </span>
+                    </div>
                     <strong>{dr.summary}</strong>
-                    <span className="de-kind-tag">{dr.mode === 'llm' ? 'LLM' : '규칙 초안'}</span>
-                    <span
-                      className={
-                        dr.status === 'applied'
-                          ? 'de-pill de-pill-ok'
-                          : dr.status === 'stale'
-                            ? 'de-pill de-pill-danger'
-                            : 'de-pill de-pill-info'
-                      }
-                    >
-                      {dr.status === 'stale'
-                        ? '범위 변경됨 (재생성 필요)'
-                        : dr.status === 'applied'
-                          ? '반영됨'
-                          : dr.status === 'dismissed'
-                            ? '무시됨'
-                            : '검토 대기'}
-                    </span>
-                  </div>
-
-                  {dr.items.length > 0 && (
-                    <ul className="de-ai-items">
-                      {dr.items.map((it) => (
-                        <li key={it.id}>
-                          <span className="de-kind-tag">
-                            {AI_CLASS_LABEL[it.classification] ?? it.classification}
-                          </span>{' '}
-                          <strong>{it.title}</strong>
-                          <span className="muted small"> — {it.rationale}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {dr.citations.length > 0 && (
-                    <div className="de-citations">
-                      <span className="muted small">근거: </span>
-                      {dr.citations.map((c, idx) => (
-                        <span key={`${c.source_id}-${idx}`} className="de-citation-chip">
-                          {c.label}
-                        </span>
-                      ))}
+                    <div className="row muted small">
+                      <span>모델 {dr.model_id ?? '미제공'}</span>
+                      {(dr.input_tokens != null || dr.output_tokens != null) && (
+                        <span>입력 {dr.input_tokens?.toLocaleString('ko-KR') ?? '—'} · 출력 {dr.output_tokens?.toLocaleString('ko-KR') ?? '—'} 토큰</span>
+                      )}
+                      <span>{dr.estimated_cost_krw == null ? '토큰 미제공' : `예상 비용 ${formatWon(dr.estimated_cost_krw)}`}</span>
                     </div>
-                  )}
 
-                  {['suggested', 'edited'].includes(dr.status) && (
-                    <div className="row" style={{ marginTop: 8 }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={applyAiDraft.isPending}
-                        onClick={() =>
-                          void runAction(
-                            () =>
-                              applyAiDraft.mutateAsync({
+                    {localItems.length > 0 && (
+                      <ul className="de-ai-items">
+                        {localItems.map((it) => (
+                          <li key={it.id} style={{ display: 'grid', gap: 6 }}>
+                            <label className="row" style={{ alignItems: 'center', gap: 8, cursor: isActionable ? 'pointer' : 'default' }}>
+                              {isActionable && (
+                                <input
+                                  type="checkbox"
+                                  aria-label={`${it.title} 반영 선택`}
+                                  checked={Boolean(it.selected)}
+                                  onChange={(e) => setLocalItem(it.id, { selected: e.target.checked })}
+                                />
+                              )}
+                              <span className="de-kind-tag">
+                                {AI_CLASS_LABEL[it.classification] ?? it.classification}
+                              </span>
+                              {it.deadline && <span className="de-kind-tag">기한: {it.deadline}</span>}
+                              {!isEditing && (
+                                <>
+                                  <strong>{it.title}</strong>
+                                  <span className="muted small"> — {it.rationale}</span>
+                                </>
+                              )}
+                            </label>
+                            {isActionable && isEditing && (
+                              <div className="de-inline-form" style={{ margin: '2px 0 6px 24px' }}>
+                                <input
+                                  className="input"
+                                  aria-label="초안 항목 제목"
+                                  value={it.title}
+                                  onChange={(e) => setLocalItem(it.id, { title: e.target.value })}
+                                />
+                                <input
+                                  className="input"
+                                  aria-label="초안 항목 내용"
+                                  value={it.rationale}
+                                  onChange={(e) => setLocalItem(it.id, { rationale: e.target.value })}
+                                />
+                              </div>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {dr.citations.length > 0 && (
+                      <div className="de-citations">
+                        <span className="muted small">근거: </span>
+                        {dr.citations.map((c, idx) => (
+                          <span key={`${c.source_id}-${idx}`} className="de-citation-chip">
+                            {c.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {isActionable && (
+                      <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={
+                            applyAiDraft.isPending ||
+                            patchAiDraft.isPending ||
+                            (localItems.length > 0 && selectedIds.length === 0)
+                          }
+                          onClick={() =>
+                            void runAction(async () => {
+                              if (draftEdits[dr.id]) {
+                                await patchAiDraft.mutateAsync({
+                                  draftId: dr.id,
+                                  status: 'edited',
+                                  items: localItems,
+                                })
+                              }
+                              await applyAiDraft.mutateAsync({
                                 draftId: dr.id,
-                                selected_item_ids: dr.items.map((x) => x.id),
-                              }),
-                            '선택한 초안 항목을 작업/제안으로 반영했습니다.',
-                          )
-                        }
-                      >
-                        검토 후 반영
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={patchAiDraft.isPending}
-                        onClick={() =>
-                          void runAction(
-                            () => patchAiDraft.mutateAsync({ draftId: dr.id, status: 'dismissed' }),
-                            '초안을 무시 처리했습니다.',
-                          )
-                        }
-                      >
-                        무시
-                      </button>
-                    </div>
-                  )}
-                </li>
-              ))}
+                                selected_item_ids: selectedIds,
+                              })
+                              setEditingDraftId(null)
+                              setDraftEdits((prev) => {
+                                const next = { ...prev }
+                                delete next[dr.id]
+                                return next
+                              })
+                            }, `선택한 초안 항목 ${selectedIds.length}건을 반영했습니다.`)
+                          }
+                        >
+                          {localItems.length > 0 ? `선택한 ${selectedIds.length}건 반영` : '검토 후 반영'}
+                        </button>
+                        {localItems.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={patchAiDraft.isPending}
+                            onClick={() => {
+                              if (isEditing) {
+                                void runAction(async () => {
+                                  await patchAiDraft.mutateAsync({
+                                    draftId: dr.id,
+                                    status: 'edited',
+                                    items: localItems,
+                                  })
+                                  setEditingDraftId(null)
+                                }, '수정한 초안 문구를 저장했습니다.')
+                              } else {
+                                setEditingDraftId(dr.id)
+                              }
+                            }}
+                          >
+                            {isEditing ? '수정 저장' : '문구 편집'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={patchAiDraft.isPending}
+                          onClick={() =>
+                            void runAction(
+                              () => patchAiDraft.mutateAsync({ draftId: dr.id, status: 'dismissed' }),
+                              '초안을 무시 처리했습니다.',
+                            )
+                          }
+                        >
+                          무시
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           )}
         </div>

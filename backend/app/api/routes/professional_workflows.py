@@ -1,5 +1,6 @@
 """Shared structured briefs, sessions and change agreements with immutable snapshots."""
 
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, NoReturn
@@ -19,6 +20,7 @@ from app.db.models import (
     BillingEntitlement,
     ChangeProposal,
     ClientDelivery,
+    ClientProjectLink,
     ProfessionalRecord,
     Project,
     ProjectMessage,
@@ -27,7 +29,7 @@ from app.db.models import (
     User,
 )
 from app.db.session import get_db
-from app.services.client_service import project_access
+from app.services.client_service import project_access, project_grant
 from app.services.deal_engine import active_scope, ensure_baseline_scope, has_project_permission
 from app.services.invoices import to_won
 
@@ -48,6 +50,10 @@ KINDS = {
     "interpreter_session",
 }
 FINANCIAL = {"delivery_log", "advisory", "change", "scope", "interpreter_session"}
+FINANCIAL_FIELD = re.compile(
+    r"(?:^|[^a-z])(?:amount|price|pricing|cost|rate|fee|vat|tax|charge|budget|payment|billing|discount|currency)(?:$|[^a-z])",
+    re.IGNORECASE,
+)
 REQUIRED = {
     "education_brief": ("audience", "level", "headcount", "objectives", "practice", "preparation"),
     "lesson": ("starts_at", "ends_at", "location", "topic", "preparation"),
@@ -583,26 +589,42 @@ def snapshot(record: ProfessionalRecord, user: User, action: str, note: str = ""
     ]
 
 
-def output(record: ProfessionalRecord) -> dict[str, Any]:
+def _can_view_finance(db: Session, project: Project, link: ClientProjectLink | None, user_id: UUID) -> bool:
+    if project.owner_id == user_id:
+        return True
+    grant = project_grant(db, link.id, user_id) if link else None
+    return bool(grant and grant.can_finance)
+
+
+def _mask_financial_fields(payload: dict[str, str]) -> dict[str, str]:
+    return {
+        key: value
+        for key, value in payload.items()
+        if not FINANCIAL_FIELD.search(re.sub(r"(?<=[a-z])(?=[A-Z])", "_", key))
+    }
+
+
+def output(record: ProfessionalRecord, *, finance: bool) -> dict[str, Any]:
     return dict(
         id=record.id,
         kind=record.kind,
         title=record.title,
-        payload=record.payload,
+        payload=record.payload if finance else _mask_financial_fields(record.payload),
         revision=record.revision,
         state=record.state,
-        history=record.history,
+        history=record.history
+        if finance
+        else [
+            {**entry, "payload": _mask_financial_fields(entry["payload"])}
+            for entry in record.history
+        ],
     )
 
 
 @router.get("/{pid}/professional-records")
 def listing(pid: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
     project, link, member = project_access(db, pid, user.id)
-    try:
-        project_access(db, pid, user.id, finance=True)
-        finance = True
-    except AppError:
-        finance = False
+    finance = _can_view_finance(db, project, link, user.id)
     rows = db.scalars(
         select(ProfessionalRecord)
         .where(ProfessionalRecord.project_id == pid)
@@ -611,16 +633,9 @@ def listing(pid: UUID, db: Session = Depends(get_db), user: User = Depends(get_c
     can_review = bool(link and has_project_permission(db, link, user.id, "review"))
     visible_records: list[dict[str, Any]] = []
     for r in rows:
-        if finance or r.kind not in FINANCIAL:
-            visible_records.append(output(r))
-        elif can_review and r.kind in ("interpreter_session", "delivery_log"):
-            # Field reviewer can see time/performance facts without exposing private rates/amounts
-            masked = {
-                k: v
-                for k, v in r.payload.items()
-                if k not in ("overtime_rate", "extra_amount", "within_cap_amount", "over_cap_amount")
-            }
-            visible_records.append({**output(r), "payload": masked})
+        can_verify_facts = can_review and r.kind in ("interpreter_session", "delivery_log")
+        if finance or r.kind not in FINANCIAL or can_verify_facts:
+            visible_records.append(output(r, finance=finance))
     return dict(
         enabled_features=sorted(enabled_features(db, project)),
         default_features=sorted(default_features(project)),
@@ -641,7 +656,7 @@ def listing(pid: UUID, db: Session = Depends(get_db), user: User = Depends(get_c
 def create(
     pid: UUID, body: RecordIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> dict:
-    project_access(db, pid, user.id, write=True, finance=body.kind in FINANCIAL)
+    project, link, _ = project_access(db, pid, user.id, write=True, finance=body.kind in FINANCIAL)
     validate(db, pid, body)
     require_feature(db, pid, body.kind)
     record = ProfessionalRecord(
@@ -657,8 +672,9 @@ def create(
     db.add(record)
     db.flush()
     snapshot(record, user, "create")
+    finance = _can_view_finance(db, project, link, user.id)
     db.commit()
-    return output(record)
+    return output(record, finance=finance)
 
 
 def locked(db: Session, pid: UUID, rid: UUID, revision: int) -> ProfessionalRecord:
@@ -683,7 +699,7 @@ def update(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    project_access(db, pid, user.id, write=True)
+    project, link, _ = project_access(db, pid, user.id, write=True)
     existing = db.get(ProfessionalRecord, rid)
     if existing is None or existing.project_id != pid:
         raise not_found("record")
@@ -697,8 +713,9 @@ def update(
     row.revision += 1
     row.title, row.payload, row.state = body.title.strip(), body.payload, "draft"
     snapshot(row, user, "revise")
+    finance = _can_view_finance(db, project, link, user.id)
     db.commit()
-    return output(row)
+    return output(row, finance=finance)
 
 
 @router.post("/{pid}/professional-records/{rid}/actions")
@@ -779,5 +796,6 @@ def action(
                 _sync_education_or_advisory_entitlement(db, project, row)
     row.revision += 1
     snapshot(row, user, body.action, body.note)
+    finance = _can_view_finance(db, project, link, user.id)
     db.commit()
-    return output(row)
+    return output(row, finance=finance)

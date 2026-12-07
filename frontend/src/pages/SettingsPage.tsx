@@ -8,6 +8,8 @@ import {
   useAddLlmModel,
   useChangePassword,
   useDeleteLlmModel,
+  useDeleteResidentNumber,
+  useReadResidentNumber,
   useUpdateMe,
   type JobType,
   type LlmMode,
@@ -17,8 +19,9 @@ import {
 import { ApiError, fieldErrorsOf } from '../api/client'
 import { messageOf } from '../api/messages'
 import { SelectField, TextField } from '../components/Field'
-import { avatarInitial, JOB_TYPE_LABELS, LLM_MODE_LABELS } from '../lib/format'
+import { avatarInitial, JOB_TYPE_LABELS } from '../lib/format'
 import { syncDefaultLlmMode } from '../lib/settingsSync'
+import { showToast } from '../lib/toast'
 
 type FormState = {
   name: string
@@ -26,18 +29,34 @@ type FormState = {
   default_llm_mode: LlmMode
   issuer_name: string
   issuer_display_name: string
-  issuer_contact: string
+  issuer_email: string
+  issuer_phone: string
   bank_name: string
   bank_account: string
+  bank_account_holder: string
+  profile_urls: string[]
 }
 
 const OPTIONAL_TEXT_FIELDS = [
   'issuer_name',
   'issuer_display_name',
-  'issuer_contact',
+  'issuer_email',
+  'issuer_phone',
   'bank_name',
   'bank_account',
+  'bank_account_holder',
 ] as const
+
+function validProfileUrl(value: string): boolean {
+  const url = value.trim()
+  if (!url || url.length > 2048 || /\s/.test(url)) return false
+  try {
+    const parsed = new URL(url)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !parsed.username && !parsed.password
+  } catch {
+    return false
+  }
+}
 
 const SECTIONS = [
   { id: 'profile', label: '프로필' },
@@ -48,34 +67,22 @@ const SECTIONS = [
 
 const JOB_OPTIONS = Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label }))
 
-const MODE_TYPE_OPTIONS = [
-  { value: 'commercial', label: '상용 API (외부 전송 시 개인정보 마스킹·동의)' },
-  { value: 'local', label: '로컬 LLM (내 추론 서버 · 마스킹 없음)' },
-] as const
-
-/** 실행 방식 옵션. 사용할 수 없는 방식은 이름에 상태를 붙여 보여준다. */
-function llmOptions(status: ReturnType<typeof useLlmStatus>['data']): Array<{ value: LlmMode; label: string }> {
-  const commercial = status?.commercial
-  const local = status?.local
-  const commercialLabel = LLM_MODE_LABELS.commercial + (commercial && !commercial.available ? ' (미등록)' : '')
-  const localLabel = LLM_MODE_LABELS.local + (local && !local.available ? ' (미등록)' : '')
-  return [
-    { value: 'ask' as const, label: LLM_MODE_LABELS.ask },
-    { value: 'commercial' as const, label: commercialLabel },
-    { value: 'local' as const, label: localLabel },
-  ]
-}
-
 function toForm(user: User): FormState {
+  const fallbackContact = user.issuer_contact ?? ''
+  const email = user.issuer_email ?? (fallbackContact.includes('@') ? fallbackContact : '')
+  const phone = user.issuer_phone ?? (fallbackContact && !fallbackContact.includes('@') ? fallbackContact : '')
   return {
     name: user.name,
     job_type: user.job_type,
     default_llm_mode: user.default_llm_mode,
     issuer_name: user.issuer_name ?? '',
     issuer_display_name: user.issuer_display_name ?? '',
-    issuer_contact: user.issuer_contact ?? '',
+    issuer_email: email,
+    issuer_phone: phone,
     bank_name: user.bank_name ?? '',
     bank_account: user.bank_account ?? '',
+    bank_account_holder: user.bank_account_holder ?? '',
+    profile_urls: [...(user.profile_urls ?? [])],
   }
 }
 
@@ -89,7 +96,179 @@ function diff(form: FormState, saved: FormState): UserUpdate {
     const value = form[key].trim()
     if (value !== saved[key]) changes[key] = value === '' ? null : value
   }
+  const cleanUrls = form.profile_urls.map((u) => u.trim()).filter((u) => u !== '')
+  const savedUrls = saved.profile_urls.map((u) => u.trim()).filter((u) => u !== '')
+  if (JSON.stringify(cleanUrls) !== JSON.stringify(savedUrls)) {
+    changes.profile_urls = cleanUrls
+  }
   return changes
+}
+
+function ResidentNumberSection({ user }: { user: User }) {
+  const update = useUpdateMe()
+  const readRrn = useReadResidentNumber()
+  const deleteRrn = useDeleteResidentNumber()
+  const [editing, setEditing] = useState(false)
+  const [first, setFirst] = useState('')
+  const [last, setLast] = useState('')
+  const [revealed, setRevealed] = useState<string | null>(null)
+  const [statusNote, setStatusNote] = useState('')
+
+  const masked = user.has_resident_number
+    ? user.resident_first_six && user.resident_seventh
+      ? `${user.resident_first_six} - ${user.resident_seventh}******`
+      : '암호화 보관 중'
+    : '미등록'
+
+  const formattedRevealed = revealed && revealed.length === 13 ? `${revealed.slice(0, 6)} - ${revealed.slice(6)}` : revealed
+
+  const onRevealToggle = () => {
+    if (revealed) {
+      setRevealed(null)
+      return
+    }
+    setStatusNote('')
+    readRrn.mutate(undefined, {
+      onSuccess: (res) => setRevealed(res.resident_number),
+    })
+  }
+
+  const onSave = () => {
+    if (first.length !== 6 || last.length !== 7) return
+    setStatusNote('')
+    update.mutate(
+      { resident_number: `${first}${last}` },
+      {
+        onSuccess: () => {
+          setEditing(false)
+          setFirst('')
+          setLast('')
+          setRevealed(null)
+          setStatusNote('암호화해 안전하게 저장했어요.')
+        },
+      },
+    )
+  }
+
+  const onDelete = () => {
+    setStatusNote('')
+    deleteRrn.mutate(undefined, {
+      onSuccess: () => {
+        setEditing(false)
+        setRevealed(null)
+        setStatusNote('저장된 주민등록번호를 삭제했어요.')
+      },
+    })
+  }
+
+  return (
+    <div className="resident-box" style={{ marginTop: 18 }}>
+      <div className="between" style={{ gap: 8, marginBottom: 6 }}>
+        <span className="field-label" style={{ margin: 0 }}>
+          주민등록번호 (암호화 보관 · 선택)
+        </span>
+        <span className={user.has_resident_number ? 'badge badge-green' : 'badge badge-gray'}>
+          {user.has_resident_number ? '암호화 저장됨' : '미등록'}
+        </span>
+      </div>
+      {!editing ? (
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <code className="resident-value">{formattedRevealed ?? masked}</code>
+          {user.has_resident_number && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onRevealToggle}
+              disabled={readRrn.isPending}
+            >
+              {readRrn.isPending ? '불러오는 중…' : revealed ? '숨기기' : '전체 보기'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              setEditing(true)
+              setRevealed(null)
+              setStatusNote('')
+            }}
+          >
+            {user.has_resident_number ? '변경' : '등록'}
+          </button>
+          {user.has_resident_number && (
+            <button
+              type="button"
+              className="btn btn-danger-text btn-sm"
+              onClick={onDelete}
+              disabled={deleteRrn.isPending}
+            >
+              삭제
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="stack-xs" style={{ marginTop: 6 }}>
+          <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              className="input input-sm"
+              style={{ width: 110 }}
+              inputMode="numeric"
+              aria-label="주민등록번호 앞 6자리"
+              placeholder="앞 6자리"
+              maxLength={6}
+              value={first}
+              onChange={(e) => setFirst(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+            <span aria-hidden="true">-</span>
+            <input
+              className="input input-sm"
+              style={{ width: 120 }}
+              type="password"
+              inputMode="numeric"
+              aria-label="주민등록번호 뒤 7자리"
+              placeholder="뒤 7자리"
+              maxLength={7}
+              value={last}
+              onChange={(e) => setLast(e.target.value.replace(/\D/g, '').slice(0, 7))}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={first.length !== 6 || last.length !== 7 || update.isPending}
+              onClick={onSave}
+            >
+              {update.isPending ? '저장 중…' : '암호화 저장'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setEditing(false)
+                setFirst('')
+                setLast('')
+              }}
+            >
+              취소
+            </button>
+          </div>
+          <p className="field-hint">하이픈 없이 숫자 13자리(6자리 + 7자리)를 입력해 주세요.</p>
+        </div>
+      )}
+      {statusNote && (
+        <p className="field-hint" role="status" style={{ marginTop: 6 }}>
+          {statusNote}
+        </p>
+      )}
+      {(readRrn.isError || update.isError || deleteRrn.isError) && (
+        <p className="field-error" role="alert" style={{ marginTop: 6 }}>
+          {messageOf(readRrn.error ?? update.error ?? deleteRrn.error)}
+        </p>
+      )}
+      <p className="field-hint" style={{ marginTop: 6 }}>
+        서버에서 암호화해 저장하며, 전체 보기 요청은 브라우저에 캐시되지 않고 감사 로그에 기록됩니다.
+      </p>
+    </div>
+  )
 }
 
 /** 12 내 정보와 설정 */
@@ -117,6 +296,7 @@ export function SettingsPage() {
   const changes = diff(form, saved)
   const dirty = Object.keys(changes).length > 0
   const nameMissing = form.name.trim() === ''
+  const invalidUrl = form.profile_urls.some((u) => u.trim() !== '' && !validProfileUrl(u))
   const serverFieldErrors = fieldErrorsOf(update.error)
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
@@ -126,13 +306,14 @@ export function SettingsPage() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!dirty || nameMissing) return
+    if (!dirty || nameMissing || invalidUrl) return
     update.mutate(changes, {
       onSuccess: (next) => {
         const fresh = toForm(next)
         setSaved(fresh)
         setForm(fresh)
         setJustSaved(true)
+        showToast('설정을 저장했어요.')
       },
     })
   }
@@ -150,7 +331,7 @@ export function SettingsPage() {
             <span className="save-status" role="status">
               {update.isError ? '' : justSaved ? '저장했어요.' : dirty ? '저장하지 않은 변경사항이 있어요.' : ''}
             </span>
-            <button type="submit" className="btn btn-primary" disabled={!dirty || nameMissing || update.isPending}>
+            <button type="submit" className="btn btn-primary" disabled={!dirty || nameMissing || invalidUrl || update.isPending}>
               {update.isPending ? '저장 중…' : '변경사항 저장'}
             </button>
           </div>
@@ -212,6 +393,42 @@ export function SettingsPage() {
                 hint="로그인에 쓰는 이메일은 바꿀 수 없어요."
               />
             </div>
+            <div className="profile-urls">
+              {form.profile_urls.map((url, idx) => (
+                <div className="profile-url-row" key={idx}>
+                  <TextField
+                    label={`프로필 URL ${idx + 1}`}
+                    type="url"
+                    placeholder="https://example.com"
+                    value={url}
+                    maxLength={2048}
+                    error={url.trim() !== '' && !validProfileUrl(url) ? 'http:// 또는 https://로 시작하는 주소를 입력해 주세요.' : undefined}
+                    onChange={(e) => {
+                      const next = [...form.profile_urls]
+                      next[idx] = e.target.value
+                      set('profile_urls', next)
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-danger-text"
+                    aria-label={`프로필 URL ${idx + 1} 삭제`}
+                    onClick={() => set('profile_urls', form.profile_urls.filter((_, i) => i !== idx))}
+                  >
+                    삭제
+                  </button>
+                </div>
+              ))}
+              {form.profile_urls.length < 10 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => set('profile_urls', [...form.profile_urls, ''])}
+                >
+                  + 프로필 URL 추가
+                </button>
+              )}
+            </div>
           </section>
 
           <section id="issuer" className="card settings-section" aria-labelledby="issuer-title">
@@ -232,11 +449,20 @@ export function SettingsPage() {
                 maxLength={100}
               />
               <TextField
-                label="문서에 표시할 연락처"
-                value={form.issuer_contact}
-                onChange={(e) => set('issuer_contact', e.target.value)}
+                label="발행자 이메일"
+                type="email"
+                placeholder="name@example.com"
+                value={form.issuer_email}
+                onChange={(e) => set('issuer_email', e.target.value)}
                 maxLength={200}
-                fieldClassName="span-2"
+              />
+              <TextField
+                label="발행자 전화번호"
+                type="tel"
+                placeholder="010-1234-5678"
+                value={form.issuer_phone}
+                onChange={(e) => set('issuer_phone', e.target.value)}
+                maxLength={50}
               />
               <TextField
                 label="입금 은행"
@@ -245,13 +471,21 @@ export function SettingsPage() {
                 maxLength={50}
               />
               <TextField
-                label="계좌 정보"
+                label="계좌번호"
                 autoComplete="off"
                 value={form.bank_account}
                 onChange={(e) => set('bank_account', e.target.value)}
                 maxLength={100}
               />
+              <TextField
+                label="예금주"
+                value={form.bank_account_holder}
+                onChange={(e) => set('bank_account_holder', e.target.value)}
+                maxLength={100}
+                fieldClassName="span-2"
+              />
             </div>
+            <ResidentNumberSection user={user} />
             <p className="field-hint" style={{ margin: '16px 0 0' }}>
               발행된 인보이스에는 발행 시점의 정보가 유지됩니다.
             </p>
@@ -268,14 +502,9 @@ export function SettingsPage() {
             <h2 id="ai-title" className="card-title" style={{ margin: 0 }}>
               AI 설정
             </h2>
-            <div className="badge-group" style={{ gap: 8 }}>
-              <span className={llm.data?.commercial?.available ? 'badge badge-green badge-wrap' : 'badge badge-gray badge-wrap'}>
-                상용: {llm.data?.commercial?.available ? `${llm.data.commercial.model ?? '연결됨'}` : '미등록'}
-              </span>
-              <span className={llm.data?.local?.available ? 'badge badge-green badge-wrap' : 'badge badge-gray badge-wrap'}>
-                로컬: {llm.data?.local?.available ? `${llm.data.local.model ?? '연결됨'}` : '미등록'}
-              </span>
-            </div>
+            <span className={llm.data?.commercial?.available ? 'badge badge-green badge-wrap' : 'badge badge-gray badge-wrap'}>
+              AI 모델: {llm.data?.commercial?.available ? `${llm.data.commercial.model ?? '연결됨'}` : '미등록'}
+            </span>
           </div>
 
           <div className="form-grid">
@@ -285,15 +514,9 @@ export function SettingsPage() {
               readOnly
               hint="프로필의 기본 직업군을 따라요."
             />
-            <SelectField
-              label="기본 실행 방식"
-              options={llmOptions(llm.data)}
-              value={form.default_llm_mode}
-              onChange={(e) => set('default_llm_mode', e.target.value as LlmMode)}
-            />
           </div>
           <p className="field-hint" style={{ margin: '12px 0 0' }}>
-            계약서 분석 화면에서 이 방식이 먼저 선택돼요. &quot;매번 선택&quot;이면 분석할 때마다 고르세요.
+            외부 AI 전송 전 이메일·전화번호·계좌번호는 자동으로 마스킹돼요.
           </p>
         </section>
       </form>
@@ -312,7 +535,6 @@ function AiModelManagerSection({ user }: { user: User }) {
   const deleteModel = useDeleteLlmModel()
   const testLlm = useTestLlm()
 
-  const [mode, setMode] = useState<'commercial' | 'local'>('commercial')
   const [apiBase, setApiBase] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [modelName, setModelName] = useState('')
@@ -328,7 +550,7 @@ function AiModelManagerSection({ user }: { user: User }) {
     if (!modelName.trim()) return
     if (addModel.error) addModel.reset()
     testLlm.mutate({
-      mode,
+      mode: 'commercial',
       model: modelName.trim(),
       api_base: apiBase.trim() || undefined,
       api_key: apiKey.trim() || undefined,
@@ -341,7 +563,7 @@ function AiModelManagerSection({ user }: { user: User }) {
     if (!testLlm.isIdle) testLlm.reset()
     addModel.mutate(
       {
-        mode,
+        mode: 'commercial',
         model: modelName.trim(),
         api_base: apiBase.trim() || null,
         api_key: apiKey.trim() || null,
@@ -357,7 +579,7 @@ function AiModelManagerSection({ user }: { user: User }) {
     )
   }
 
-  const models = user.llm_models ?? []
+  const models = (user.llm_models ?? []).filter((m) => m.mode !== 'local')
 
   return (
     <section className="card settings-section" aria-labelledby="ai-models-title" style={{ marginTop: 24 }}>
@@ -365,22 +587,13 @@ function AiModelManagerSection({ user }: { user: User }) {
         모델 추가 및 관리
       </h2>
       <p className="field-hint" style={{ marginTop: 0, marginBottom: 16 }}>
-        Base URL, API Key, Model 이름을 직접 입력해 추가하세요. API 통신 규격(OpenAI 호환, Gemini, Claude, Ollama 등)은 LiteLLM이 자동으로 판별합니다.
+        Model 이름과 API Key를 입력해 추가하세요. OpenAI, Gemini, Claude 등 공식 API는 Base URL을 비워 두면 자동으로 연결돼요.
       </p>
 
       <form onSubmit={onAdd} className="form-grid" noValidate style={{ marginBottom: 24 }}>
-        <SelectField
-          label="실행 구분"
-          options={[...MODE_TYPE_OPTIONS]}
-          value={mode}
-          onChange={(e) => {
-            setMode(e.target.value as 'commercial' | 'local')
-            resetModelFormFeedback()
-          }}
-        />
         <TextField
           label="Model (모델명)"
-          placeholder="예: gpt-4o, gemini-2.5-flash, qwen2.5:7b"
+          placeholder="예: gpt-4o, gemini-2.5-flash, claude-sonnet-4-5"
           value={modelName}
           onChange={(e) => {
             setModelName(e.target.value)
@@ -389,24 +602,10 @@ function AiModelManagerSection({ user }: { user: User }) {
           maxLength={200}
         />
         <TextField
-          label="Base URL (엔드포인트 주소)"
-          placeholder={
-            mode === 'local'
-              ? '예: http://host.docker.internal:11434 또는 http://localhost:8000/v1'
-              : '예: https://api.openai.com/v1 (공식 Gemini·OpenAI·Claude는 비워도 자동 연결)'
-          }
-          value={apiBase}
-          onChange={(e) => {
-            setApiBase(e.target.value)
-            resetModelFormFeedback()
-          }}
-          maxLength={500}
-        />
-        <TextField
           label="API Key"
           type="password"
           autoComplete="new-password"
-          placeholder={mode === 'local' ? '필요한 경우에만 입력 (없으면 비워 두세요)' : 'API Key 입력 (예: sk-..., AIza...)'}
+          placeholder="API Key 입력 (예: sk-..., AIza...)"
           value={apiKey}
           onChange={(e) => {
             setApiKey(e.target.value)
@@ -414,6 +613,18 @@ function AiModelManagerSection({ user }: { user: User }) {
           }}
           maxLength={500}
         />
+        <div className="span-2">
+          <TextField
+            label="Base URL (선택 · 커스텀 게이트웨이)"
+            placeholder="예: https://api.openai.com/v1 (공식 Gemini·OpenAI·Claude는 비워도 자동 연결)"
+            value={apiBase}
+            onChange={(e) => {
+              setApiBase(e.target.value)
+              resetModelFormFeedback()
+            }}
+            maxLength={500}
+          />
+        </div>
 
         <div className="span-2 between" style={{ marginTop: 4, flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 240px', minWidth: 0 }}>
@@ -481,9 +692,7 @@ function AiModelManagerSection({ user }: { user: User }) {
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 220px', overflowWrap: 'anywhere' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className={item.mode === 'local' ? 'badge badge-amber' : 'badge badge-gray'}>
-                      {item.mode === 'local' ? '로컬 LLM' : '상용 API'}
-                    </span>
+                    <span className="badge badge-gray">AI API</span>
                     <strong style={{ fontSize: 15 }}>{item.model}</strong>
                     {item.is_active && <span className="badge badge-green">사용 중</span>}
                   </div>

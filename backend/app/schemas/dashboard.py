@@ -16,6 +16,14 @@ class UpcomingTask(BaseModel):
     due_date: date
 
 
+class ProjectMilestone(BaseModel):
+    project_id: UUID
+    project_name: str
+    date: date
+    label: str
+    kind: Literal["contract", "draft", "due", "payment"]
+
+
 class OutstandingInvoice(BaseModel):
     invoice_id: UUID
     invoice_no: str
@@ -54,6 +62,18 @@ class Todo(BaseModel):
     tone: Literal["warning", "action", "info"]
 
 
+class DashboardAiBriefing(BaseModel):
+    """최신 계약서 AI 분석의 주의 조항 1건 브리핑."""
+
+    contract_id: UUID
+    contract_title: str
+    caution_count: int
+    clause_title: str
+    explanation: str
+    draft_message: str
+    evidence_page: int | None = None
+
+
 class Dashboard(BaseModel):
     today: date
     active_projects: int
@@ -71,3 +91,4 @@ class Dashboard(BaseModel):
     upcoming: list[UpcomingTask]
     invoices: list[OutstandingInvoice]
     todos: list[Todo]
+    ai_briefing: DashboardAiBriefing | None = None

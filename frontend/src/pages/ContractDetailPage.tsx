@@ -1,5 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { motion } from 'motion/react'
+import {
+  AlertTriangle,
+  AlignLeft,
+  ArrowRight,
+  CheckCircle2,
+  Download,
+  FileText,
+  MoreHorizontal,
+  Pencil,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react'
 
 import { ApiError } from '../api/client'
 import {
@@ -19,21 +33,22 @@ import {
 } from '../api/contracts'
 import { messageOf } from '../api/messages'
 import { AmountField } from '../components/AmountField'
-import { AnalysisCard } from '../components/AnalysisCard'
-import { ContractSteps, isConfirmed } from '../components/ContractSteps'
+import { ContractAiWorkspace } from '../components/ContractAiWorkspace'
+import { isConfirmed } from '../components/ContractSteps'
 import { JobTypeSelect } from '../components/JobTypeSelect'
 import { UploadVersionButton } from '../components/UploadVersionButton'
-import { useAnalysis } from '../api/analysis'
 import { useProject } from '../api/projects'
 import { forgetLinkTarget, recallLinkTarget, rememberLinkTarget } from '../lib/linkTarget'
+import { ConfirmDialog } from '../components/Dialog'
 import { TextField } from '../components/Field'
 import { PaymentTermsField } from '../components/PaymentTermsField'
 import { PdfViewer, type Highlight } from '../components/PdfViewer'
-import { FilterTabs, LoadError, Loading } from '../components/ui'
+import { LoadError, Loading } from '../components/ui'
 import { contractReviewKey, getContractReviewBlockers, scrollAndFocusTarget } from '../lib/contractReview'
 import { FAILURE_REASONS, failureMessage, FIELD_LABELS, JOB_STAGE_LABELS, STATUS_BADGE } from '../lib/contractStatus'
 import { formatFullDate, formatWon, groupDigits, localDateOf } from '../lib/format'
 import { clampPage, parsePageParam } from '../lib/pdfPage'
+import { showToast } from '../lib/toast'
 import { NotFoundPage } from './NotFoundPage'
 
 type FormValues = Record<FieldKey, string>
@@ -125,6 +140,7 @@ function ReviewCard({
   checked,
   onChangeChecked,
   onShowEvidence,
+  onToggleReanalyze,
 }: {
   contract: ContractDetail
   values: FormValues
@@ -132,6 +148,7 @@ function ReviewCard({
   checked: boolean
   onChangeChecked: (checked: boolean) => void
   onShowEvidence: (field: ContractField) => void
+  onToggleReanalyze?: () => void
 }) {
   const update = useUpdateFields(contract.id)
   const [saved, setSaved] = useState(false)
@@ -162,6 +179,7 @@ function ReviewCard({
         onSuccess: () => {
           setSaved(true)
           setEditing(false)
+          showToast('계약 조건을 확정했어요.')
         },
       },
     )
@@ -205,35 +223,72 @@ function ReviewCard({
   }
 
   if (confirmed && !editing) {
+    const revisionVal = fieldByKey.revision_count?.confirmed_value
+    const revisionWarn = !revisionVal || /무제한|제한\s*없/.test(revisionVal)
     return (
-      <section className="card" aria-labelledby="review-title">
-        <div className="card-head">
-          <h2 id="review-title" tabIndex={-1} className="card-title">
+      <section className="card contract-summary-strip" aria-labelledby="review-title">
+        <div className="contract-summary-head">
+          <h2 id="review-title" tabIndex={-1} className="visually-hidden">
             확인한 계약 조건
           </h2>
-          <span className="badge badge-green">확인 완료</span>
+          <span className="contract-summary-status">
+            <CheckCircle2 size={14} strokeWidth={2} aria-hidden="true" />
+            <span>확정된 계약 조건</span>
+          </span>
+          <div className="contract-summary-actions">
+            {onToggleReanalyze && (
+              <button
+                type="button"
+                className="link-button small contract-summary-edit-btn"
+                onClick={onToggleReanalyze}
+              >
+                <RotateCcw size={12} strokeWidth={1.9} aria-hidden="true" />
+                <span>다시 분석</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="link-button small contract-summary-edit-btn"
+              onClick={() => setEditing(true)}
+              disabled={contract.status === 'analyzing'}
+            >
+              <Pencil size={12} strokeWidth={1.9} aria-hidden="true" />
+              <span>조건 수정</span>
+            </button>
+          </div>
         </div>
-        <dl className="amount-list">
+        <dl className="contract-summary-kpis">
           <div>
             <dt>계약 금액</dt>
-            <dd>{formatWon(fieldByKey.contract_amount?.confirmed_value)}</dd>
+            <dd className="mono-num">{formatWon(fieldByKey.contract_amount?.confirmed_value)}</dd>
           </div>
           <div>
-            <dt>최종 납기</dt>
-            <dd>{fieldByKey.final_due_date?.confirmed_value ? formatFullDate(fieldByKey.final_due_date.confirmed_value) : '—'}</dd>
+            <dt>
+              {contract.job_type === 'video'
+                ? '업로드일'
+                : contract.job_type === 'writing'
+                  ? '최종 납품일'
+                  : contract.job_type === 'marketing'
+                    ? '업무 종료일'
+                    : '최종 납기'}
+            </dt>
+            <dd className="mono-num">
+              {fieldByKey.final_due_date?.confirmed_value
+                ? formatFullDate(fieldByKey.final_due_date.confirmed_value)
+                : '—'}
+            </dd>
+          </div>
+          <div className="contract-summary-payment">
+            <dt>지급 조건</dt>
+            <dd>{fieldByKey.payment_terms?.confirmed_value || '—'}</dd>
           </div>
           <div>
             <dt>수정 횟수</dt>
-            <dd>{fieldByKey.revision_count?.confirmed_value ?? '계약서에 없음'}</dd>
+            <dd className={revisionWarn ? 'is-warn-val' : undefined}>
+              {revisionVal ?? '미기재 (조율 권장)'}
+            </dd>
           </div>
         </dl>
-        <p className="small" style={{ margin: '0 0 12px' }}>
-          <span className="muted">지급 조건 </span>
-          {fieldByKey.payment_terms?.confirmed_value}
-        </p>
-        <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)} disabled={contract.status === 'analyzing'}>
-          조건 수정
-        </button>
       </section>
     )
   }
@@ -264,7 +319,7 @@ function ReviewCard({
           {hint('contract_amount')}
         </p>
 
-        <TextField id="review-final-due-date" label="최종 납기" type="date" value={values.final_due_date} onChange={(e) => set('final_due_date', e.target.value)} />
+        <TextField id="review-final-due-date" label={contract.job_type === 'video' ? '업로드일' : contract.job_type === 'writing' ? '최종 원고 납품일' : contract.job_type === 'marketing' ? '업무 종료일' : '최종 납기'} type="date" value={values.final_due_date} onChange={(e) => set('final_due_date', e.target.value)} />
         <p className={fieldByKey.final_due_date?.extracted_value ? 'field-hint review-hint' : 'field-hint review-hint is-missing'}>
           {hint('final_due_date')}
         </p>
@@ -402,8 +457,8 @@ export function ContractDetailPage() {
     setHighlight(block?.bbox ? { page: pageNo, bbox: block.bbox as Highlight['bbox'] } : null)
   }
   const remove = useDeleteContract(contractId)
-  const analysis = useAnalysis(contractId)
   const [view, setView] = useState<'pdf' | 'text'>('pdf')
+  const [moreOpen, setMoreOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const removeVersion = useDeleteVersion(contractId)
   const [confirmVersionDelete, setConfirmVersionDelete] = useState(false)
@@ -444,17 +499,23 @@ export function ContractDetailPage() {
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head contract-detail-head">
         <div>
           <p className="page-eyebrow">
-            <Link to="/contracts">계약서</Link>
+            <Link to="/contracts">계약서</Link> / 원문 · AI 검토
           </p>
           <h1 className="page-title">{c.title}</h1>
-          <p className="page-desc">
-            {c.client ? `${c.client.name} · ` : ''}원본 v{c.version_no}
-            {c.page_count !== null && ` · ${c.page_count}페이지`} · 업로드 {formatFullDate(localDateOf(c.uploaded_at))} ·{' '}
-            {groupDigits(Math.ceil(c.file.size_bytes / 1024))}KB
-          </p>
+          <div className="analysis-meta-strip">
+            {c.client && <span className="analysis-meta-chip">{c.client.name}</span>}
+            <span className="analysis-meta-chip is-mono">v{c.version_no}</span>
+            {c.page_count !== null && <span className="analysis-meta-chip is-mono">{c.page_count}페이지</span>}
+            <span className="analysis-meta-chip is-mono">{formatFullDate(localDateOf(c.uploaded_at))}</span>
+            <span className="analysis-meta-chip is-mono">{groupDigits(Math.ceil(c.file.size_bytes / 1024))}KB</span>
+            <span className="contract-privacy-note">
+              <ShieldCheck size={13} strokeWidth={2} aria-hidden="true" />
+              <span>비공개 보관 · 외부 전송 전 개인정보 마스킹</span>
+            </span>
+          </div>
         </div>
         <div className="head-actions">
           <span className={badge.className}>{badge.label}</span>
@@ -464,15 +525,73 @@ export function ContractDetailPage() {
               className="badge badge-amber badge-button"
               onClick={() => scrollAndFocusTarget(reviewBlockers[0]!.targetId, 'review-title')}
             >
-              미확정 {reviewBlockers.length}건 남음
+              <AlertTriangle size={12} strokeWidth={2} style={{ marginRight: 4 }} aria-hidden="true" />
+              미확정 {reviewBlockers.length}건
             </button>
           )}
           <a className="btn btn-secondary" href={contractFileUrl(c.id, true)}>
-            원본 다운로드
+            <Download size={15} strokeWidth={1.8} aria-hidden="true" />
+            <span>원본</span>
           </a>
           {extracted && !extracting && <UploadVersionButton contractId={c.id} />}
+          {c.project_id ? (
+            <Link to={`/projects/${c.project_id}`} className="btn btn-primary">
+              <span>연결된 프로젝트</span>
+              <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
+            </Link>
+          ) : isConfirmed(c.status) ? (
+            <Link to={`/contracts/${c.id}/project`} className="btn btn-primary">
+              <CheckCircle2 size={15} strokeWidth={2} aria-hidden="true" />
+              <span>프로젝트 생성</span>
+            </Link>
+          ) : null}
+
+          <div className="contract-more-wrap">
+            <button
+              type="button"
+              className="btn btn-secondary contract-more-btn"
+              aria-label="계약서 더보기 메뉴"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              <MoreHorizontal size={16} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            {moreOpen && (
+              <div className="contract-more-menu" role="menu">
+                {canDeleteVersion && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="contract-more-item is-danger"
+                    disabled={removeVersion.isPending || isProcessing(c.status)}
+                    onClick={() => {
+                      setMoreOpen(false)
+                      setConfirmVersionDelete(true)
+                    }}
+                  >
+                    <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" />
+                    <span>수정본(v{c.version_no})만 삭제</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="contract-more-item is-danger"
+                  disabled={remove.isPending || isProcessing(c.status)}
+                  onClick={() => {
+                    setMoreOpen(false)
+                    setConfirmDelete(true)
+                  }}
+                >
+                  <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" />
+                  <span>계약서 삭제</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
       {(c.versions?.length ?? 0) > 1 && (
         <p className="version-line muted small">
           버전{' '}
@@ -491,7 +610,7 @@ export function ContractDetailPage() {
         <div className="notice notice-row link-target" role="status">
           <p>
             <strong>{targetProject.data?.name}</strong> 프로젝트에 연결하려고 연 계약서예요.{' '}
-            {isConfirmed(c.status) ? '아래 ③에서 연결하세요.' : '조건 확인을 마치면 연결할 수 있어요.'}
+            {isConfirmed(c.status) ? '상단의 프로젝트 생성 또는 연결 버튼에서 이어가세요.' : '조건 확인을 마치면 연결할 수 있어요.'}
           </p>
           <button
             type="button"
@@ -505,26 +624,57 @@ export function ContractDetailPage() {
           </button>
         </div>
       )}
-      {extracted && (
-        <ContractSteps
-          contract={c}
-          hasAnalysis={Boolean(analysis.data?.analysis)}
-          targetProjectId={showTarget ? targetProjectId : null}
-        />
-      )}
 
       <div className="contract-layout">
         <div className="contract-main">
           {extracted && (
-            <FilterTabs
-              label="원본 보기 방식"
-              items={[
-                { value: 'pdf', label: '원본 PDF' },
-                { value: 'text', label: '추출 텍스트' },
-              ]}
-              value={view}
-              onChange={setView}
-            />
+            <div className="contract-viewer-bar">
+              <div className="focus-segmented" role="tablist" aria-label="원본 보기 방식">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === 'pdf'}
+                  className={`focus-seg-btn${view === 'pdf' ? ' is-active' : ''}`}
+                  onClick={() => setView('pdf')}
+                >
+                  {view === 'pdf' && (
+                    <motion.span
+                      layoutId="contract-view-bg"
+                      className="focus-seg-bg"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    />
+                  )}
+                  <span className="focus-seg-label contract-tab-icon-label">
+                    <FileText size={13} strokeWidth={1.8} aria-hidden="true" />
+                    <span>원본 PDF</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === 'text'}
+                  className={`focus-seg-btn${view === 'text' ? ' is-active' : ''}`}
+                  onClick={() => setView('text')}
+                >
+                  {view === 'text' && (
+                    <motion.span
+                      layoutId="contract-view-bg"
+                      className="focus-seg-bg"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    />
+                  )}
+                  <span className="focus-seg-label contract-tab-icon-label">
+                    <AlignLeft size={13} strokeWidth={1.8} aria-hidden="true" />
+                    <span>추출 텍스트</span>
+                  </span>
+                </button>
+              </div>
+              {c.page_count !== null && (
+                <span className="muted small mono-num">
+                  {clampPage(page, c.page_count)} / {c.page_count}쪽
+                </span>
+              )}
+            </div>
           )}
           {view === 'text' && extracted ? (
             text.isPending ? (
@@ -553,18 +703,25 @@ export function ContractDetailPage() {
           {extracting || c.status === 'failed' ? (
             <ProcessingCard contract={c} />
           ) : (
-            <>
-              {isConfirmed(c.status) && <AnalysisCard contract={c} />}
-              <ReviewCard
-                key={reviewKey}
-                contract={c}
-                values={reviewValues}
-                onChangeValue={(key, value) => setReviewValues((v) => ({ ...v, [key]: value }))}
-                checked={reviewChecked}
-                onChangeChecked={setReviewChecked}
-                onShowEvidence={(field) => field.evidence && showBlock(field.evidence.page_no, field.evidence.block_key)}
-              />
-            </>
+            <ContractAiWorkspace
+              contract={c}
+              confirmed={isConfirmed(c.status)}
+              onShowBlock={showBlock}
+              renderSummaryGrid={({ onToggleReanalyze }) => (
+                <ReviewCard
+                  key={reviewKey}
+                  contract={c}
+                  values={reviewValues}
+                  onChangeValue={(key, value) => setReviewValues((v) => ({ ...v, [key]: value }))}
+                  checked={reviewChecked}
+                  onChangeChecked={setReviewChecked}
+                  onShowEvidence={(field) =>
+                    field.evidence && showBlock(field.evidence.page_no, field.evidence.block_key)
+                  }
+                  onToggleReanalyze={onToggleReanalyze}
+                />
+              )}
+            />
           )}
 
           {reviewPages.length > 0 && (
@@ -597,55 +754,52 @@ export function ContractDetailPage() {
             </section>
           )}
 
-          <section className="card card-quiet">
-            <p className="muted small" style={{ margin: 0 }}>
-              원본은 비공개 저장소에만 보관되고, 본인만 열람할 수 있어요.
-            </p>
-            {canDeleteVersion && (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-danger-text"
-                  disabled={removeVersion.isPending || isProcessing(c.status)}
-                  onClick={() =>
-                    confirmVersionDelete
-                      ? removeVersion.mutate(c.version_no, {
-                          onSuccess: () => {
-                            setConfirmVersionDelete(false)
-                            setPage(1)
-                            setHighlight(null)
-                          },
-                        })
-                      : setConfirmVersionDelete(true)
-                  }
-                >
-                  {confirmVersionDelete
-                    ? `정말 삭제할까요? v${c.version_no} 수정본만 지우고 v${previousVersionNo ?? 1}로 돌아가요`
-                    : `수정본(v${c.version_no})만 삭제`}
-                </button>
-                {removeVersion.isError && <p className="field-error">{messageOf(removeVersion.error)}</p>}
-              </>
-            )}
-            <button
-              type="button"
-              className="btn btn-danger-text"
-              disabled={remove.isPending || isProcessing(c.status)}
-              onClick={() =>
-                confirmDelete
-                  ? remove.mutate(undefined, { onSuccess: () => navigate('/contracts', { replace: true }) })
-                  : setConfirmDelete(true)
-              }
-            >
-              {confirmDelete
-                ? (c.versions?.length ?? 0) > 1
-                  ? '정말 삭제할까요? 원본을 포함한 모든 버전과 추출 결과가 지워져요'
-                  : '정말 삭제할까요? 원본과 추출 결과가 모두 지워져요'
-                : '계약서 삭제'}
-            </button>
-            {remove.isError && <p className="field-error">{messageOf(remove.error)}</p>}
-          </section>
+          {removeVersion.isError && <p className="field-error">{messageOf(removeVersion.error)}</p>}
+          {remove.isError && <p className="field-error">{messageOf(remove.error)}</p>}
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={confirmVersionDelete}
+        title={`수정본 v${c.version_no}을 삭제할까요?`}
+        message={`v${c.version_no} 수정본만 삭제되고 이전 버전(v${previousVersionNo ?? 1})으로 돌아갑니다.`}
+        confirmLabel="수정본 삭제"
+        danger
+        pending={removeVersion.isPending}
+        onClose={() => setConfirmVersionDelete(false)}
+        onConfirm={() => {
+          removeVersion.mutate(c.version_no, {
+            onSuccess: () => {
+              setConfirmVersionDelete(false)
+              setPage(1)
+              setHighlight(null)
+              showToast(`수정본 v${c.version_no}을 삭제했어요.`, { tone: 'info' })
+            },
+          })
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title={`«${c.title}» 계약서를 삭제할까요?`}
+        message={
+          (c.versions?.length ?? 0) > 1
+            ? '원본을 포함한 모든 버전과 추출·분석 결과가 함께 삭제되며 되돌릴 수 없어요.'
+            : '원본 PDF와 추출·분석 결과가 함께 삭제되며 되돌릴 수 없어요.'
+        }
+        confirmLabel="계약서 삭제"
+        danger
+        pending={remove.isPending}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={() => {
+          remove.mutate(undefined, {
+            onSuccess: () => {
+              showToast(`«${c.title}» 계약서를 삭제했어요.`, { tone: 'info' })
+              navigate('/contracts', { replace: true })
+            },
+          })
+        }}
+      />
     </>
   )
 }

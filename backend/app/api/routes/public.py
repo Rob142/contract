@@ -33,7 +33,13 @@ from app.schemas.sharing import (
 )
 from app.services.documents import invoice_pdf
 from app.services.drafts import IMAGE_TYPES, choose_draft, pin_summary, pin_target, save_pins
-from app.services.photo import add_selection, catalog_files, resolve_selection, selection_state
+from app.services.photo import (
+    add_selection,
+    catalog_files,
+    get_preview_file,
+    resolve_selection,
+    selection_state,
+)
 from app.services.sharing import (
     add_revision_request,
     build_public_project,
@@ -177,6 +183,19 @@ def public_photo_sources(token: str, db: Session = Depends(get_db)) -> dict:
     link = _link(token, db)
     require_feedback_allowed(link)
     return {"files": catalog_files(db, link.project_id)}
+
+
+@router.get("/photo-sources/{source_id}/preview", response_class=StreamingResponse)
+def public_photo_preview(
+    token: str,
+    source_id: UUID,
+    db: Session = Depends(get_db),
+    storage: FileStorage = Depends(get_storage),
+) -> StreamingResponse:
+    link = _link(token, db)
+    require_feedback_allowed(link)
+    stored = get_preview_file(db, link.project_id, source_id)
+    return stream_file(stored, storage, download=False)
 
 
 @router.post("/selections/preview", response_model=SelectionPreview)

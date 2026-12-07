@@ -7,7 +7,8 @@ import {
   ShareCard,
 } from '../components/ProjectSharePanels'
 import { ClientProjectView, FreelancerProjectTools, SharedProjectStatus } from './ClientProjectView'
-import { DealEnginePanel } from '../components/DealEnginePanel'
+import { openAiManager } from '../components/AiManagerWidget'
+import { ProjectAiManagerDialog } from '../components/ProjectAiManager'
 import { useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router'
 
@@ -33,6 +34,16 @@ import { TaskDialog, STATUS_LABELS } from '../components/TaskDialog'
 import { EmptyState, FilterTabs, LoadError, Loading } from '../components/ui'
 import { FileIcon } from '../components/icons'
 import { formatFullDate, formatMonthDay, formatShortDate, formatWon, todayIso } from '../lib/format'
+import {
+  AD_COST_LABELS,
+  COLLABORATION_LABELS,
+  MARKETING_TYPE_LABELS,
+  PERF_OBLIGATION_LABELS,
+  WRITING_TYPE_LABELS,
+  deliverablesLabelForJob,
+  dueLabelForJob,
+  usageScopeLabelForJob,
+} from '../lib/jobProjectMeta'
 import { resolveBalanceBillingAction, termRemainingAmount } from '../lib/balanceBilling'
 import { invoiceBadge } from '../lib/invoiceStatus'
 import { NotFoundPage } from './NotFoundPage'
@@ -665,21 +676,28 @@ export function ProjectDetailPage() {
   type SectionTab = 'work' | 'deliveries' | 'conversation' | 'billing' | 'professional' | 'members'
   const rawSection = searchParams.get('section')
   const rawTab = searchParams.get('tab')
+  const rawEngine = searchParams.get('engine')
   const section: SectionTab =
-    rawSection === 'billing'
+    rawSection === 'billing' || (!rawSection && !rawTab && (rawEngine === 'changes' || rawEngine === 'entitlements'))
       ? 'billing'
-      : rawSection === 'deliveries' || rawSection === 'files' || rawTab === 'deliveries'
+      : rawSection === 'deliveries' ||
+          rawSection === 'files' ||
+          rawTab === 'deliveries' ||
+          (!rawSection && !rawTab && rawEngine === 'obligations')
         ? 'deliveries'
         : rawSection === 'conversation' || rawSection === 'share' || rawTab === 'conversation'
           ? 'conversation'
           : rawSection === 'professional' || rawTab === 'professional'
             ? 'professional'
-            : rawSection === 'members' || rawTab === 'members'
+            : rawSection === 'members' ||
+                rawTab === 'members' ||
+                (!rawSection && !rawTab && rawEngine === 'governance')
               ? 'members'
               : 'work'
   const commSubTab: 'chat' | 'share' = rawSection === 'share' ? 'share' : 'chat'
   const setSection = (next: SectionTab) => {
     const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('engine')
     if (next === 'work') {
       nextParams.delete('section')
       if (rawTab && rawTab !== 'schedule' && rawTab !== 'timeline') nextParams.delete('tab')
@@ -712,6 +730,12 @@ export function ProjectDetailPage() {
     setSearchParams(nextParams, { replace: true })
   }
   const [editing, setEditing] = useState(false)
+  const aiOpen = rawEngine === 'ai'
+  const closeAi = () => {
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('engine')
+    setSearchParams(nextParams, { replace: true })
+  }
   const [addingTo, setAddingTo] = useState<TaskStatus | null>(null)
   const openTaskId = searchParams.get('task')
   const setOpenTaskId = (value: string | null) =>
@@ -740,10 +764,26 @@ export function ProjectDetailPage() {
 
   const p = project.data
   const status = PROJECT_STATUS[p.status]
+  const details = p.job_details
   const period =
-    p.start_date || p.due_date
+    p.job_type === 'writing' && (p.draft_delivery_date || p.draft_delivery_exempt != null)
+      ? `초안 전달 ${p.draft_delivery_exempt ? '의무 없음' : p.draft_delivery_date ? formatFullDate(p.draft_delivery_date) : '미정'} · 최종 원고 납품 ${p.due_date ? formatFullDate(p.due_date) : '미정'}`
+      : p.job_type === 'video' && (p.draft_delivery_date || p.draft_delivery_exempt != null)
+      ? `초안 전달 ${p.draft_delivery_exempt ? '의무 없음' : p.draft_delivery_date ? formatFullDate(p.draft_delivery_date) : '미정'} · 최종 업로드 ${p.due_date ? formatFullDate(p.due_date) : '미정'}`
+      : p.start_date || p.due_date
       ? `${p.start_date ? formatFullDate(p.start_date) : '시작일 미정'} — ${p.due_date ? formatShortDate(p.due_date) : '납기 미정'}`
       : '기간 미정'
+  const hasJobSpec = Boolean(
+    p.deliverables_summary ||
+      p.usage_scope ||
+      p.payment_expected_date ||
+      details?.collaboration_type ||
+      details?.writing_type ||
+      details?.marketing_type ||
+      details?.ad_included != null ||
+      details?.marketing_kpi ||
+      details?.performance_obligation,
+  )
   const openTask = tasks.data?.find((t) => t.id === openTaskId)
 
   return (
@@ -755,9 +795,44 @@ export function ProjectDetailPage() {
           </p>
           <h1 className="page-title">{p.name}</h1>
           <p className="page-desc">
-            {p.client.name} · {period} · 계약 금액 {formatWon(p.contract_amount)}
+            {p.client.name} · {p.contract_effective_date && `계약일 ${formatFullDate(p.contract_effective_date)} · `}
+            {period} · 계약 금액 {formatWon(p.contract_amount)}
             {p.shoot_date && ` · 촬영일 ${formatFullDate(p.shoot_date)}`}
           </p>
+          {hasJobSpec && (
+            <div className="page-desc job-spec-summary">
+              {details?.writing_type && <p>작성 유형: {WRITING_TYPE_LABELS[details.writing_type] ?? details.writing_type}</p>}
+              {details?.marketing_type && <p>마케팅 유형: {MARKETING_TYPE_LABELS[details.marketing_type] ?? details.marketing_type}</p>}
+              {details?.collaboration_type && (
+                <p>
+                  협업 유형: {COLLABORATION_LABELS[details.collaboration_type] ?? details.collaboration_type}
+                  {details.ppl_exposure_minutes != null && ` · PPL 노출 시간 ${details.ppl_exposure_minutes}분`}
+                </p>
+              )}
+              {p.deliverables_summary && (
+                <p>
+                  {deliverablesLabelForJob(p.job_type).replace(' (선택)', '')}: {p.deliverables_summary}
+                </p>
+              )}
+              {p.payment_expected_date && <p>대금 지급 예정일: {formatFullDate(p.payment_expected_date)}</p>}
+              {p.job_type === 'marketing' && details?.ad_included != null && (
+                <p>
+                  광고 집행 업무: {details.ad_included ? '포함' : '포함하지 않음'}
+                  {details.ad_included && details.ad_budget != null && ` · 예산 ${formatWon(details.ad_budget)}`}
+                  {details.ad_included && details.ad_cost_responsibility && ` · ${AD_COST_LABELS[details.ad_cost_responsibility] ?? details.ad_cost_responsibility}`}
+                </p>
+              )}
+              {details?.marketing_kpi && <p>성과 목표(KPI): {details.marketing_kpi}</p>}
+              {p.job_type === 'marketing' && details?.performance_obligation && (
+                <p>성과 보장 의무: {PERF_OBLIGATION_LABELS[details.performance_obligation] ?? details.performance_obligation}</p>
+              )}
+              {p.usage_scope && (
+                <p>
+                  {usageScopeLabelForJob(p.job_type).replace(' (선택)', '')}: {p.usage_scope}
+                </p>
+              )}
+            </div>
+          )}
         </div>
         <div className="head-actions">
           {p.contract_id ? (
@@ -779,22 +854,28 @@ export function ProjectDetailPage() {
       </div>
 
       <div className="summary-bar">
-        <span className={status.className}>{status.label}</span>
-        <span>
-          <span className="muted">작업 완료</span>{' '}
-          <strong>
+        <span className="summary-status-cell">
+          <span className={status.className}>{status.label}</span>
+        </span>
+        <span className="summary-metric">
+          <span className="summary-metric-label">작업 완료</span>
+          <strong className="summary-metric-value">
             {p.done_tasks} / {p.total_tasks}
           </strong>
         </span>
-        <span>
-          <span className="muted">최종 납기</span>{' '}
-          <strong>{p.due_date ? formatMonthDay(p.due_date) : '미정'}</strong>
+        <span className="summary-metric">
+          <span className="summary-metric-label">{dueLabelForJob(p.job_type)}</span>
+          <strong className="summary-metric-value">{p.due_date ? formatMonthDay(p.due_date) : '미정'}</strong>
         </span>
-        <span>
-          <span className="muted">계약 지급 조건</span> <strong>{paymentTermsText(p)}</strong>
+        <span className="summary-metric">
+          <span className="summary-metric-label">계약 지급 조건</span>
+          <strong className="summary-metric-value summary-metric-text">{paymentTermsText(p)}</strong>
         </span>
-        <span>
-          <span className="muted">미수액</span> <strong>{formatWon(p.outstanding_amount)}</strong>
+        <span className="summary-metric">
+          <span className="summary-metric-label">미수액</span>
+          <strong className={Number(p.outstanding_amount) > 0 ? 'summary-metric-value is-warn' : 'summary-metric-value'}>
+            {formatWon(p.outstanding_amount)}
+          </strong>
         </span>
         {p.start_date && p.due_date && p.contract_amount && BigInt(p.contract_amount) > 0n && (() => {
           const days = Math.max(
@@ -803,10 +884,10 @@ export function ProjectDetailPage() {
           )
           const daily = BigInt(p.contract_amount) / BigInt(days)
           return (
-            <span>
-              <span className="muted">기간 대비 일당</span>{' '}
-              <strong>
-                {formatWon(daily.toString())} ({days}일)
+            <span className="summary-metric">
+              <span className="summary-metric-label">기간 대비 일당</span>
+              <strong className="summary-metric-value is-teal">
+                {formatWon(daily.toString())} <span className="summary-metric-sub">({days}일)</span>
               </strong>
             </span>
           )
@@ -814,10 +895,25 @@ export function ProjectDetailPage() {
       </div>
 
       <CompleteBanner project={p} />
-      <DealEnginePanel projectId={p.id} />
+      {p.status === 'completed' && (
+        <section className="flow-next-bar" aria-label="완료 후 다음 단계">
+          <div className="flow-next-bar-text">
+            <strong>완료된 프로젝트예요</strong>
+            <span>작업 결과물과 고객 피드백을 검증된 포트폴리오 카드로 정리해 다음 의뢰로 이어 보세요.</span>
+          </div>
+          <div className="head-actions">
+            <Link to={`/portfolio?project=${p.id}`} className="btn btn-primary btn-sm">
+              포트폴리오로 만들기 →
+            </Link>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSection('billing')}>
+              정산 내역 보기
+            </button>
+          </div>
+        </section>
+      )}
       <SharedProjectStatus id={p.id} onOpen={(next) => setSection(next)} />
 
-      <div className="period-segmented" role="tablist" aria-label="프로젝트 영역 선택" style={{ marginBottom: 20 }}>
+      <div className="period-segmented project-section-tabs" role="tablist" aria-label="프로젝트 영역 선택">
         {(
           [
             { key: 'work', label: '작업·일정' },
@@ -843,7 +939,7 @@ export function ProjectDetailPage() {
 
       {section === 'work' && (
         <>
-          <div className="tabs-row">
+          <div className="tabs-row project-work-toolbar">
             <FilterTabs
               label="프로젝트 보기"
               items={[
@@ -859,9 +955,18 @@ export function ProjectDetailPage() {
                 {boardOpen ? '접기 ▴' : '펼치기 ▾'}
               </button>
               {tab === 'kanban' && boardOpen && (
-                <button type="button" className="btn btn-secondary" onClick={() => setAddingTo('todo')}>
-                  + 작업 추가
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => openAiManager({ projectId: p.id, focusBrief: true })}
+                  >
+                    요구서로 채우기
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setAddingTo('todo')}>
+                    + 작업 추가
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -923,6 +1028,8 @@ export function ProjectDetailPage() {
       {section === 'deliveries' && (
         <div className="stack">
           <h2>결과물·증빙</h2>
+          <DraftBoardCard projectId={p.id} jobType={p.job_type} />
+          {p.job_type === 'photography' && <SelectionCard projectId={p.id} />}
           <AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} />
           <ClientProjectView id={p.id} embedded section="deliveries" />
           <FreelancerProjectTools id={p.id} section="deliveries" />
@@ -945,9 +1052,7 @@ export function ProjectDetailPage() {
           ) : (
             <>
               <ShareCard projectId={p.id} />
-              <DraftBoardCard projectId={p.id} jobType={p.job_type} />
               <RevisionCard projectId={p.id} included={p.included_revisions ?? null} />
-              {p.job_type === 'photography' && <SelectionCard projectId={p.id} />}
               <FeedbackCard projectId={p.id} tasks={tasks.data ?? []} />
             </>
           )}
@@ -976,6 +1081,7 @@ export function ProjectDetailPage() {
       )}
 
       {editing && <EditProjectDialog project={p} onClose={() => setEditing(false)} />}
+      <ProjectAiManagerDialog projectId={p.id} open={aiOpen} onClose={closeAi} />
       {openTask && <TaskDialog key={openTask.id} task={openTask} onClose={() => setOpenTaskId(null)} />}
     </>
   )

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>Freelance Hub Figma Generator</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; background: #F9F9FF; color: #141B2B; padding: 16px; font-size: 13px; line-height: 1.45; }
+  .card { background: #FFFFFF; border: 1px solid #C4C5D5; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+  h1 { font-size: 16px; font-weight: 700; color: #00288E; margin-bottom: 4px; }
+  .sub { font-size: 12px; color: #444653; margin-bottom: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+  .stat { background: #F1F3FF; border-radius: 8px; padding: 8px 10px; }
+  .stat strong { display: block; font-size: 15px; color: #00288E; }
+  .stat span { font-size: 11px; color: #444653; }
+  .btn { width: 100%; border: none; border-radius: 8px; padding: 10px 14px; font-size: 13px; font-weight: 600; cursor: pointer; transition: opacity 0.12s; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: #00288E; color: #FFFFFF; margin-bottom: 8px; }
+  .btn-secondary { background: #FFFFFF; color: #141B2B; border: 1px solid #C4C5D5; margin-bottom: 6px; text-align: left; display: flex; justify-content: space-between; align-items: center; }
+  .btn-secondary:hover { background: #F1F3FF; }
+  .tag { font-size: 11px; color: #006A63; background: #CCFBF1; padding: 2px 6px; border-radius: 6px; }
+  .log { background: #FFFFFF; border: 1px solid #C4C5D5; border-radius: 8px; padding: 10px; height: 118px; overflow-y: auto; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #444653; white-space: pre-wrap; }
+  .bar-wrap { height: 6px; background: #E9EDFF; border-radius: 999px; overflow: hidden; margin: 10px 0 8px; }
+  .bar { height: 100%; width: 0%; background: #006A63; transition: width 0.2s; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Freelance Hub 전체 UI 목업 생성기</h1>
+    <p class="sub">디자인 시스템, 27개 전체 뷰(35개 화면), 29개 오버레이, 프로토타입 클릭 연결을 현재 파일에 생성해요.</p>
+    <div class="stats">
+      <div class="stat"><strong>6 페이지</strong><span>DS + 5대 Flow</span></div>
+      <div class="stat"><strong>35 화면</strong><span>모바일·빈상태 포함</span></div>
+      <div class="stat"><strong>29 오버레이</strong><span>모달·드로어·토스트</span></div>
+    </div>
+    <button id="btn-all" class="btn btn-primary">전체 6페이지 + 프로토타입 한 번에 생성</button>
+    <button class="btn btn-secondary" data-scope="design-system"><span>00. Design System &amp; Component Library</span><span class="tag">토큰·컴포넌트</span></button>
+    <button class="btn btn-secondary" data-scope="flow-1"><span>01. 온보딩 Flow (로그인·가입·인증·설정)</span><span class="tag">4화면</span></button>
+    <button class="btn btn-secondary" data-scope="flow-2"><span>02. 계약·착수 Flow (대시보드·계약·AI검토)</span><span class="tag">7화면</span></button>
+    <button class="btn btn-secondary" data-scope="flow-3"><span>03. 진행·협업 Flow (프로젝트 6탭·도구·공유)</span><span class="tag">9화면</span></button>
+    <button class="btn btn-secondary" data-scope="flow-4"><span>04. 정산 Flow (인보이스·입금·정산)</span><span class="tag">4화면</span></button>
+    <button class="btn btn-secondary" data-scope="flow-5"><span>05. 성장·매칭 Flow (포트폴리오·클라이언트)</span><span class="tag">11화면</span></button>
+  </div>
+  <div class="bar-wrap"><div id="bar" class="bar"></div></div>
+  <div id="log" class="log">준비 완료. 버튼을 누르면 현재 Figma 파일에 페이지를 생성합니다.</div>
+
+<script>
+  const logEl = document.getElementById('log');
+  const barEl = document.getElementById('bar');
+  const buttons = Array.from(document.querySelectorAll('button'));
+
+  function appendLog(msg) {
+    logEl.textContent += '\n' + msg;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function run(scope) {
+    buttons.forEach(b => b.disabled = true);
+    barEl.style.width = '5%';
+    logEl.textContent = '생성 시작: ' + scope;
+    parent.postMessage({ pluginMessage: { type: 'GENERATE', scope } }, '*');
+  }
+
+  document.getElementById('btn-all').addEventListener('click', () => run('all'));
+  document.querySelectorAll('[data-scope]').forEach(btn => {
+    btn.addEventListener('click', () => run(btn.getAttribute('data-scope')));
+  });
+
+  window.onmessage = (event) => {
+    const msg = event.data && event.data.pluginMessage;
+    if (!msg) return;
+    if (msg.type === 'PROGRESS') {
+      barEl.style.width = Math.min(100, msg.percent) + '%';
+      appendLog(msg.message);
+    } else if (msg.type === 'DONE') {
+      barEl.style.width = '100%';
+      appendLog('완료: ' + msg.summary);
+      buttons.forEach(b => b.disabled = false);
+    } else if (msg.type === 'ERROR') {
+      appendLog('오류: ' + msg.message);
+      buttons.forEach(b => b.disabled = false);
+    }
+  };
+</script>
+</body>
+</html>

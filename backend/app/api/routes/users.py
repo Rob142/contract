@@ -1,16 +1,17 @@
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session_token
+from app.core.audit import record_audit
 from app.core.errors import AppError
-from app.core.security import encrypt_secret, hash_password, token_digest, verify_password
+from app.core.security import decrypt_secret, encrypt_secret, hash_password, token_digest, verify_password
 from app.core.url_safety import validate_api_base
 from app.db.models import User, UserSession
 from app.db.session import get_db
-from app.schemas.users import LlmModelCreate, PasswordChangeIn, UserOut, UserUpdate
+from app.schemas.users import LlmModelCreate, PasswordChangeIn, ResidentNumberOut, UserOut, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -41,6 +42,46 @@ def _sync_active_llm_fields(user: User) -> None:
 @router.get("/me", response_model=UserOut)
 def read_me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+@router.get("/me/resident-number", response_model=ResidentNumberOut)
+def read_resident_number(
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """암호화 저장된 주민등록번호를 복호화해 단건 조회한다. 캐시 금지 헤더와 감사 로그를 남긴다."""
+    number = decrypt_secret(user.resident_number_encrypted) if user.resident_number_encrypted else None
+    if not number or len(number) != 13 or not number.isdigit():
+        raise AppError(404, "not_found", "resident number not found")
+    record_audit(
+        db,
+        actor_id=user.id,
+        action="user.read_resident_number",
+        target_type="user",
+        target_id=user.id,
+    )
+    db.commit()
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    return {"resident_number": number}
+
+
+@router.delete("/me/resident-number", status_code=204, response_class=Response)
+def delete_resident_number(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    if user.resident_number_encrypted is not None:
+        user.resident_number_encrypted = None
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="user.delete_resident_number",
+            target_type="user",
+            target_id=user.id,
+        )
+        db.commit()
 
 
 @router.post("/me/llm-models", response_model=UserOut, status_code=201)
@@ -114,6 +155,24 @@ def update_me(
     cleared = sorted(k for k, v in changes.items() if v is None and k in _REQUIRED_FIELDS)
     if cleared:
         raise AppError(422, "validation_error", "these fields cannot be empty", {"fields": cleared})
+    has_resident_update = "resident_number" in changes
+    resident_number = changes.pop("resident_number", None)
+    if "issuer_email" in changes or "issuer_phone" in changes:
+        next_email = (
+            (changes["issuer_email"] or "").strip() or None
+            if "issuer_email" in changes
+            else user.issuer_email
+        )
+        next_phone = (
+            (changes["issuer_phone"] or "").strip() or None
+            if "issuer_phone" in changes
+            else user.issuer_phone
+        )
+        changes["issuer_contact"] = next_email or next_phone
+    elif "issuer_contact" in changes:
+        contact = (changes["issuer_contact"] or "").strip()
+        changes["issuer_email"] = contact if "@" in contact else None
+        changes["issuer_phone"] = contact if contact and "@" not in contact else None
     if "commercial_llm_api_base" in changes:
         changes["commercial_llm_api_base"] = validate_api_base(
             changes["commercial_llm_api_base"], mode="commercial", field="commercial_llm_api_base"
@@ -124,6 +183,15 @@ def update_me(
         )
     if "job_type" in changes:
         db.scalar(select(User).where(User.id == user.id).with_for_update())
+    if has_resident_update:
+        user.resident_number_encrypted = encrypt_secret(resident_number) if resident_number else None
+        record_audit(
+            db,
+            actor_id=user.id,
+            action="user.update_resident_number" if resident_number else "user.delete_resident_number",
+            target_type="user",
+            target_id=user.id,
+        )
     for field, value in changes.items():
         if isinstance(value, str):
             stripped = value.strip()

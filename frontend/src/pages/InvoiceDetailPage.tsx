@@ -25,10 +25,20 @@ import { formatFullDate, formatMonthDay, formatWon, localDateOf, normalizeAmount
 import { newIdempotencyKey } from '../lib/idempotency'
 import { parseWonBigInt } from '../lib/invoiceCalc'
 import { invoiceBadge, PAYMENT_METHOD_LABELS } from '../lib/invoiceStatus'
+import { showToast } from '../lib/toast'
 import { NotFoundPage } from './NotFoundPage'
 
 type Snapshot = {
-  issuer: { name: string; display_name: string | null; contact: string | null; bank_name: string | null; bank_account: string | null }
+  issuer: {
+    name: string
+    display_name: string | null
+    contact: string | null
+    email?: string | null
+    phone?: string | null
+    bank_name: string | null
+    bank_account: string | null
+    bank_account_holder?: string | null
+  }
   client: { name: string }
   project: { name: string }
   contract: { title: string; version_no: number } | null
@@ -59,7 +69,15 @@ function DocumentPreview({ invoice }: { invoice: InvoiceDetail }) {
             <div>
               <span className="muted small">발행자</span>
               <strong>{snap ? snap.issuer.display_name || snap.issuer.name : '발행 시 확정'}</strong>
-              {snap?.issuer.contact && <span className="muted small">{snap.issuer.contact}</span>}
+              {snap && (
+                <>
+                  {[snap.issuer.email, snap.issuer.phone].filter(Boolean).length > 0 ? (
+                    <span className="muted small">{[snap.issuer.email, snap.issuer.phone].filter(Boolean).join(' · ')}</span>
+                  ) : (
+                    snap.issuer.contact && <span className="muted small">{snap.issuer.contact}</span>
+                  )}
+                </>
+              )}
             </div>
             <div>
               <span className="muted small">청구 대상</span>
@@ -100,6 +118,7 @@ function DocumentPreview({ invoice }: { invoice: InvoiceDetail }) {
           {snap?.issuer.bank_name && (
             <p className="muted small">
               입금 계좌 {snap.issuer.bank_name} {snap.issuer.bank_account}
+              {snap.issuer.bank_account_holder ? ` (예금주 ${snap.issuer.bank_account_holder})` : ''}
             </p>
           )}
           <p className="doc-foot">입금 계좌와 금액은 발행 시 확인한 정보로 표시됩니다. 세금계산서가 아닙니다.</p>
@@ -116,7 +135,8 @@ function IssueDialog({ invoice, user, onClose }: { invoice: InvoiceDetail; user:
   const [key] = useState(newIdempotencyKey)
 
   const unconfirmed = invoice.items.filter((i) => i.kind === 'payment_stage' && !i.basis_confirmed_at)
-  const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && user.issuer_contact)
+  const issuerContact = user.issuer_email || user.issuer_phone || user.issuer_contact
+  const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && issuerContact)
   const positiveAmount = parseWonBigInt(invoice.subtotal) > 0n
   const checks = [
     {
@@ -140,7 +160,7 @@ function IssueDialog({ invoice, user, onClose }: { invoice: InvoiceDetail; user:
       ok: issuerReady,
       label: '발행자 정보 (상호·계좌·연락처)',
       note: issuerReady
-        ? `${user.issuer_display_name || user.issuer_name} · ${user.bank_name} ${user.bank_account ?? ''}`
+        ? `${user.issuer_display_name || user.issuer_name} · ${user.bank_name} ${user.bank_account ?? ''}${user.bank_account_holder ? ` (${user.bank_account_holder})` : ''}`
         : '문서에 고정할 발행자 정보가 비어 있어요.',
     },
   ]
@@ -520,6 +540,23 @@ export function InvoiceDetailPage() {
         </p>
       )}
 
+      {inv.status === 'issued' && inv.payment_status === 'paid' && (
+        <section className="flow-next-bar" style={{ marginBottom: 20 }} aria-label="입금 완료 후 다음 단계">
+          <div className="flow-next-bar-text">
+            <strong>입금이 모두 완료되었어요</strong>
+            <span>이번 달 수입 집계를 확인하거나, 완료된 프로젝트를 포트폴리오로 정리해 보세요.</span>
+          </div>
+          <div className="head-actions">
+            <Link to="/settlement" className="btn btn-secondary btn-sm">
+              서류·정산 보기
+            </Link>
+            <Link to={`/portfolio?project=${inv.project_id}`} className="btn btn-primary btn-sm">
+              포트폴리오로 정리 →
+            </Link>
+          </div>
+        </section>
+      )}
+
       <div className="contract-layout">
         <DocumentPreview invoice={inv} />
 
@@ -645,7 +682,16 @@ export function InvoiceDetailPage() {
                 type="button"
                 className="btn btn-danger-text"
                 disabled={remove.isPending}
-                onClick={() => (confirmDelete ? remove.mutate(undefined, { onSuccess: () => navigate('/invoices', { replace: true }) }) : setConfirmDelete(true))}
+                onClick={() =>
+                  confirmDelete
+                    ? remove.mutate(undefined, {
+                        onSuccess: () => {
+                          showToast('인보이스 초안을 삭제했어요.', { tone: 'info' })
+                          navigate('/invoices', { replace: true })
+                        },
+                      })
+                    : setConfirmDelete(true)
+                }
               >
                 {confirmDelete ? '정말 초안을 삭제할까요?' : '초안 삭제'}
               </button>
@@ -669,7 +715,14 @@ export function InvoiceDetailPage() {
                 type="button"
                 className="btn btn-secondary"
                 disabled={reissue.isPending}
-                onClick={() => reissue.mutate(undefined, { onSuccess: (copy) => navigate(`/invoices/${copy.id}`) })}
+                onClick={() =>
+                  reissue.mutate(undefined, {
+                    onSuccess: (copy) => {
+                      showToast('재발행 초안을 만들었어요.')
+                      navigate(`/invoices/${copy.id}`)
+                    },
+                  })
+                }
               >
                 같은 내용으로 재발행 초안 만들기
               </button>
@@ -688,7 +741,14 @@ export function InvoiceDetailPage() {
           confirmLabel="인보이스 취소"
           pending={cancel.isPending}
           error={cancel.error}
-          onConfirm={(reason) => cancel.mutate(reason, { onSuccess: () => setModal(null) })}
+          onConfirm={(reason) =>
+            cancel.mutate(reason, {
+              onSuccess: () => {
+                showToast('인보이스를 취소했어요.', { tone: 'info' })
+                setModal(null)
+              },
+            })
+          }
           onClose={() => {
             cancel.reset()
             setModal(null)
@@ -702,7 +762,17 @@ export function InvoiceDetailPage() {
           confirmLabel="입금 취소"
           pending={voidPayment.isPending}
           error={voidPayment.error}
-          onConfirm={(reason) => voidPayment.mutate({ paymentId: modal.paymentId, reason }, { onSuccess: () => setModal(null) })}
+          onConfirm={(reason) =>
+            voidPayment.mutate(
+              { paymentId: modal.paymentId, reason },
+              {
+                onSuccess: () => {
+                  showToast('입금 기록을 취소했어요.', { tone: 'info' })
+                  setModal(null)
+                },
+              },
+            )
+          }
           onClose={() => {
             voidPayment.reset()
             setModal(null)

@@ -242,3 +242,67 @@ def test_photography_contract_checks() -> None:
     ids = [r.id for r in rules_for("photography")]
     assert [i for i in ids if i.startswith("PHT-")] == [f"PHT-00{n}" for n in range(1, 9)]
     assert len(ids) == len(set(ids))
+
+
+# ---------------------------------------------------------------- 미리보기 썸네일 업로드·스트리밍
+def test_photo_preview_upload_links_catalog_and_streams_to_share_link(client: TestClient) -> None:
+    register(client)
+    p = make_project(client, job_type="photography")
+    # 1x1 valid PNG bytes
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    # Pre-register a RAW filename under CameraA so uploading IMG_0401.png links to the same entry
+    r = client.put(
+        f"{API}/projects/{p['id']}/photo-sources",
+        json={"raw": "CameraA/IMG_0401.CR2\nCameraA/IMG_0402.CR2"},
+    )
+    assert r.status_code == 200, r.text
+    pre_id = r.json()["files"][0]["id"]
+
+    up = client.post(
+        f"{API}/projects/{p['id']}/photo-sources/previews",
+        data={"source": "CameraA"},
+        files=[
+            ("files", ("IMG_0401.png", png, "image/png")),
+            ("files", ("IMG_0403.png", png, "image/png")),
+        ],
+    )
+    assert up.status_code == 201, up.text
+    files = up.json()["files"]
+    assert len(files) == 3
+    by_name = {f["filename"]: f for f in files}
+    assert by_name["IMG_0401.CR2"]["id"] == pre_id
+    assert by_name["IMG_0401.CR2"]["has_preview"] is True
+    assert by_name["IMG_0402.CR2"]["has_preview"] is False
+    assert by_name["IMG_0403.png"]["has_preview"] is True
+
+    # Freelancer can stream the preview image
+    img = client.get(f"{API}/projects/{p['id']}/photo-sources/{pre_id}/preview")
+    assert img.status_code == 200
+    assert img.headers["content-type"].startswith("image/")
+    assert img.content == png
+
+    # Saving text catalog preserves preview link on matching filename
+    resave = client.put(
+        f"{API}/projects/{p['id']}/photo-sources",
+        json={"raw": "CameraA/IMG_0401.CR2\nCameraA/IMG_0403.png"},
+    )
+    assert resave.status_code == 200
+    assert all(f["has_preview"] for f in resave.json()["files"])
+
+    # Client with share link can stream the preview image too
+    link = client.post(f"{API}/projects/{p['id']}/share-link", json={"allow_feedback": True}).json()
+    pub_img = client.get(f"{API}/public/p/{link['token']}/photo-sources/{pre_id}/preview")
+    assert pub_img.status_code == 200
+    assert pub_img.content == png
+
+    # Non-image upload is rejected
+    bad = client.post(
+        f"{API}/projects/{p['id']}/photo-sources/previews",
+        data={"source": "CameraA"},
+        files=[("files", ("evil.txt", b"not-an-image", "text/plain"))],
+    )
+    assert bad.status_code == 422

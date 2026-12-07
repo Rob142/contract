@@ -1,12 +1,94 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { AnimatePresence, motion } from 'motion/react'
+import {
+  ArrowRight,
+  BarChart3,
+  CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  ExternalLink,
+  FileCheck2,
+  ReceiptText,
+  Wallet,
+} from 'lucide-react'
 
-import { useMonthDetail, useMonthlyIncome, useEvidence, type IncomeFilter } from '../api/sharing'
+import { useMonthDetail, useMonthlyIncome, useEvidence, usePaymentSchedule, type IncomeFilter } from '../api/sharing'
 import { EmptyState, LoadError, Loading } from '../components/ui'
-import { formatFullDate, formatWon } from '../lib/format'
+import { formatFullDate, formatWon, JOB_TYPE_LABELS } from '../lib/format'
 import { addMonthsYm, currentKstYearMonth, monthLastDay, validateCustomMonthRange } from '../lib/settlementPeriod'
+import { showToast } from '../lib/toast'
 
 type PeriodPreset = '3m' | '6m' | '12m' | 'year' | 'custom'
+
+function PaymentScheduleCard() {
+  const [jobFilter, setJobFilter] = useState<string>('all')
+  const schedule = usePaymentSchedule()
+  const items = schedule.data ?? []
+  if (schedule.isPending || schedule.isError || items.length === 0) return null
+
+  const jobTypes = Array.from(new Set(items.map((item) => item.job_type)))
+  const visible = jobFilter === 'all' ? items : items.filter((item) => item.job_type === jobFilter)
+
+  return (
+    <section className="card" aria-labelledby="payment-schedule-title">
+      <div className="card-head">
+        <div>
+          <h2 id="payment-schedule-title" className="card-title settlement-card-title">
+            <CalendarClock size={17} strokeWidth={1.8} aria-hidden="true" />
+            <span>계약 대금 지급 예정일</span>
+          </h2>
+          <p className="field-hint" style={{ margin: '4px 0 0' }}>
+            프로젝트에 기록한 지급 예정일이며 실제 입금 내역과는 별도예요.
+          </p>
+        </div>
+        {jobTypes.length > 1 && (
+          <div className="period-segmented" role="group" aria-label="직군별 지급 예정일 필터">
+            <button
+              type="button"
+              className={jobFilter === 'all' ? 'period-tab is-active' : 'period-tab'}
+              onClick={() => setJobFilter('all')}
+            >
+              전체 {items.length}
+            </button>
+            {jobTypes.map((jt) => (
+              <button
+                key={jt}
+                type="button"
+                className={jobFilter === jt ? 'period-tab is-active' : 'period-tab'}
+                onClick={() => setJobFilter(jt)}
+              >
+                {JOB_TYPE_LABELS[jt] ?? jt}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <ul className="settlement-schedule-list">
+        {visible.map((item) => (
+          <li key={item.project_id} className="settlement-schedule-row">
+            <div className="settlement-schedule-left">
+              <span className="badge badge-gray">{JOB_TYPE_LABELS[item.job_type] ?? item.job_type}</span>
+              <Link to={`/projects/${item.project_id}`} className="link-strong">
+                {item.name}
+              </Link>
+              {item.has_payment_terms && (
+                <span className="muted small">· 계약 지급 단계 연동</span>
+              )}
+            </div>
+            <div className="settlement-schedule-right">
+              <strong className="mono-num">{formatFullDate(item.payment_expected_date)}</strong>
+              {item.contract_amount !== '0' && (
+                <span className="muted small mono-num">· {formatWon(item.contract_amount)}</span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 function MonthSelect({
   label,
@@ -94,6 +176,8 @@ function MonthlyIncomeCard({ filter, periodLabel }: { filter: IncomeFilter; peri
   const estVat = (receivedBig * 10n + 50n) / 100n
   const estNetAfterWh = receivedBig - estWithholding
 
+  const chartMonths = months.slice(-12)
+
   const downloadCsv = () => {
     const header = '월,입금액(원),발행청구액(원)'
     const lines = [...months].reverse().map((m) => `${m.month},${m.received},${m.billed}`)
@@ -107,99 +191,171 @@ function MonthlyIncomeCard({ filter, periodLabel }: { filter: IncomeFilter; peri
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+    showToast(`${periodLabel} 월별 수입 CSV를 내려받았어요.`, { tone: 'info' })
   }
 
   return (
-    <section className="card" aria-labelledby="income-title">
+    <section className="card settlement-income-card" aria-labelledby="income-title">
       <div className="card-head">
         <div>
-          <h2 id="income-title" className="card-title">
-            월별 수입
+          <h2 id="income-title" className="card-title settlement-card-title">
+            <Wallet size={17} strokeWidth={1.8} aria-hidden="true" />
+            <span>월별 수입</span>
           </h2>
           <span className="muted small">
-            입금일 기준 · {periodLabel} 합계 {formatWon(received_total)}
+            입금일 기준 · {periodLabel} 합계 <strong className="mono-num">{formatWon(received_total)}</strong>
           </span>
         </div>
         <button type="button" className="btn btn-secondary btn-sm" onClick={downloadCsv}>
-          CSV 내려받기
+          <Download size={14} strokeWidth={1.8} aria-hidden="true" />
+          <span>CSV 내려받기</span>
         </button>
       </div>
-      <div className="summary-bar" style={{ marginBottom: 16 }}>
-        <span>
-          <span className="muted">총 입금액</span> <strong>{formatWon(received_total)}</strong>
-        </span>
-        <span>
-          <span className="muted">원천징수 3.3% 참고</span> <strong>{formatWon(estWithholding.toString())}</strong>
-        </span>
-        <span>
-          <span className="muted">3.3% 제외 실수령 참고</span> <strong>{formatWon(estNetAfterWh.toString())}</strong>
-        </span>
-        <span>
-          <span className="muted">부가세 10% 참고</span> <strong>{formatWon(estVat.toString())}</strong>
-        </span>
+
+      <div className="settlement-tax-grid">
+        <div className="settlement-tax-tile is-teal">
+          <span className="settlement-tax-label">총 입금액</span>
+          <strong className="settlement-tax-val">{formatWon(received_total)}</strong>
+        </div>
+        <div className="settlement-tax-tile is-cobalt">
+          <span className="settlement-tax-label">3.3% 제외 실수령 참고</span>
+          <strong className="settlement-tax-val">{formatWon(estNetAfterWh.toString())}</strong>
+        </div>
+        <div className="settlement-tax-tile">
+          <span className="settlement-tax-label">원천징수 3.3% 참고</span>
+          <strong className="settlement-tax-val">{formatWon(estWithholding.toString())}</strong>
+        </div>
+        <div className="settlement-tax-tile">
+          <span className="settlement-tax-label">부가세 10% 참고</span>
+          <strong className="settlement-tax-val">{formatWon(estVat.toString())}</strong>
+        </div>
       </div>
+
+      {/* Stitch _3 스타일 세로 막대 차트 (월 클릭 시 프로젝트 상세 펼침) */}
+      {chartMonths.length > 0 && (
+        <div className="settlement-bar-chart" role="group" aria-label="월별 수입 차트">
+          {chartMonths.map((m) => {
+            const amount = Number(m.received)
+            const heightPct = amount > 0 ? Math.max(8, Math.round((amount / max) * 100)) : 3
+            const isSelected = activeOpen === m.month
+            const shortMonth = `${Number(m.month.slice(5))}월`
+            return (
+              <button
+                key={m.month}
+                type="button"
+                className={`settlement-bar-col${isSelected ? ' is-selected' : ''}${amount === 0 ? ' is-zero' : ''}`}
+                disabled={amount === 0}
+                aria-expanded={isSelected}
+                aria-label={`${m.month} 입금액 ${formatWon(m.received)}`}
+                title={`${m.month} · 입금 ${formatWon(m.received)}`}
+                onClick={() => setOpen(isSelected ? null : m.month)}
+              >
+                <div className="settlement-bar-track">
+                  <motion.span
+                    className="settlement-bar-fill"
+                    initial={{ height: 0 }}
+                    animate={{ height: `${heightPct}%` }}
+                    transition={{ duration: 0.35, ease: 'easeOut' }}
+                  />
+                </div>
+                <span className="settlement-bar-label">{shortMonth}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      <AnimatePresence initial={false}>
+        {activeOpen && (
+          <motion.div
+            key={activeOpen}
+            className="settlement-month-detail"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+          >
+            <div className="settlement-detail-head">
+              <strong className="mono-num">{activeOpen} 입금 내역</strong>
+              <button type="button" className="link-button small" onClick={() => setOpen(null)}>
+                닫기
+              </button>
+            </div>
+            {detail.isPending ? (
+              <Loading />
+            ) : detail.isError ? (
+              <LoadError error={detail.error} onRetry={() => void detail.refetch()} />
+            ) : detail.data.projects.length === 0 ? (
+              <p className="muted small" style={{ margin: '6px 0 0' }}>
+                해당 월의 프로젝트별 입금 내역이 없어요.
+              </p>
+            ) : (
+              <ul className="settlement-detail-list">
+                {detail.data.projects.map((p) => (
+                  <li key={p.project_id}>
+                    <Link to={`/projects/${p.project_id}`} className="link-strong">
+                      {p.name}
+                    </Link>
+                    <span className="mono-num">{formatWon(p.received)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <div className="table-wrap">
         <table className="table">
           <thead>
             <tr>
               <th>월</th>
-              <th>수입(입금액)</th>
-              <th aria-label="막대" style={{ width: '40%' }} />
-              <th>발행 청구액</th>
+              <th className="num">수입(입금액)</th>
+              <th aria-label="막대" style={{ width: '36%' }} />
+              <th className="num">발행 청구액</th>
             </tr>
           </thead>
           <tbody>
-            {[...months].reverse().map((m) => (
-              <tr key={m.month}>
-                <td>
-                  {m.received === '0' ? (
-                    <span className="plain-month">{m.month}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="link-button"
-                      aria-expanded={activeOpen === m.month}
-                      onClick={() => setOpen(activeOpen === m.month ? null : m.month)}
-                    >
-                      {m.month}
-                    </button>
-                  )}
-                </td>
-                <td>{formatWon(m.received)}</td>
-                <td>
-                  <div className="income-bar" role="img" aria-label={`${m.month} 수입 ${formatWon(m.received)}`}>
-                    <span style={{ width: `${(Number(m.received) / max) * 100}%` }} />
-                  </div>
-                </td>
-                <td className="muted">{formatWon(m.billed)}</td>
-              </tr>
-            ))}
+            {[...months].reverse().map((m) => {
+              const isSelected = activeOpen === m.month
+              return (
+                <tr key={m.month} className={isSelected ? 'is-row-selected' : undefined}>
+                  <td className="mono-num">
+                    {m.received === '0' ? (
+                      <span className="plain-month">{m.month}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="link-button settlement-month-btn"
+                        aria-expanded={isSelected}
+                        onClick={() => setOpen(isSelected ? null : m.month)}
+                      >
+                        <span>{m.month}</span>
+                        {isSelected ? (
+                          <ChevronUp size={13} strokeWidth={2} aria-hidden="true" />
+                        ) : (
+                          <ChevronDown size={13} strokeWidth={2} aria-hidden="true" />
+                        )}
+                      </button>
+                    )}
+                  </td>
+                  <td className="num mono-num">{formatWon(m.received)}</td>
+                  <td>
+                    <div className="income-bar" role="img" aria-label={`${m.month} 수입 ${formatWon(m.received)}`}>
+                      <span style={{ width: `${(Number(m.received) / max) * 100}%` }} />
+                    </div>
+                  </td>
+                  <td className="num muted mono-num">{formatWon(m.billed)}</td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
-      {activeOpen && (
-        <div className="notice" style={{ marginTop: 12 }}>
-          <strong>{activeOpen} 입금 내역</strong>
-          {detail.isPending ? (
-            <Loading />
-          ) : detail.isError ? (
-            <LoadError error={detail.error} onRetry={() => void detail.refetch()} />
-          ) : detail.data.projects.length === 0 ? (
-            <p className="muted" style={{ margin: '8px 0 0' }}>
-              해당 월의 프로젝트별 입금 내역이 없어요.
-            </p>
-          ) : (
-            <ul className="row-list">
-              {detail.data.projects.map((p) => (
-                <li key={p.project_id}>
-                  <Link to={`/projects/${p.project_id}`}>{p.name}</Link> · {formatWon(p.received)}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      <p className="muted small">수입은 실제로 입금을 확인한 날짜 기준이에요. 취소한 입금과 초안 인보이스는 빠져요.</p>
+
+      <p className="billing-footnote">
+        수입은 실제로 입금을 확인한 날짜 기준이에요. 취소한 입금과 초안 인보이스는 제외됩니다.
+      </p>
     </section>
   )
 }
@@ -209,11 +365,13 @@ function EvidenceCard({ fromDate, toDate }: { fromDate?: string; toDate?: string
   return (
     <section className="card" aria-labelledby="evidence-title">
       <div className="card-head">
-        <h2 id="evidence-title" className="card-title">
-          증빙 자료
+        <h2 id="evidence-title" className="card-title settlement-card-title">
+          <FileCheck2 size={17} strokeWidth={1.8} aria-hidden="true" />
+          <span>증빙 자료</span>
         </h2>
-        <Link to="/projects" className="link-strong">
-          프로젝트에서 올리기 →
+        <Link to="/projects" className="link-strong small settlement-head-link">
+          <span>프로젝트에서 올리기</span>
+          <ArrowRight size={13} strokeWidth={2} aria-hidden="true" />
         </Link>
       </div>
       {evidence.isPending ? (
@@ -221,7 +379,9 @@ function EvidenceCard({ fromDate, toDate }: { fromDate?: string; toDate?: string
       ) : evidence.isError ? (
         <LoadError error={evidence.error} onRetry={() => void evidence.refetch()} />
       ) : !evidence.data?.length ? (
-        <EmptyState title="올린 증빙이 없어요.">프로젝트 상세의 &lsquo;결과물·증빙&rsquo;에서 종류를 증빙으로 골라 올려 주세요.</EmptyState>
+        <EmptyState title="올린 증빙이 없어요.">
+          프로젝트 상세의 &lsquo;납품·검수&rsquo;에서 종류를 증빙으로 골라 올려 주세요.
+        </EmptyState>
       ) : (
         <div className="table-wrap">
           <table className="table">
@@ -231,7 +391,7 @@ function EvidenceCard({ fromDate, toDate }: { fromDate?: string; toDate?: string
                 <th>종류</th>
                 <th>프로젝트</th>
                 <th>발행일</th>
-                <th>금액</th>
+                <th className="num">금액</th>
               </tr>
             </thead>
             <tbody>
@@ -239,27 +399,37 @@ function EvidenceCard({ fromDate, toDate }: { fromDate?: string; toDate?: string
                 <tr key={e.id}>
                   <td>
                     {e.url ? (
-                      <a href={e.url} target="_blank" rel="noopener noreferrer">
-                        {e.title}
+                      <a href={e.url} target="_blank" rel="noopener noreferrer" className="settlement-ev-link">
+                        <span>{e.title}</span>
+                        <ExternalLink size={12} strokeWidth={1.8} aria-hidden="true" />
                       </a>
                     ) : (
-                      <a href={`/api/v1/attachments/${e.id}/file?download=true`}>{e.title}</a>
+                      <a href={`/api/v1/attachments/${e.id}/file?download=true`} className="settlement-ev-link">
+                        <Download size={12} strokeWidth={1.8} aria-hidden="true" />
+                        <span>{e.title}</span>
+                      </a>
                     )}
                   </td>
-                  <td>{e.doc_type ? (DOC_LABEL[e.doc_type] ?? e.doc_type) : '-'}</td>
                   <td>
-                    <Link to={`/projects/${e.project_id}`}>{e.project_name}</Link>
+                    <span className="badge badge-gray">
+                      {e.doc_type ? (DOC_LABEL[e.doc_type] ?? e.doc_type) : '기타'}
+                    </span>
                   </td>
-                  <td>{e.issued_on ? formatFullDate(e.issued_on) : '-'}</td>
-                  <td>{e.amount ? formatWon(e.amount) : '-'}</td>
+                  <td>
+                    <Link to={`/projects/${e.project_id}`} className="link-strong">
+                      {e.project_name}
+                    </Link>
+                  </td>
+                  <td className="mono-num">{e.issued_on ? formatFullDate(e.issued_on) : '—'}</td>
+                  <td className="num mono-num">{e.amount ? formatWon(e.amount) : '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <p className="muted small">
-        세금계산서·현금영수증은 국세청(홈택스) 등 외부 시스템에서 발행해요. 여기서는 받은 자료를 올려 정리만 해요.
+      <p className="billing-footnote">
+        세금계산서·현금영수증은 국세청(홈택스) 등 외부 시스템에서 발행해요. 여기서는 받은 증빙을 모아 정리합니다.
       </p>
     </section>
   )
@@ -319,35 +489,51 @@ export function SettlementPage() {
     <>
       <div className="page-head">
         <div>
-          <p className="page-eyebrow">나의 워크스페이스</p>
+          <p className="page-eyebrow">청구 · 정산</p>
           <h1 className="page-title">서류·정산</h1>
-          <p className="page-desc">월별 수입과 증빙 자료를 한곳에서 확인해요. 인보이스는 인보이스 메뉴에서 관리해요.</p>
-        </div>
-        <div className="head-actions">
-          <Link to="/invoices" className="btn btn-secondary">
-            인보이스 목록
-          </Link>
+          <p className="page-desc">월별 수입 추이와 증빙 자료를 한곳에서 확인하세요.</p>
         </div>
       </div>
 
+      <nav className="period-segmented section-subnav billing-subnav" aria-label="청구·정산 메뉴">
+        <Link to="/invoices" className="period-tab">
+          <ReceiptText size={14} strokeWidth={1.8} aria-hidden="true" />
+          <span>인보이스</span>
+        </Link>
+        <Link to="/settlement" className="period-tab is-active" aria-current="page">
+          <BarChart3 size={14} strokeWidth={1.8} aria-hidden="true" />
+          <span>서류·정산</span>
+        </Link>
+      </nav>
+
       <section className="card period-card" aria-label="조회 기간 설정">
         <div className="period-bar">
-          <div className="period-segmented" role="tablist" aria-label="조회 기간 선택">
-            {presets.map((p) => (
-              <button
-                key={p.key}
-                type="button"
-                role="tab"
-                aria-selected={preset === p.key}
-                className={preset === p.key ? 'period-tab is-active' : 'period-tab'}
-                onClick={() => setPreset(p.key)}
-              >
-                {p.label}
-              </button>
-            ))}
+          <div className="focus-segmented" role="tablist" aria-label="조회 기간 선택">
+            {presets.map((p) => {
+              const active = preset === p.key
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`focus-seg-btn${active ? ' is-active' : ''}`}
+                  onClick={() => setPreset(p.key)}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="settlement-period-bg"
+                      className="focus-seg-bg"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    />
+                  )}
+                  <span className="focus-seg-label">{p.label}</span>
+                </button>
+              )
+            })}
           </div>
           <span className="period-badge" aria-live="polite">
-            조회 기간 · <strong>{periodLabel}</strong>
+            조회 기간 · <strong className="mono-num">{periodLabel}</strong>
           </span>
         </div>
 
@@ -391,6 +577,7 @@ export function SettlementPage() {
       {!rangeInvalid && (
         <div className="stack">
           <MonthlyIncomeCard filter={incomeFilter} periodLabel={periodLabel} />
+          <PaymentScheduleCard />
           <EvidenceCard fromDate={evFromDate} toDate={evToDate} />
         </div>
       )}

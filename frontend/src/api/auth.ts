@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { api, ApiError } from './client'
+import { invalidateActionQueues } from './clientService'
 import type { components } from './schema'
 
 export type User = components['schemas']['UserOut']
@@ -60,9 +61,10 @@ export function useUpdateMe() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (changes: UserUpdate) => api<User>('PATCH', '/users/me', changes),
-    onSuccess: (user) => {
+    onSuccess: (user, changes) => {
       qc.setQueryData(meKey, user)
       void qc.invalidateQueries({ queryKey: ['llm-status'] })
+      if (changes.job_type !== undefined) void invalidateActionQueues(qc)
     },
   })
 }
@@ -104,5 +106,21 @@ export function useChangePassword() {
   return useMutation({
     mutationFn: (body: { current_password: string; new_password: string }) =>
       api<void>('PATCH', '/users/me/password', body),
+  })
+}
+
+export function useReadResidentNumber() {
+  return useMutation({
+    mutationFn: () => api<components['schemas']['ResidentNumberOut']>('GET', '/users/me/resident-number'),
+  })
+}
+
+export function useDeleteResidentNumber() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<void>('DELETE', '/users/me/resident-number'),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: meKey })
+    },
   })
 }

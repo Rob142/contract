@@ -51,7 +51,7 @@ from app.schemas.contracts import (
     UploadResult,
 )
 from app.schemas.invoices import PaymentTermDraft, ProjectDraft, ProjectFromContract
-from app.schemas.projects import ProjectDetail
+from app.schemas.projects import ProjectDetail, serialize_job_details
 from app.services.contracts import (
     STATUS_GROUPS,
     build_detail,
@@ -659,6 +659,20 @@ def create_project_from_contract(
             project.start_date = body.start_date
             project.due_date = body.due_date
             project.contract_amount = body.contract_amount
+            if body.contract_effective_date is not None:
+                project.contract_effective_date = body.contract_effective_date
+            if body.draft_delivery_date is not None:
+                project.draft_delivery_date = body.draft_delivery_date
+            if body.draft_delivery_exempt is not None:
+                project.draft_delivery_exempt = body.draft_delivery_exempt
+            if body.payment_expected_date is not None:
+                project.payment_expected_date = body.payment_expected_date
+            if body.deliverables_summary is not None:
+                project.deliverables_summary = body.deliverables_summary.strip() or None
+            if body.usage_scope is not None:
+                project.usage_scope = body.usage_scope.strip() or None
+            if body.job_details is not None:
+                project.job_details = serialize_job_details(body.job_details)
             first_position = db.execute(
                 select(func.coalesce(func.max(Task.position) + 1, 0)).where(Task.project_id == project.id)
             ).scalar_one()
@@ -671,6 +685,15 @@ def create_project_from_contract(
                 job_type=body.job_type,
                 start_date=body.start_date,
                 due_date=body.due_date,
+                contract_effective_date=body.contract_effective_date,
+                draft_delivery_date=body.draft_delivery_date,
+                draft_delivery_exempt=body.draft_delivery_exempt,
+                payment_expected_date=body.payment_expected_date,
+                deliverables_summary=(
+                    body.deliverables_summary.strip() or None if body.deliverables_summary else None
+                ),
+                usage_scope=body.usage_scope.strip() or None if body.usage_scope else None,
+                job_details=serialize_job_details(body.job_details),
                 contract_amount=body.contract_amount,
             )
             db.add(project)

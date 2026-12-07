@@ -22,6 +22,7 @@ from app.db.models import (
     ClientReviewEvent,
     ProfessionalRecord,
     Project,
+    ProjectManagerRecoveryRequest,
     ProjectObligation,
     User,
     Workspace,
@@ -150,7 +151,7 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                     version_ref=f"ob#{ob.seq}",
                     required_action="충분성 확인",
                     is_overdue=bool(ob.due_date and ob.due_date < today_date),
-                    href=f"/projects/{p.id}",
+                    href=f"/projects/{p.id}?engine=obligations",
                 )
             )
 
@@ -184,7 +185,7 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                             version_ref=f"ent#{e.seq}",
                             required_action="충돌 확인·해결",
                             is_overdue=False,
-                            href=f"/projects/{p.id}",
+                            href=f"/projects/{p.id}?engine=entitlements",
                         )
                     )
                 elif res["eligibility_status"] in ("eligible", "partially_billed"):
@@ -204,7 +205,7 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                             version_ref=f"ent#{e.seq}",
                             required_action="인보이스 작성",
                             is_overdue=bool(e.due_date and e.due_date < today_date),
-                            href=f"/projects/{p.id}",
+                            href=f"/projects/{p.id}?engine=entitlements",
                         )
                     )
 
@@ -246,6 +247,33 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                         href=f"/projects/{p.id}",
                     )
                 )
+
+        # 2d) Pending vacant manager recovery requests from client workspace (D1)
+        for rec_req in db.scalars(
+            select(ProjectManagerRecoveryRequest).where(
+                ProjectManagerRecoveryRequest.project_id == p.id,
+                ProjectManagerRecoveryRequest.status == "pending",
+            )
+        ):
+            prop_user = db.get(User, rec_req.proposed_manager_id)
+            items.append(
+                dict(
+                    key=f"manager-recovery:{rec_req.id}",
+                    side="freelancer",
+                    category="manager_recovery",
+                    priority=91,
+                    project_id=p.id,
+                    project_name=p.name,
+                    counterparty_name="",
+                    title=f"담당자 복구 승인 요청: {prop_user.name if prop_user else '후임 담당자'}",
+                    detail=rec_req.reason or "고객사에서 후임 담당자 지정을 요청했습니다.",
+                    target_id=rec_req.id,
+                    version_ref="recovery",
+                    required_action="복구 승인·거절",
+                    is_overdue=False,
+                    href=f"/projects/{p.id}?engine=governance",
+                )
+            )
 
     # 3) Client-participating projects
     client_links = list(
@@ -290,7 +318,7 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                     version_ref=f"ob#{ob.seq}",
                     required_action="자료 제출",
                     is_overdue=bool(ob.due_date and ob.due_date < today_date),
-                    href=base_href,
+                    href=f"{base_href}&engine=obligations",
                 )
             )
 
@@ -384,7 +412,7 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                         version_ref=f"cp#{cp.seq}",
                         required_action="조건·비용 합의",
                         is_overdue=False,
-                        href=base_href,
+                        href=f"{base_href}&engine=changes",
                     )
                 )
 

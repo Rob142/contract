@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { useNavigate } from 'react-router'
+import { Toaster, toast } from 'sonner'
 
 import { onContractDone, type ContractDoneEvent } from '../lib/contractEvents'
+import { onAppToast, type ToastTone } from '../lib/toast'
 
-interface Toast {
-  id: number
-  text: string
-  link: string
-  tone: 'ok' | 'warning'
-}
-
-const EVENT_TEXT: Record<ContractDoneEvent['kind'], { text: (title: string) => string; link: (id: string) => string; tone: Toast['tone'] }> = {
+const EVENT_TEXT: Record<
+  ContractDoneEvent['kind'],
+  { text: (title: string) => string; link: (id: string) => string; tone: ToastTone }
+> = {
   extracted: {
     text: (t) => `«${t}» 텍스트 추출이 끝났어요. 조건을 확인해 주세요.`,
     link: (id) => `/contracts/${id}`,
@@ -33,51 +31,82 @@ const EVENT_TEXT: Record<ContractDoneEvent['kind'], { text: (title: string) => s
   },
 }
 
-/** 처리 완료 알림. 다른 화면을 보고 있어도 기다린 결과가 끝나면 알려준다 (5초 뒤 사라짐). */
+function readTheme(): 'light' | 'dark' {
+  if (typeof document === 'undefined') return 'light'
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+}
+
+/** 앱 전역 알림 토스트 (Sonner 기반 · 실행 취소 및 페이지 이동 액션 지원) */
 export function ContractToast() {
-  const [toasts, setToasts] = useState<Toast[]>([])
+  const navigate = useNavigate()
+  const [theme, setTheme] = useState<'light' | 'dark'>(readTheme)
 
   useEffect(() => {
-    let seq = 0
-    const timers = new Map<number, ReturnType<typeof setTimeout>>()
-    const dismiss = (id: number) =>
-      setToasts((ts) => {
-        const timer = timers.get(id)
-        if (timer) {
-          clearTimeout(timer)
-          timers.delete(id)
-        }
-        return ts.filter((t) => t.id !== id)
-      })
-
-    const off = onContractDone((event) => {
-      const spec = EVENT_TEXT[event.kind]
-      const id = ++seq
-      setToasts((ts) => [...ts.slice(-2), { id, text: spec.text(event.title), link: spec.link(event.contractId), tone: spec.tone }])
-      timers.set(id, setTimeout(() => dismiss(id), 5000))
-    })
-    return () => {
-      off()
-      for (const timer of timers.values()) clearTimeout(timer)
-    }
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return
+    const observer = new MutationObserver(() => setTheme(readTheme()))
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => observer.disconnect()
   }, [])
 
-  if (toasts.length === 0) return null
+  useEffect(() => {
+    const emit = (
+      tone: ToastTone,
+      text: string,
+      opts: {
+        description?: string
+        duration?: number
+        action?: { label: string; onClick: () => void }
+      },
+    ) => {
+      const fn = tone === 'warning' ? toast.warning : tone === 'info' ? toast.info : toast.success
+      fn(text, {
+        description: opts.description,
+        duration: opts.duration ?? 4200,
+        action: opts.action,
+      })
+    }
+
+    const offContract = onContractDone((event) => {
+      const spec = EVENT_TEXT[event.kind]
+      emit(spec.tone, spec.text(event.title), {
+        duration: 5200,
+        action: {
+          label: '보기',
+          onClick: () => navigate(spec.link(event.contractId)),
+        },
+      })
+    })
+
+    const offApp = onAppToast((event) => {
+      const action = event.action
+        ? event.action
+        : event.link
+          ? {
+              label: (event.linkLabel ?? '바로가기').replace(/\s*→$/, ''),
+              onClick: () => navigate(event.link!),
+            }
+          : undefined
+      emit(event.tone, event.text, {
+        description: event.description,
+        action,
+      })
+    })
+
+    return () => {
+      offContract()
+      offApp()
+    }
+  }, [navigate])
+
   return (
-    <div className="toast-stack" aria-live="polite">
-      {toasts.map((t) => (
-        <div key={t.id} className={t.tone === 'warning' ? 'toast toast-warning' : 'toast'}>
-          <span>{t.text}</span>
-          <span className="toast-actions">
-            <Link to={t.link} onClick={() => setToasts((ts) => ts.filter((x) => x.id !== t.id))}>
-              보기 →
-            </Link>
-            <button type="button" className="toast-close" aria-label="알림 닫기" onClick={() => setToasts((ts) => ts.filter((x) => x.id !== t.id))}>
-              ×
-            </button>
-          </span>
-        </div>
-      ))}
-    </div>
+    <Toaster
+      theme={theme}
+      position="bottom-center"
+      closeButton
+      richColors
+      toastOptions={{
+        className: 'fh-sonner-toast',
+      }}
+    />
   )
 }

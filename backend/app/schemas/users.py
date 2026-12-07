@@ -1,10 +1,37 @@
 from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.schemas.common import JobType
+
+
+def _validate_profile_urls(values: list[str] | None) -> list[str] | None:
+    if values is None:
+        return None
+    result: list[str] = []
+    for value in values:
+        url = value.strip()
+        try:
+            parsed = urlsplit(url)
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("invalid profile URL") from exc
+        if (
+            not url
+            or len(url) > 2048
+            or any(char.isspace() for char in url)
+            or parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or port == 0
+        ):
+            raise ValueError("invalid profile URL")
+        result.append(url)
+    return result
 
 LlmMode = Literal["ask", "commercial", "local"]
 
@@ -14,15 +41,8 @@ class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     preferred_mode: Literal["freelancer", "client"] = "freelancer"
-    job_type: JobType | None = Field(default=None, validate_default=True)
+    job_type: JobType | None = None
     agree_terms: bool
-
-    @field_validator("job_type")
-    @classmethod
-    def freelancer_needs_job(cls, value: JobType | None, info: ValidationInfo) -> JobType | None:
-        if info.data.get("preferred_mode") == "freelancer" and value is None:
-            raise ValueError("프리랜서는 기본 직업군을 선택해야 합니다")
-        return value
 
 
 class LoginIn(BaseModel):
@@ -68,10 +88,21 @@ class UserOut(BaseModel):
     issuer_name: str | None
     issuer_display_name: str | None
     issuer_contact: str | None
+    issuer_email: str | None = None
+    issuer_phone: str | None = None
     bank_name: str | None
     bank_account: str | None
+    bank_account_holder: str | None = None
+    profile_urls: list[str] = Field(default_factory=list)
+    has_resident_number: bool = False
+    resident_first_six: str | None = None
+    resident_seventh: str | None = None
     email_verified: bool = False
     email_verified_at: datetime | None = None
+
+
+class ResidentNumberOut(BaseModel):
+    resident_number: str
 
 
 class UserUpdate(BaseModel):
@@ -92,8 +123,18 @@ class UserUpdate(BaseModel):
     issuer_name: str | None = Field(default=None, max_length=100)
     issuer_display_name: str | None = Field(default=None, max_length=100)
     issuer_contact: str | None = Field(default=None, max_length=200)
+    issuer_email: str | None = Field(default=None, max_length=200)
+    issuer_phone: str | None = Field(default=None, max_length=50)
     bank_name: str | None = Field(default=None, max_length=50)
     bank_account: str | None = Field(default=None, max_length=100)
+    bank_account_holder: str | None = Field(default=None, max_length=100)
+    profile_urls: list[str] | None = Field(default=None, max_length=10)
+    resident_number: str | None = Field(default=None, pattern=r"^[0-9]{13}$")
+
+    @field_validator("profile_urls")
+    @classmethod
+    def validate_profile_urls(cls, values: list[str] | None) -> list[str] | None:
+        return _validate_profile_urls(values)
 
 
 class PasswordChangeIn(BaseModel):

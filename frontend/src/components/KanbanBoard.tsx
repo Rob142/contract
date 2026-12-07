@@ -5,6 +5,7 @@ import { messageOf } from '../api/messages'
 import { useCreateTask, useMoveTask, type Task, type TaskStatus } from '../api/projects'
 import { avatarInitial, daysBetween, formatShortDate, localDateOf } from '../lib/format'
 import { groupTasksByDeadline } from '../lib/taskGroups'
+import { showToast } from '../lib/toast'
 import { useKanbanPointer } from '../lib/useKanbanPointer'
 import type { DropTarget } from '../lib/kanbanDrop'
 import { Dialog, confirmDiscard } from './Dialog'
@@ -110,7 +111,12 @@ function AddTaskDialog({ projectId, status, onDone }: { projectId: string; statu
     if (!value) return
     create.mutate(
       { title: value, memo: memo.trim() || null, status: selectedStatus, label: label.trim() || null, due_date: dueDate || null },
-      { onSuccess: onDone },
+      {
+        onSuccess: () => {
+          showToast('새 작업을 추가했어요.')
+          onDone()
+        },
+      },
     )
   }
 
@@ -268,8 +274,10 @@ export function KanbanBoard({
               data-kanban-status={status}
             >
               <header className="kanban-head">
-                <h2 id={`col-${status}`}>
-                  {STATUS_LABELS[status]} <span className="muted">{items.length}</span>
+                <h2 id={`col-${status}`} className="kanban-col-title">
+                  <span className={`kanban-status-dot is-${status}`} aria-hidden="true" />
+                  <span>{STATUS_LABELS[status]}</span>
+                  <span className="kanban-col-count">{items.length}</span>
                 </h2>
                 <span className="kanban-head-actions">
                   <button

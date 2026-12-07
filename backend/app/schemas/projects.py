@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -10,6 +10,48 @@ from app.schemas.common import AggregatedWon, Hours, JobType, Won
 ProjectStatus = Literal["active", "completed", "archived"]
 TaskStatus = Literal["todo", "doing", "done"]
 TaskSource = Literal["contract", "estimated", "manual", "template"]
+WritingType = Literal["blog_social", "article", "copywriting", "script", "other"]
+CollaborationType = Literal["branded", "ppl"]
+MarketingType = Literal["social", "performance", "content", "brand", "seo", "influencer", "other"]
+AdCostResponsibility = Literal["client", "reimbursed", "included", "unknown"]
+PerformanceObligation = Literal["none", "required", "unknown"]
+
+
+class ProjectJobDetails(BaseModel):
+    """직군별 확장 계약 조건. projects.job_details JSONB에 저장한다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # 영상
+    collaboration_type: CollaborationType | None = None
+    ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
+    # 작가
+    writing_type: WritingType | None = None
+    # 마케터
+    marketing_type: MarketingType | None = None
+    ad_included: bool | None = None
+    ad_budget: Won | None = None
+    ad_cost_responsibility: AdCostResponsibility | None = None
+    marketing_kpi: str | None = Field(default=None, max_length=500)
+    performance_obligation: PerformanceObligation | None = None
+
+    @model_validator(mode="after")
+    def _validate(self) -> Self:
+        if self.ppl_exposure_minutes is not None and self.collaboration_type != "ppl":
+            raise ValueError("exposure duration requires PPL collaboration")
+        if self.ad_included is False:
+            self.ad_budget = None
+            self.ad_cost_responsibility = None
+        if self.marketing_kpi is not None:
+            self.marketing_kpi = self.marketing_kpi.strip() or None
+        return self
+
+
+def serialize_job_details(details: ProjectJobDetails | None) -> dict[str, Any] | None:
+    if details is None:
+        return None
+    dumped = details.model_dump(mode="json", exclude_none=True)
+    return dumped or None
 
 
 def _check_dates(start: date | None, due: date | None) -> None:
@@ -67,6 +109,13 @@ class ProjectCreate(BaseModel):
     specialty: Literal["translation", "interpretation"] | None = None
     start_date: date | None = None
     due_date: date | None = None
+    contract_effective_date: date | None = None
+    draft_delivery_date: date | None = None
+    draft_delivery_exempt: bool | None = None
+    payment_expected_date: date | None = None
+    deliverables_summary: str | None = Field(default=None, max_length=500)
+    usage_scope: str | None = Field(default=None, max_length=500)
+    job_details: ProjectJobDetails | None = None
     contract_amount: Won = Field(default=Decimal(0))
     # true면 직군별 기본 단계를 작업으로 만든다
     use_template: bool = False
@@ -80,6 +129,10 @@ class ProjectCreate(BaseModel):
         if (self.client_id is None) == (self.new_client_name is None):
             raise ValueError("provide exactly one of client_id or new_client_name")
         _check_dates(self.start_date, self.due_date)
+        if self.draft_delivery_exempt and self.draft_delivery_date:
+            raise ValueError("draft delivery date must be empty when exempt")
+        if self.draft_delivery_date and self.due_date and self.draft_delivery_date > self.due_date:
+            raise ValueError("draft delivery date must be on or before due date")
         return self
 
 
@@ -92,6 +145,13 @@ class ProjectUpdate(BaseModel):
     specialty: Literal["translation", "interpretation"] | None = None
     start_date: date | None = None
     due_date: date | None = None
+    contract_effective_date: date | None = None
+    draft_delivery_date: date | None = None
+    draft_delivery_exempt: bool | None = None
+    payment_expected_date: date | None = None
+    deliverables_summary: str | None = Field(default=None, max_length=500)
+    usage_scope: str | None = Field(default=None, max_length=500)
+    job_details: ProjectJobDetails | None = None
     contract_amount: Won | None = None
     status: ProjectStatus | None = None
     included_revisions: int | None = Field(default=None, ge=0, le=99)
@@ -129,6 +189,13 @@ class ProjectSummary(BaseModel):
     client: ClientRef
     start_date: date | None
     due_date: date | None
+    contract_effective_date: date | None = None
+    draft_delivery_date: date | None = None
+    draft_delivery_exempt: bool | None = None
+    payment_expected_date: date | None = None
+    deliverables_summary: str | None = None
+    usage_scope: str | None = None
+    job_details: ProjectJobDetails | None = None
     contract_amount: Won
     total_tasks: int
     done_tasks: int

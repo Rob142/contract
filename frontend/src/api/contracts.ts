@@ -1,3 +1,4 @@
+import type { JobType } from './auth'
 import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -88,6 +89,7 @@ export function uploadContract(
   signal?: AbortSignal,
   /** 있으면 그 계약의 새 버전(수정 계약서)으로 올린다 */
   contractId?: string,
+  jobType?: JobType,
 ): Promise<UploadResult> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -106,6 +108,7 @@ export function uploadContract(
     signal?.addEventListener('abort', () => xhr.abort())
     const form = new FormData()
     form.append('file', file)
+    if (jobType) form.append('job_type', jobType)
     xhr.send(form)
   })
 }

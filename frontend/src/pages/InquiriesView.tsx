@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
+import { meKey } from '../api/auth'
 import {
   cs,
   useCS,
@@ -504,9 +505,7 @@ export function InquiriesView({
                                       observed_job_type: prep?.job_type ?? null,
                                     },
                                   )
-                                  await qc.invalidateQueries({
-                                    queryKey: ['auth', 'me'],
-                                  })
+                                  void qc.invalidateQueries({ queryKey: meKey })
                                 }}
                               >
                                 <p className="field-hint">

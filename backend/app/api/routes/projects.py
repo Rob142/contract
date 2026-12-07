@@ -23,6 +23,7 @@ from app.schemas.projects import (
     ProjectUpdate,
     TaskCreate,
     TaskOut,
+    serialize_job_details,
 )
 from app.schemas.revision import RevisionDraft, RevisionDraftIn, RevisionIn
 from app.services.contract_revision import apply_revision, build_draft
@@ -83,6 +84,13 @@ def create_project(
         specialty=body.specialty,
         start_date=body.start_date,
         due_date=body.due_date,
+        contract_effective_date=body.contract_effective_date,
+        draft_delivery_date=body.draft_delivery_date,
+        draft_delivery_exempt=body.draft_delivery_exempt,
+        payment_expected_date=body.payment_expected_date,
+        deliverables_summary=body.deliverables_summary.strip() or None if body.deliverables_summary else None,
+        usage_scope=body.usage_scope.strip() or None if body.usage_scope else None,
+        job_details=serialize_job_details(body.job_details),
         contract_amount=body.contract_amount,
         included_revisions=body.included_revisions,
         shoot_date=body.shoot_date,
@@ -98,6 +106,10 @@ def create_project(
             project.start_date,
             project.due_date,
             shoot_date=project.shoot_date,
+            contract_effective_date=project.contract_effective_date,
+            draft_delivery_date=project.draft_delivery_date,
+            draft_delivery_exempt=bool(project.draft_delivery_exempt),
+            payment_expected_date=project.payment_expected_date,
         )
     db.commit()
     return get_detail(db, user.id, project.id)
@@ -147,8 +159,22 @@ def update_project(
             422, "validation_error", "due_date must be on or after start_date", {"fields": ["due_date"]}
         )
 
+    draft_date = changes.get("draft_delivery_date", project.draft_delivery_date)
+    draft_exempt = changes.get("draft_delivery_exempt", project.draft_delivery_exempt)
+    if (draft_exempt and draft_date) or (draft_date and due and draft_date > due):
+        raise AppError(
+            422, "validation_error", "invalid draft delivery date", {"fields": ["draft_delivery_date"]}
+        )
+
+    if "job_details" in changes:
+        changes["job_details"] = serialize_job_details(body.job_details)
+
     for field, value in changes.items():
-        setattr(project, field, value.strip() if isinstance(value, str) else value)
+        if isinstance(value, str):
+            cleaned = value.strip()
+            setattr(project, field, cleaned or None if field not in required else cleaned)
+        else:
+            setattr(project, field, value)
     if "shoot_date" in changes:
         # 촬영일이 바뀌면 촬영일 기준 작업의 마감일도 같이 옮긴다
         sync_shoot_schedule(db, project)

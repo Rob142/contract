@@ -1,18 +1,26 @@
 """사진가 기능: 파일 번호 셀렉, 촬영일 기준 일정."""
 
+import mimetypes
+import os
 import re
 import uuid
 from datetime import date, timedelta
 from uuid import UUID
 
+from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.errors import AppError
-from app.db.models import PhotoSelection, PhotoSourceCatalog, Project, Task
+from app.core.errors import AppError, not_found
+from app.core.file_validation import validate_attachment_bytes
+from app.core.storage import FileStorage, FileTooLargeError, enforce_user_storage_quota
+from app.db.models import PhotoSelection, PhotoSourceCatalog, Project, StoredFile, Task
 from app.schemas.sharing import SelectionOut, SelectionPreview, SelectionState
 
 PHOTO_JOB = "photography"
+PREVIEW_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_PREVIEW_BYTES = 5 * 1024 * 1024
+MAX_PREVIEW_BATCH = 60
 
 # 사진 기본 단계의 촬영일 기준 마감 (촬영일로부터 며칠 뒤, 음수는 며칠 전)
 PHOTO_TEMPLATE_OFFSETS: dict[str, int] = {
@@ -71,9 +79,20 @@ def parse_shot_numbers(raw: str) -> list[int]:
     return sorted(numbers)
 
 
+def _public_catalog_entry(item: dict) -> dict:
+    return {
+        "id": item["id"],
+        "source": item["source"],
+        "filename": item["filename"],
+        "number": item.get("number"),
+        "has_preview": bool(item.get("preview_file_id")),
+        "preview_size_bytes": item.get("preview_size_bytes"),
+    }
+
+
 def catalog_files(db: Session, project_id: UUID) -> list[dict]:
     row = db.get(PhotoSourceCatalog, project_id)
-    return list(row.files) if row else []
+    return [_public_catalog_entry(item) for item in row.files] if row else []
 
 
 def save_catalog(db: Session, project: Project, raw: str) -> list[dict]:
@@ -86,7 +105,7 @@ def save_catalog(db: Session, project: Project, raw: str) -> list[dict]:
         select(PhotoSourceCatalog).where(PhotoSourceCatalog.project_id == project.id).with_for_update()
     )
     previous = (
-        {(item["source"].casefold(), item["filename"].casefold()): item["id"] for item in row.files}
+        {(item["source"].casefold(), item["filename"].casefold()): item for item in row.files}
         if row
         else {}
     )
@@ -104,20 +123,163 @@ def save_catalog(db: Session, project: Project, raw: str) -> list[dict]:
         number_match = _SOURCE_NUMBER.search(filename)
         if number_match and int(number_match.group(1)) > MAX_NUMBER:
             raise _invalid("파일 번호가 너무 큽니다", "number_too_large")
-        files.append(
-            dict(
-                id=previous.get(key) or str(uuid.uuid4()),
-                source=source,
-                filename=filename,
-                number=int(number_match.group(1)) if number_match else None,
-            )
+        prev = previous.get(key)
+        entry: dict = dict(
+            id=prev["id"] if prev else str(uuid.uuid4()),
+            source=source,
+            filename=filename,
+            number=int(number_match.group(1)) if number_match else None,
         )
+        if prev and prev.get("preview_file_id"):
+            entry["preview_file_id"] = prev["preview_file_id"]
+            if prev.get("preview_size_bytes") is not None:
+                entry["preview_size_bytes"] = prev["preview_size_bytes"]
+        files.append(entry)
     if row is None:
         row = PhotoSourceCatalog(project_id=project.id, files=files)
         db.add(row)
     else:
         row.files = files
-    return files
+    return [_public_catalog_entry(item) for item in files]
+
+
+def attach_preview_files(
+    db: Session,
+    project: Project,
+    user_id: UUID,
+    source_name: str,
+    uploads: list[UploadFile],
+    storage: FileStorage,
+) -> tuple[list[dict], list[str]]:
+    """경량 미리보기 이미지를 저장하고 사진 카탈로그 항목에 연결한다.
+
+    같은 카메라·폴더와 파일명(또는 확장자를 뺀 동일 이름)이 이미 있으면 기존 항목에 미리보기만 연결하고,
+    없으면 새 카탈로그 항목으로 자동 추가한다.
+    """
+    if project.job_type != PHOTO_JOB:
+        raise AppError(409, "selection_not_available", "사진 프로젝트에서만 미리보기 사진을 올릴 수 있습니다")
+    if not uploads or len(uploads) > MAX_PREVIEW_BATCH:
+        raise _invalid(
+            f"미리보기 사진은 한 번에 1~{MAX_PREVIEW_BATCH}장까지 올릴 수 있습니다",
+            "preview_batch_size",
+        )
+
+    clean_source = source_name.strip().replace("\\", "/").strip("/") or "원본"
+    if len(clean_source) > 120:
+        raise _invalid("카메라·폴더 이름이 너무 깁니다", "invalid_source")
+
+    row = db.scalar(
+        select(PhotoSourceCatalog).where(PhotoSourceCatalog.project_id == project.id).with_for_update()
+    )
+    entries: list[dict] = [dict(item) for item in row.files] if row else []
+    new_keys: list[str] = []
+    replaced_keys: list[str] = []
+
+    try:
+        for upload in uploads:
+            raw_name = os.path.basename((upload.filename or "").replace("\\", "/")).strip()[:200]
+            if not raw_name or raw_name in (".", ".."):
+                raise _invalid("올바른 이미지 파일명이 필요합니다", "invalid_preview_name")
+            ext = os.path.splitext(raw_name)[1].lower()
+            if ext not in PREVIEW_EXTENSIONS:
+                raise AppError(422, "file_type_not_allowed", "미리보기 사진은 JPG, PNG, WebP만 지원합니다")
+
+            head = upload.file.read(4096)
+            upload.file.seek(0)
+            validate_attachment_bytes(ext, head)
+
+            try:
+                stored = storage.put(user_id, upload.file, MAX_PREVIEW_BYTES)
+            except FileTooLargeError as exc:
+                raise AppError(413, "file_too_large", "미리보기 이미지가 5MB를 넘습니다") from exc
+            new_keys.append(stored.object_key)
+            enforce_user_storage_quota(db, user_id, stored.size_bytes)
+
+            mime = mimetypes.guess_type(raw_name)[0] or "image/jpeg"
+            file_row = StoredFile(
+                owner_id=user_id,
+                storage_kind=stored.storage_kind,
+                object_key=stored.object_key,
+                size_bytes=stored.size_bytes,
+                sha256=stored.sha256,
+                mime_type=mime,
+                original_name=raw_name,
+            )
+            db.add(file_row)
+            db.flush()
+
+            stem = os.path.splitext(raw_name)[0].casefold()
+            target = next(
+                (
+                    item
+                    for item in entries
+                    if item["source"].casefold() == clean_source.casefold()
+                    and item["filename"].casefold() == raw_name.casefold()
+                ),
+                None,
+            )
+            if target is None:
+                target = next(
+                    (
+                        item
+                        for item in entries
+                        if item["source"].casefold() == clean_source.casefold()
+                        and os.path.splitext(item["filename"])[0].casefold() == stem
+                    ),
+                    None,
+                )
+
+            if target is not None:
+                old_file_id = target.get("preview_file_id")
+                if old_file_id:
+                    old_stored = db.get(StoredFile, UUID(str(old_file_id)))
+                    if old_stored is not None:
+                        replaced_keys.append(old_stored.object_key)
+                        db.delete(old_stored)
+                target["preview_file_id"] = str(file_row.id)
+                target["preview_size_bytes"] = stored.size_bytes
+            else:
+                if len(entries) >= MAX_SHOTS:
+                    raise _invalid("원본 파일은 최대 2000개까지 등록할 수 있습니다", "catalog_size")
+                number_match = _SOURCE_NUMBER.search(raw_name)
+                if number_match and int(number_match.group(1)) > MAX_NUMBER:
+                    raise _invalid("파일 번호가 너무 큽니다", "number_too_large")
+                entries.append(
+                    {
+                        "id": str(uuid.uuid4()),
+                        "source": clean_source,
+                        "filename": raw_name,
+                        "number": int(number_match.group(1)) if number_match else None,
+                        "preview_file_id": str(file_row.id),
+                        "preview_size_bytes": stored.size_bytes,
+                    }
+                )
+
+        if row is None:
+            row = PhotoSourceCatalog(project_id=project.id, files=entries)
+            db.add(row)
+        else:
+            row.files = entries
+        db.flush()
+    except Exception:
+        for key in new_keys:
+            storage.delete(key)
+        raise
+
+    return [_public_catalog_entry(item) for item in entries], replaced_keys
+
+
+def get_preview_file(db: Session, project_id: UUID, source_id: UUID) -> StoredFile:
+    row = db.get(PhotoSourceCatalog, project_id)
+    if row is None:
+        raise not_found("file")
+    entry = next((item for item in row.files if str(item.get("id")) == str(source_id)), None)
+    if entry is None or not entry.get("preview_file_id"):
+        raise not_found("file")
+    stored = db.get(StoredFile, UUID(str(entry["preview_file_id"])))
+    if stored is None or not stored.mime_type.startswith("image/"):
+        raise not_found("file")
+    return stored
 
 
 def _tokens(raw: str) -> list[str]:

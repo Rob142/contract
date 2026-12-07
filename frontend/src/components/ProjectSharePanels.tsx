@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ImagePlus } from 'lucide-react'
 
 import { messageOf } from '../api/messages'
 import {
@@ -21,6 +22,7 @@ import {
   useSelection,
   usePhotoSources,
   useSavePhotoSources,
+  useUploadPhotoPreviews,
   useShareLink,
   useShareLinkActions,
   useViewEvents,
@@ -30,7 +32,10 @@ import { formatWon } from '../lib/format'
 import { compressShots } from '../lib/shots'
 import { eulReul, withIGa } from '../lib/korean'
 import { PinnedImage } from './PinnedImage'
+import { PhotoPreviewGallery } from './PhotoPreviewGallery'
 import { EmptyState, LoadError, Loading } from './ui'
+import { resizePhotoPreview } from '../lib/imageResize'
+import { showToast } from '../lib/toast'
 import { TextField } from './Field'
 
 const stamp = (iso: string) => {
@@ -769,16 +774,49 @@ export function SelectionCard({ projectId }: { projectId: string }) {
   const state = useSelection(projectId)
   const sources = usePhotoSources(projectId)
   const saveSources = useSavePhotoSources(projectId)
+  const uploadPreviews = useUploadPhotoPreviews(projectId)
   const engine = useDealEngine(projectId)
   const updateRatePlan = useUpdateRatePlan(projectId)
   const proposeOverage = useProposePhotoOverage(projectId)
   const [catalogEditing, setCatalogEditing] = useState(false)
+  const [sourceFolder, setSourceFolder] = useState('원본')
+  const [dragOver, setDragOver] = useState(false)
+  const [resizingNote, setResizingNote] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const quote = useRevisionActions(projectId).quote
   const [unitPrice, setUnitPrice] = useState('')
   const [copied, setCopied] = useState(false)
   const [quoted, setQuoted] = useState(false)
   const [overageProposed, setOverageProposed] = useState(false)
   const [rateSaved, setRateSaved] = useState(false)
+
+  const handlePreviewFiles = async (rawFiles: FileList | File[]) => {
+    const pickedList = Array.from(rawFiles).filter((f) => /\.(jpe?g|png|webp)$/i.test(f.name))
+    if (pickedList.length === 0) {
+      showToast('JPG, PNG, WebP 이미지 파일만 미리보기로 올릴 수 있어요.', { tone: 'warning' })
+      return
+    }
+    const batch = pickedList.slice(0, 60)
+    setResizingNote(`경량화 준비 중… (0/${batch.length})`)
+    const resized: File[] = []
+    for (let idx = 0; idx < batch.length; idx += 1) {
+      setResizingNote(`경량화 중… (${idx + 1}/${batch.length})`)
+      resized.push(await resizePhotoPreview(batch[idx]!))
+    }
+    setResizingNote(`업로드 중… (${resized.length}장)`)
+    uploadPreviews.mutate(
+      { source: sourceFolder, files: resized },
+      {
+        onSuccess: () => {
+          setResizingNote(null)
+          showToast(`미리보기 사진 ${resized.length}장을 등록했어요.`, { tone: 'info' })
+        },
+        onError: () => {
+          setResizingNote(null)
+        },
+      },
+    )
+  }
 
   const head = (badge?: ReactNode) => (
     <div className="card-head">
@@ -814,29 +852,139 @@ export function SelectionCard({ projectId }: { projectId: string }) {
   const savedUnitStr = savedUnit !== undefined && savedUnit !== null ? String(savedUnit).replace(/\D/g, '') : ''
   const effectiveUnit = unitPrice || savedUnitStr
   const amount = effectiveUnit ? String(Number(effectiveUnit) * over) : ''
+  const pickedNames = new Set((current?.files ?? []).map((f) => `${f.source}/${f.filename}`))
 
   return (
-    <section className="card stack-sm" aria-labelledby="selection-title">
+    <section className="card stack-sm photo-selection-card" aria-labelledby="selection-title">
       {head(
-        <span className={over > 0 ? 'badge badge-red' : 'badge badge-gray'}>
+        <span className={over > 0 ? 'badge badge-red mono-num' : 'badge badge-info mono-num'}>
           {included === null
             ? `${current?.count ?? 0}컷 선택 · 포함 컷 수 미설정`
             : `${current?.count ?? 0} / ${included}컷`}
         </span>,
       )}
+      <div className="photo-kpi-strip" aria-label="사진 셀렉 요약">
+        <div className="photo-kpi">
+          <span>포함 컷</span>
+          <strong className="mono-num">{included === null ? '미설정' : `${included}컷`}</strong>
+        </div>
+        <div className="photo-kpi">
+          <span>현재 선택</span>
+          <strong className="mono-num">{current?.count ?? 0}컷</strong>
+        </div>
+        <div className={`photo-kpi${over > 0 ? ' is-warn' : ''}`}>
+          <span>초과 컷</span>
+          <strong className="mono-num">{over}컷</strong>
+        </div>
+      </div>
+
+      <div
+        className={`photo-dropzone${dragOver ? ' is-dragover' : ''}`}
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDragOver(true)
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragOver(false)
+          if (e.dataTransfer.files?.length) void handlePreviewFiles(e.dataTransfer.files)
+        }}
+      >
+        <div className="photo-dropzone-copy">
+          <strong className="pf-badge-icon">
+            <ImagePlus size={15} strokeWidth={2} aria-hidden="true" />
+            <span>셀렉용 미리보기 사진 올리기 (자동 경량화)</span>
+          </strong>
+          <p className="muted small" style={{ margin: 0 }}>
+            JPG·PNG·WebP를 끌어다 놓으면 브라우저에서 긴 변 600px로 자동 축소해 썸네일을 만들고 파일명을 카탈로그에 연결해요. RAW 원본은 기존 드라이브에 두세요.
+          </p>
+        </div>
+        <div className="photo-dropzone-controls">
+          <input
+            className="input input-sm"
+            value={sourceFolder}
+            onChange={(e) => setSourceFolder(e.target.value)}
+            maxLength={120}
+            placeholder="카메라·폴더명 (예: CameraA)"
+            aria-label="미리보기 카메라·폴더명"
+            style={{ width: 150 }}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files?.length) void handlePreviewFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={uploadPreviews.isPending || Boolean(resizingNote)}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {resizingNote ?? '미리보기 사진 선택'}
+          </button>
+        </div>
+        {uploadPreviews.error && (
+          <p className="field-error" role="alert" style={{ margin: 0, width: '100%' }}>
+            {messageOf(uploadPreviews.error)}
+          </p>
+        )}
+      </div>
+
       <div className="notice stack-xs">
-        <h3>실제 원본 파일 목록</h3>
-        <p>셀렉 번호는 이 목록의 파일과 대조합니다. 파일명만 같아도 카메라·폴더가 다르면 별도 파일로 구분합니다.</p>
-        {sources.isPending ? <p>목록을 불러오는 중…</p> : <p>등록된 원본 {sourceFiles.length}개</p>}
+        <div className="card-head" style={{ margin: 0 }}>
+          <h3 style={{ margin: 0, fontSize: '0.92rem' }}>실제 원본 파일 목록</h3>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCatalogEditing((editingNow) => !editingNow)}>
+            {catalogEditing ? '목록 편집 닫기' : '텍스트 목록 직접 관리'}
+          </button>
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>
+          미리보기를 올리지 않은 파일도 텍스트 목록으로 등록해 대조할 수 있어요.
+          {sources.isPending ? ' 목록을 불러오는 중…' : ` (등록된 원본 ${sourceFiles.length}개)`}
+        </p>
         {sources.error && <p className="field-error">{messageOf(sources.error)}</p>}
-        <button type="button" className="btn btn-secondary" onClick={() => setCatalogEditing((current) => !current)}>{catalogEditing ? '목록 편집 닫기' : '원본 파일 목록 관리'}</button>
-        {!sources.isPending && (catalogEditing || sourceFiles.length === 0) && <form key={sourceFiles.map((file) => file.id).join(',')} className="stack-sm" onSubmit={(e) => { e.preventDefault(); const raw = String(new FormData(e.currentTarget).get('catalog') ?? ''); saveSources.mutate(raw, { onSuccess: () => setCatalogEditing(false) }) }}>
-          <label>원본 파일명 (한 줄에 하나, 카메라/파일명 권장)<textarea className="input" name="catalog" rows={6} required defaultValue={sourceFiles.map((file) => `${file.source}/${file.filename}`).join('\n')} placeholder={'CameraA/IMG_0001.CR2\nCameraB/IMG_0001.CR2'} /></label>
-          <p className="field-hint">목록을 바꿔도 이전에 받은 셀렉의 파일 기록은 남습니다.</p>
-          <button type="submit" className="btn btn-primary" disabled={saveSources.isPending}>{saveSources.isPending ? '저장 중…' : '파일 목록 저장'}</button>
-          {saveSources.error && <p className="field-error" role="alert">{messageOf(saveSources.error)}</p>}
-        </form>}
-        {sourceFiles.length > 0 && <details><summary>등록된 파일 확인</summary><ul>{sourceFiles.map((file) => <li key={file.id}>{file.source}/{file.filename} · {file.number ?? '번호 없음'}</li>)}</ul></details>}
+        {!sources.isPending && catalogEditing && (
+          <form
+            key={sourceFiles.map((file) => file.id).join(',')}
+            className="stack-sm"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const raw = String(new FormData(e.currentTarget).get('catalog') ?? '')
+              saveSources.mutate(raw, { onSuccess: () => setCatalogEditing(false) })
+            }}
+          >
+            <label>
+              원본 파일명 (한 줄에 하나, 카메라/파일명 권장)
+              <textarea
+                className="input mono-num"
+                name="catalog"
+                rows={6}
+                required
+                defaultValue={sourceFiles.map((file) => `${file.source}/${file.filename}`).join('\n')}
+                placeholder={'CameraA/IMG_0001.CR2\nCameraB/IMG_0001.CR2'}
+              />
+            </label>
+            <p className="field-hint">목록을 바꿔도 같은 파일명의 미리보기와 이전 셀렉 기록은 남습니다.</p>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={saveSources.isPending}>
+              {saveSources.isPending ? '저장 중…' : '파일 목록 저장'}
+            </button>
+            {saveSources.error && <p className="field-error" role="alert">{messageOf(saveSources.error)}</p>}
+          </form>
+        )}
+        {sourceFiles.length > 0 && (
+          <PhotoPreviewGallery
+            files={sourceFiles}
+            previewUrlOf={(id) => `/api/v1/projects/${projectId}/photo-sources/${id}/preview`}
+            included={included}
+            selectedLabels={pickedNames}
+          />
+        )}
       </div>
       {!current ? (
         <EmptyState title="아직 받은 셀렉이 없어요.">

@@ -1,0 +1,50 @@
+{
+  "penpotUrl": "http://192.168.0.150:9011",
+  "shareId": "268c7fdb-671f-473c-a902-004c99c9e2be",
+  "workspaceUrl": "http://192.168.0.150:9011/#/workspace?team-id=f4bd87a2-6129-8100-8009-0ec35d71986f&file-id=f4bd87a2-6129-8100-8009-0ecb81789136&page-id=80851bd0-61db-4641-87e3-869dab4e331f",
+  "prototypeUrl": "http://192.168.0.150:9011/#/view?file-id=f4bd87a2-6129-8100-8009-0ecb81789136&page-id=80851bd0-61db-4641-87e3-869dab4e331f&index=0&section=interactions&share-id=268c7fdb-671f-473c-a902-004c99c9e2be",
+  "teamId": "f4bd87a2-6129-8100-8009-0ec35d71986f",
+  "projectId": "f4bd87a2-6129-8100-8009-0ec36ce4d074",
+  "fileId": "f4bd87a2-6129-8100-8009-0ecb81789136",
+  "verifiedRevn": 22,
+  "verifiedPages": 6,
+  "verifiedColors": 84,
+  "totalScreens": 35,
+  "totalOverlays": 29,
+  "totalWired": 1556,
+  "totalFlexFrames": 1830,
+  "totalObjects": 5561,
+  "totalTexts": 2607,
+  "pages": [
+    {
+      "key": "ds",
+      "name": "00. Design System & Component Library",
+      "id": "f4bd87a2-6129-8100-8009-0ecb81789137"
+    },
+    {
+      "key": "flow-1",
+      "name": "01. 온보딩 Flow",
+      "id": "f386c6db-e140-4a8d-a72b-60b4044c6dd3"
+    },
+    {
+      "key": "flow-2",
+      "name": "02. 계약·착수 Flow",
+      "id": "80851bd0-61db-4641-87e3-869dab4e331f"
+    },
+    {
+      "key": "flow-3",
+      "name": "03. 진행·협업 Flow",
+      "id": "03c7740c-3904-4d99-a62c-30e66ef6f5bc"
+    },
+    {
+      "key": "flow-4",
+      "name": "04. 정산 Flow",
+      "id": "cd876105-7371-4806-8ddb-c08be1b309ea"
+    },
+    {
+      "key": "flow-5",
+      "name": "05. 성장·매칭 Flow",
+      "id": "5414e5ac-a41b-4a6e-8089-c73c2423f66e"
+    }
+  ]
+}

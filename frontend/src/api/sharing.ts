@@ -20,6 +20,7 @@ export type PublicTask = S['PublicTask']
 export type MonthlyIncome = S['MonthlyIncomeOut']
 export type MonthDetail = S['MonthDetail']
 export type EvidenceDoc = S['EvidenceDoc']
+export type PaymentScheduleItem = S['PaymentScheduleItem']
 export type Portfolio = S['PortfolioOut']
 export type PortfolioDraft = S['PortfolioDraft']
 export type PublicPortfolio = S['PublicPortfolio']
@@ -32,6 +33,7 @@ export type PinInput = S['PinIn']
 export type Selection = S['SelectionOut']
 export type SelectionState = S['SelectionState']
 export type PhotoCatalog = S['PhotoCatalogOut']
+export type PhotoSource = S['PhotoSourceOut']
 export type SelectionPreview = S['SelectionPreview']
 
 export const sharingKeys = {
@@ -45,6 +47,7 @@ export const sharingKeys = {
   monthDetailRoot: ['settlement', 'month'] as const,
   monthDetail: (month: string) => ['settlement', 'month', month] as const,
   evidence: ['settlement', 'evidence'] as const,
+  paymentSchedule: ['settlement', 'payment-schedule'] as const,
   portfolio: ['portfolio'] as const,
   // 'projects' 아래에 두어 프로젝트(포함 컷 수)를 고치면 같이 새로 불러온다
   selection: (projectId: string) => ['projects', 'selection', projectId] as const,
@@ -184,6 +187,22 @@ export function useSavePhotoSources(projectId: string) {
   return useMutation({
     mutationFn: (raw: string) => api<PhotoCatalog>('PUT', `/projects/${projectId}/photo-sources`, { raw }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: sharingKeys.photoSources(projectId) }),
+  })
+}
+
+export function useUploadPhotoPreviews(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ source, files }: { source: string; files: File[] }) => {
+      const form = new FormData()
+      form.append('source', source.trim() || '원본')
+      for (const file of files) form.append('files', file, file.name)
+      return upload<PhotoCatalog>(`/projects/${projectId}/photo-sources/previews`, form)
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: sharingKeys.photoSources(projectId) })
+      void qc.invalidateQueries({ queryKey: sharingKeys.selection(projectId) })
+    },
   })
 }
 
@@ -347,6 +366,14 @@ export function useEvidence(filter?: { fromDate?: string; toDate?: string }) {
   return useQuery({
     queryKey: [...sharingKeys.evidence, qs],
     queryFn: () => api<EvidenceDoc[]>('GET', `/settlement/evidence${qs ? `?${qs}` : ''}`),
+  })
+}
+
+export function usePaymentSchedule(jobType?: string) {
+  const qs = jobType ? `?job_type=${encodeURIComponent(jobType)}` : ''
+  return useQuery({
+    queryKey: [...sharingKeys.paymentSchedule, jobType ?? 'all'],
+    queryFn: () => api<PaymentScheduleItem[]>('GET', `/settlement/payment-schedule${qs}`),
   })
 }
 

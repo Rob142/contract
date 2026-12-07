@@ -139,6 +139,13 @@ def test_stage4_d1_content_separated_vacant_manager_recovery(client):
     rid = req.json()["id"]
     assert replacement.get(f"{P}/projects/{pid}").status_code == 404
 
+    # Freelancer sees recovery request in unified action queue before decision
+    q_before = f.get(f"{P}/action-queue").json()
+    recovery_item = next(
+        item for item in q_before if item["category"] == "manager_recovery" and item["target_id"] == rid
+    )
+    assert recovery_item["href"] == f"/projects/{pid}?engine=governance"
+
     # Freelancer reviews and approves recovery request
     f_list = f.get(f"{P}/projects/{pid}/manager-recovery").json()
     assert len(f_list) == 1 and f_list[0]["id"] == rid
@@ -150,6 +157,101 @@ def test_stage4_d1_content_separated_vacant_manager_recovery(client):
     assert dec.json()["status"] == "approved"
     assert dec.json()["approver_id"] == rep_id
 
+    # Cleared from action queue once decided
+    q_after = f.get(f"{P}/action-queue").json()
+    assert not any(item["category"] == "manager_recovery" and item["target_id"] == rid for item in q_after)
+
     # Replacement now has access; workspace owner STILL does not!
     assert replacement.get(f"{P}/projects/{pid}").status_code == 200
     assert owner.get(f"{P}/projects/{pid}").status_code == 404
+
+
+def test_stage4_d1_invite_retry_preview_revision_and_4perm_alignment(client):
+    f, _ = actor(client, "align-f@example.com", "freelancer")
+    owner, owner_id = actor(client, "align-owner@example.com", "client")
+    reviewer, rev_id = actor(client, "align-rev@example.com", "client")
+    buyer, buyer_id = actor(client, "align-buy@example.com", "client")
+
+    w = workspace(owner, "Align Corp")
+    inv_rev = post(owner, f"/workspaces/{w}/invitations", dict(email="align-rev@example.com", role="member"))
+    prev_rev = reviewer.post(f"{P}/invitations/preview", json=dict(token=inv_rev["token"]))
+    assert prev_rev.status_code == 200
+    good_rev = prev_rev.json()["preview_revision"]
+
+    # Wrong preview_revision -> 409 invitation_changed
+    stale = reviewer.post(
+        f"{P}/invitations/accept",
+        json=dict(token=inv_rev["token"], preview_revision="0000000000000000"),
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "invitation_changed"
+
+    # Correct preview_revision -> 200 accept
+    ok = reviewer.post(
+        f"{P}/invitations/accept",
+        json=dict(token=inv_rev["token"], preview_revision=good_rev),
+    )
+    assert ok.status_code == 200
+
+    # Idempotent retry for same user returns receipt without re-granting
+    retry = reviewer.post(f"{P}/invitations/accept", json=dict(token=inv_rev["token"]))
+    assert retry.status_code == 200
+    assert retry.json()["already_accepted"] is True
+    assert retry.json()["workspace_id"] == w
+
+    # Connect project to owner and add reviewer (can_review only) + buyer (can_terms + can_finance)
+    inv_buy = post(owner, f"/workspaces/{w}/invitations", dict(email="align-buy@example.com", role="member"))
+    post(buyer, "/invitations/accept", dict(token=inv_buy["token"]))
+
+    pid = f.post(
+        "/api/v1/projects",
+        json=dict(name="Perm App", new_client_name="Align Corp", job_type="dev", use_template=False),
+    ).json()["id"]
+    p_inv = post(f, f"/projects/{pid}/connection-invitations", dict(email="align-owner@example.com"))
+    post(owner, "/invitations/accept", dict(token=p_inv["token"], workspace_id=w))
+
+    post(
+        owner,
+        f"/projects/{pid}/members",
+        dict(user_id=rev_id, can_review=True, can_terms=False, can_finance=True, approver=False),
+    )
+    post(
+        owner,
+        f"/projects/{pid}/members",
+        dict(user_id=buyer_id, can_review=False, can_terms=True, can_finance=True, approver=False),
+    )
+
+    # Verify project_out & engine_summary_out expose aligned permissions
+    rev_proj = reviewer.get(f"{P}/projects/{pid}").json()
+    assert rev_proj["can_approve"] is False
+    assert rev_proj["can_review"] is True
+    assert rev_proj["can_terms"] is False
+
+    buy_proj = buyer.get(f"{P}/projects/{pid}").json()
+    assert buy_proj["can_approve"] is False
+    assert buy_proj["can_review"] is False
+    assert buy_proj["can_terms"] is True
+
+    assert owner.get(f"/api/v1/projects/{pid}/engine").json()["viewer_permissions"]["can_manage"] is True
+    assert reviewer.get(f"/api/v1/projects/{pid}/engine").json()["viewer_permissions"]["can_manage"] is False
+    assert buyer.get(f"/api/v1/projects/{pid}/engine").json()["viewer_permissions"]["can_manage"] is False
+
+    # Extra quote acceptance checks `can_terms` (not only approver_id)
+    eq = f.post(
+        f"/api/v1/projects/{pid}/extra-quotes",
+        json=dict(title="긴급 디자인 추가", amount="200000"),
+    )
+    assert eq.status_code == 201, eq.text
+    eq_id = eq.json()["id"]
+
+    blocked_eq = reviewer.post(f"{P}/extra-quotes/{eq_id}/accept")
+    assert blocked_eq.status_code == 403
+    assert blocked_eq.json()["error"]["code"] == "terms_permission_required"
+
+    ok_eq = buyer.post(f"{P}/extra-quotes/{eq_id}/accept")
+    assert ok_eq.status_code == 200, ok_eq.text
+
+    # After removing reviewer from workspace -> past invite token returns 404 on BOTH preview and accept
+    assert owner.delete(f"{P}/workspaces/{w}/members/{rev_id}").status_code == 200
+    assert reviewer.post(f"{P}/invitations/preview", json=dict(token=inv_rev["token"])).status_code == 404
+    assert reviewer.post(f"{P}/invitations/accept", json=dict(token=inv_rev["token"])).status_code == 404

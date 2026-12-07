@@ -47,6 +47,14 @@ const states: Record<string, string> = {
   rejected: '보완 요청',
   received: '자료 수신 완료',
 }
+const stateBadgeClass: Record<string, string> = {
+  draft: 'badge badge-gray',
+  submitted: 'badge badge-amber',
+  verified: 'badge badge-info',
+  accepted: 'badge badge-green',
+  rejected: 'badge badge-red',
+  received: 'badge badge-green',
+}
 const actions: Record<string, string> = {
   create: '최초 작성',
   revise: '새 버전 작성',
@@ -137,7 +145,7 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
         />
       )}
       {definition.kind === 'advisory' && (
-        <p role="status">
+        <p role="status" className="pw-summary-banner mono-num">
           합의된 제공량 {sum('allowance', 'sessions') + sum('extra', 'sessions')}회 ·{' '}
           {sum('allowance', 'minutes') + sum('extra', 'minutes')}분 / 확인된 수행 {sum('usage', 'sessions')}회
           · {sum('usage', 'minutes')}분 / 잔여{' '}
@@ -145,13 +153,18 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
           {sum('allowance', 'minutes') + sum('extra', 'minutes') - sum('usage', 'minutes')}분
         </p>
       )}
-      {records.length === 0 && <p>아직 등록된 {definition.title} 기록이 없습니다.</p>}
+      {records.length === 0 && <p className="muted">아직 등록된 {definition.title} 기록이 없습니다.</p>}
       {records.map((record) => (
         <article key={record.id} className="professional-record" id={'professional-' + record.id}>
-          <h4>{record.title}</h4>
-          <p>
-            버전 {record.revision} · {states[record.state]}
-          </p>
+          <div className="pw-record-head">
+            <div>
+              <h4>{record.title}</h4>
+              <p className="pw-record-meta">버전 {record.revision}</p>
+            </div>
+            <span className={stateBadgeClass[record.state] ?? 'badge badge-gray'}>
+              {states[record.state] ?? record.state}
+            </span>
+          </div>
           <dl>
             {definition.fields
               .filter((f) => record.payload[f.key])
@@ -166,42 +179,50 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
               ))}
           </dl>
           {record.kind === 'developer_preview' && record.payload.preview_url?.startsWith('https://') && (
-            <>
-              <a className="btn btn-secondary" href={record.payload.preview_url} target="_blank" rel="noopener noreferrer">테스트 링크 열기</a>
+            <div className="stack-xs">
+              <div>
+                <a className="btn btn-secondary btn-sm" href={record.payload.preview_url} target="_blank" rel="noopener noreferrer">테스트 링크 열기</a>
+              </div>
               {record.payload.platform === 'web' && <details className="stack-sm">
                 <summary>이 화면에서 웹 미리보기</summary>
                 <p className="field-hint">외부 사이트가 삽입을 차단하거나 로그인이 필요하면 위 테스트 링크를 새 탭에서 열어 주세요.</p>
                 <iframe title={`${record.title} 웹 미리보기`} src={record.payload.preview_url} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" loading="lazy" className="developer-preview-frame" />
               </details>}
-            </>
+            </div>
           )}
           {record.kind === 'interpreter_session' && record.payload.actual_minutes && (
-            <p role="status">실시 {record.payload.actual_minutes}분 · 연장 {record.payload.extra_minutes}분 · 확인 요청 금액 {Number(record.payload.extra_amount ?? 0).toLocaleString('ko-KR')}원</p>
+            <p role="status" className="pw-summary-banner mono-num">실시 {record.payload.actual_minutes}분 · 연장 {record.payload.extra_minutes}분 · 확인 요청 금액 {Number(record.payload.extra_amount ?? 0).toLocaleString('ko-KR')}원</p>
           )}
-          {record.payload.task_id && <Link to={`/client/projects/${id}?tab=schedule`}>연결 작업 확인</Link>}
-          {record.payload.delivery_id && (
-            <Link to={`/client/projects/${id}?tab=deliveries`}>연결 결과물 검수</Link>
+          {(record.payload.task_id || record.payload.delivery_id) && (
+            <div className="pw-links">
+              {record.payload.task_id && <Link className="link-strong" to={`/client/projects/${id}?tab=schedule`}>연결 작업 확인</Link>}
+              {record.payload.delivery_id && (
+                <Link className="link-strong" to={`/client/projects/${id}?tab=deliveries`}>연결 결과물 검수</Link>
+              )}
+            </div>
           )}
-          {data.can_write && (
-            <button className="btn btn-secondary" type="button" onClick={() => setEditing(record)}>
-              새 버전으로 수정
-            </button>
-          )}
-          {data.can_write && record.state === 'draft' && (
-            <RecordAction id={id} record={record} action="submit" label="고객 확인 요청" />
-          )}
-          {!data.owner && (data.can_review || data.can_approve) && record.state === 'submitted' && FACT_VERIFY_KINDS.has(record.kind) && (
-            <RecordAction id={id} record={record} action="verify_fact" label="현장·사실 확인 완료" />
-          )}
-          {data.can_approve && record.state === 'submitted' && (
-            <>
-              <RecordAction id={id} record={record} action="accept" label="이 버전 승인" />
-              <RecordAction id={id} record={record} action="reject" label="보완 요청" />
-            </>
-          )}
-          {data.owner && record.kind === 'data_request' && record.state === 'accepted' && (
-            <RecordAction id={id} record={record} action="received" label="자료 수신 확인" />
-          )}
+          <div className="pw-actions">
+            {data.can_write && (
+              <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing(record)}>
+                새 버전으로 수정
+              </button>
+            )}
+            {data.can_write && record.state === 'draft' && (
+              <RecordAction id={id} record={record} action="submit" label="고객 확인 요청" />
+            )}
+            {!data.owner && (data.can_review || data.can_approve) && record.state === 'submitted' && FACT_VERIFY_KINDS.has(record.kind) && (
+              <RecordAction id={id} record={record} action="verify_fact" label="현장·사실 확인 완료" />
+            )}
+            {data.can_approve && record.state === 'submitted' && (
+              <>
+                <RecordAction id={id} record={record} action="accept" label="이 버전 승인" />
+                <RecordAction id={id} record={record} action="reject" label="보완 요청" />
+              </>
+            )}
+            {data.owner && record.kind === 'data_request' && record.state === 'accepted' && (
+              <RecordAction id={id} record={record} action="received" label="자료 수신 확인" />
+            )}
+          </div>
           <details>
             <summary>작성·확인 이력 ({record.history.length})</summary>
             {record.history.map((h, index) => (
@@ -271,7 +292,6 @@ function RecordAction({
           note: String(f.get('note') ?? ''),
         })
         void qc.invalidateQueries({ queryKey: ['deal-engine', id] })
-        void qc.invalidateQueries({ queryKey: ['action-queue'] })
         return res
       }}
     >

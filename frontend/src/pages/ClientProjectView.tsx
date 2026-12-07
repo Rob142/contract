@@ -1,7 +1,9 @@
 import { ProfessionalWorkflows } from '../components/ProfessionalWorkflows'
 import { ProjectConversation } from '../components/ProjectConversation'
 import { ClientDraftBoard } from '../components/ClientDraftBoard'
-import { DealEnginePanel } from '../components/DealEnginePanel'
+import { ConfirmDialog } from '../components/Dialog'
+import { ChangeProposalsCard } from '../components/ProjectAiManager'
+import { showToast } from '../lib/toast'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
@@ -9,6 +11,7 @@ import { api } from '../api/client'
 import { cs, useCS, type ClientProject, type Grant, type Invitation, type Member } from '../api/clientService'
 import { useClassifyReview, useDealEngine } from '../api/dealEngine'
 import { messageOf } from '../api/messages'
+import { projectCalendarKey, saveProjectEvent, useDecideProjectEvent, type EventOut as ProjectEvent } from '../api/projectCalendar'
 import {
   ActionForm,
   Area,
@@ -22,6 +25,7 @@ import {
 } from '../components/ClientServiceUI'
 import { TaskCalendar } from '../components/TaskCalendar'
 import { Dialog } from '../components/Dialog'
+import { calendarLinks, ProjectCalendarFields } from '../components/ProjectCalendarFields'
 import { QuoteDetails } from './InquiriesView'
 import { projectCalendarDays } from '../lib/calendar'
 
@@ -140,7 +144,34 @@ function ReviewClassifyControls({
     </div>
   )
 }
-type ProjectEvent = { id: string; project_id: string; title: string; notes: string; starts_at: string; ends_at: string; visibility: 'private' | 'shared'; state: 'accepted' | 'pending' | 'declined' | 'cancelled'; client_name: string; supersedes_event_id: string | null; source_task_id: string | null; source_task_title: string | null; source_task_due_date: string | null }
+const eventTime = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  hourCycle: 'h23',
+})
+
+function eventRange(startsAt: string, endsAt: string) {
+  return `${eventTime.format(new Date(startsAt))} ~ ${eventTime.format(new Date(endsAt))}`
+}
+
+function EventProposalDetails({ event }: { event: ProjectEvent }) {
+  return (
+    <div className="stack-xs">
+      {event.previous_starts_at && event.previous_ends_at && (
+        <p><strong>기존 확정 시간</strong> {eventRange(event.previous_starts_at, event.previous_ends_at)} →</p>
+      )}
+      <p><strong>제안 시간</strong> {eventRange(event.starts_at, event.ends_at)} (한국 시간)</p>
+      {event.source_task_title && <p>연결 작업 · {event.source_task_title} · 현재 기한 {event.source_task_due_date ?? '미정'}</p>}
+      {event.source_obligation_title && <p>연결 의무 · {event.source_obligation_title} · 현재 기한 {event.source_obligation_due_date ?? '미정'}</p>}
+      {(event.source_task_title || event.source_obligation_title) && (
+        <p><strong>수락 시 반영 예정 기한</strong> {event.proposed_due_date}</p>
+      )}
+      <p>일정 수락만으로는 계약 금액이 바뀌지 않습니다.</p>
+    </div>
+  )
+}
+
 export function ClientProjectView({
   id,
   section,
@@ -158,6 +189,8 @@ export function ClientProjectView({
     records: { id: string; kind: string; title: string; state: string; payload: Record<string, string> }[]
   }>(`/projects/${id}/professional-records`)
   const [params, setParams] = useSearchParams()
+  const [confirmQuote, setConfirmQuote] = useState<{ id: string; title: string; amount: string } | null>(null)
+  const [acceptingQuote, setAcceptingQuote] = useState(false)
   const requestedTab = section ?? params.get('tab') ?? 'overview'
   const tab = [
     'overview',
@@ -190,11 +223,17 @@ export function ClientProjectView({
   const [selectedEvent, setSelectedEvent] = useState<ProjectEvent | null>(null)
   const [decisionError, setDecisionError] = useState<unknown>(null)
   const qc = useQueryClient()
+  const decision = useDecideProjectEvent(id)
+  const openEvent = (event: ProjectEvent) => {
+    decision.reset()
+    setDecisionError(null)
+    setSelectedEvent(event)
+  }
   const eventMonth = params.get('task')
     ? (result.data?.tasks.find((t) => t.id === params.get('task'))?.due_date?.slice(0, 7) ?? month)
     : month
   const events = useQuery({
-    queryKey: ['project-calendar', id, eventMonth],
+    queryKey: [...projectCalendarKey, id, eventMonth],
     queryFn: () => api<ProjectEvent[]>('GET', `/project-calendar?month=${eventMonth}&project_id=${id}`),
     enabled: tab === 'schedule',
   })
@@ -247,7 +286,6 @@ export function ClientProjectView({
       {tab === 'professional' && <ProfessionalWorkflows id={id} />}
       {tab === 'overview' && (
         <>
-          <DealEnginePanel projectId={id} />
           <div className="cs-kpis">
             <div>
               <strong>
@@ -300,6 +338,7 @@ export function ClientProjectView({
           <ErrorNotice error={events.error} />
           <TaskCalendar
             month={eventMonth}
+            loading={events.isPending}
             onMonthChange={setMonth}
             today={todayKey()}
             onAdd={p.owner && p.status !== 'archived' ? () => { setRevisionOf(null); setAddingDate(todayKey().startsWith(eventMonth) ? todayKey() : `${eventMonth}-01`) } : undefined}
@@ -371,15 +410,19 @@ export function ClientProjectView({
             ]}
             onOpen={(entryId) => {
               const calendarEvent = events.data?.find((e) => e.id === entryId)
-              if (calendarEvent) setSelectedEvent(calendarEvent)
+              if (calendarEvent) openEvent(calendarEvent)
               else if (professional.data?.records.some((r) => entryId === r.id || entryId === r.id + '-review'))
                 setTab('professional')
               else if (p.deliveries.some((d) => d.id === entryId)) setTab('deliveries')
               else if (p.owner) onTaskOpen?.(entryId)
             }}
           />
-          {(events.data ?? []).filter((e) => e.state === 'pending' && !p.owner).map((e) => (
-            <div key={e.id} className="cs-note"><strong>고객 확인 대기: {e.title}</strong> · {new Date(e.starts_at).toLocaleString('ko-KR')}{e.supersedes_event_id && ' · 기존 일정 변경 제안'} <button type="button" className="btn btn-secondary" onClick={() => setSelectedEvent(e)}>제안 확인</button></div>
+          {(events.data ?? []).filter((e) => !p.owner && e.visibility === 'shared' && e.state === 'pending').map((e) => (
+            <article key={e.id} className="cs-note stack-xs">
+              <strong>{e.supersedes_event_id ? '일정 변경 제안' : '고객 확인 대기'} · {e.title}</strong>
+              <EventProposalDetails event={e} />
+              <div><button type="button" className="btn btn-secondary" onClick={() => openEvent(e)}>제안 확인</button></div>
+            </article>
           ))}
           {p.owner && (events.data ?? []).some((e) => e.state === 'declined' || e.state === 'cancelled') && (
             <details><summary>거절·취소된 일정 이력</summary>{events.data?.filter((e) => e.state === 'declined' || e.state === 'cancelled').map((e) => <p key={e.id}>{e.title} · {new Date(e.starts_at).toLocaleString('ko-KR')} · {e.state === 'declined' ? '거절' : '취소'}</p>)}</details>
@@ -390,10 +433,15 @@ export function ClientProjectView({
                 const date = str(d, 'date')
                 const startsAt = new Date(`${date}T${str(d, 'start_time')}:00+09:00`)
                 const endsAt = new Date(`${date}T${str(d, 'end_time')}:00+09:00`)
-                await api('POST', revisionOf ? `/projects/${id}/calendar-events/${revisionOf.id}/revision` : `/projects/${id}/calendar-events`, {
-                  title: str(d, 'title'), notes: str(d, 'notes'), starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(), visibility: str(d, 'visibility'), source_task_id: str(d, 'source_task_id') || null,
-                })
-                await qc.invalidateQueries({ queryKey: ['project-calendar'] })
+                await saveProjectEvent(id, {
+                  title: str(d, 'title'),
+                  notes: str(d, 'notes'),
+                  starts_at: startsAt.toISOString(),
+                  ends_at: endsAt.toISOString(),
+                  source_task_id: str(d, 'source_task_id') || null,
+                  ...calendarLinks(d),
+                }, revisionOf?.id)
+                await qc.invalidateQueries({ queryKey: projectCalendarKey })
                 setMonth(date.slice(0, 7))
                 setAddingDate(null)
                 setRevisionOf(null)
@@ -403,33 +451,48 @@ export function ClientProjectView({
                 <Input label="날짜" name="date" type="date" value={addingDate} required />
                 <Input label="시작" name="start_time" type="time" value={revisionOf ? new Date(revisionOf.starts_at).toLocaleTimeString('sv-SE', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }) : '10:00'} required />
                 <Input label="종료" name="end_time" type="time" value={revisionOf ? new Date(revisionOf.ends_at).toLocaleTimeString('sv-SE', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }) : '11:00'} required />
-                {revisionOf ? <><input type="hidden" name="visibility" value="shared" /><p>고객 공유 · 다시 확인 필요</p></> : <Select label="공개 범위" name="visibility" options={[["private", "나만 보기"], ["shared", `고객 공유 · ${events.data?.[0]?.client_name ?? '연결된 고객'}`]]} />}
-                <Select label="연결할 원본 작업 (선택)" name="source_task_id" value={revisionOf?.source_task_id ?? ''} options={[["", "연결하지 않음"], ...p.tasks.map((task) => [task.id, `${task.title}${task.due_date ? ` · 마감 ${task.due_date}` : ''}${task.client_visible || task.due_date ? '' : ' · 내부 작업'}`] as [string, string])]} />
+                <ProjectCalendarFields
+                  projectId={id}
+                  revision={revisionOf}
+                  clientName={events.data?.[0]?.client_name ?? '연결된 고객'}
+                  taskOptions={p.tasks.map((task) => [
+                    task.id,
+                    `${task.title}${task.due_date ? ` · 마감 ${task.due_date}` : ''}${task.client_visible || task.due_date ? '' : ' · 내부 작업'}`,
+                  ])}
+                />
                 <p className="field-hint">내부 작업은 고객 공유 일정에 연결할 수 없습니다. 작업 마감이 바뀌어도 이미 확정된 고객 일정은 그대로 두고 변경 제안을 보내야 합니다.</p>
                 <Area label="메모" name="notes" value={revisionOf?.notes} />
               </ActionForm>
             </Dialog>
           )}
           {selectedEvent && (
-            <Dialog open title="프로젝트 일정" onClose={() => setSelectedEvent(null)}>
+            <Dialog open title="프로젝트 일정" onClose={() => { if (!decision.isPending) setSelectedEvent(null) }}>
               <h3>{selectedEvent.title}</h3>
-              <p>{new Date(selectedEvent.starts_at).toLocaleString('ko-KR')} ~ {new Date(selectedEvent.ends_at).toLocaleTimeString('ko-KR')}</p>
+              {selectedEvent.state === 'pending' && selectedEvent.visibility === 'shared'
+                ? <EventProposalDetails event={selectedEvent} />
+                : <>
+                  <p>{eventRange(selectedEvent.starts_at, selectedEvent.ends_at)} (한국 시간)</p>
+                  {selectedEvent.source_task_title && <p>연결 작업 · {selectedEvent.source_task_title} · 현재 기한 {selectedEvent.source_task_due_date ?? '미정'}</p>}
+                  {selectedEvent.source_obligation_title && <p>연결 의무 · {selectedEvent.source_obligation_title} · 현재 기한 {selectedEvent.source_obligation_due_date ?? '미정'}</p>}
+                </>}
               <p>{selectedEvent.notes || '메모 없음'}</p>
-              <p>{selectedEvent.visibility === 'private' ? '나만 보기' : `고객 공유 · ${selectedEvent.state === 'pending' ? '확인 대기' : selectedEvent.state === 'accepted' ? '확정' : '거절'}`}</p>
-              {selectedEvent.source_task_title && <p>연결 작업: {selectedEvent.source_task_title}{selectedEvent.source_task_due_date && ` · 현재 마감 ${selectedEvent.source_task_due_date}`}</p>}
-              {selectedEvent.source_task_due_date && projectCalendarDays(selectedEvent.starts_at, selectedEvent.ends_at).dueDate !== selectedEvent.source_task_due_date && <p className="alert">작업 마감과 이 일정의 날짜가 다릅니다. 고객 공유 일정은 변경 제안을 수락받아야 바뀝니다.</p>}
-              {selectedEvent.supersedes_event_id && <p>기존 확정 일정을 바꾸는 제안입니다. 수락 전까지 기존 일정이 유지됩니다.</p>}
+              <p>{selectedEvent.visibility === 'private' ? '나만 보기' : `고객 공유 · ${selectedEvent.state === 'pending' ? '확인 대기' : selectedEvent.state === 'accepted' ? '확정' : selectedEvent.state === 'cancelled' ? '취소' : '거절'}`}</p>
+              {selectedEvent.state === 'pending' && selectedEvent.supersedes_event_id && (
+                <p>기존 확정 일정을 바꾸는 제안입니다. 수락 전까지 기존 일정이 유지됩니다.</p>
+              )}
               {p.owner && p.status !== 'archived' && selectedEvent.state === 'accepted' && selectedEvent.visibility === 'shared' && <button type="button" className="btn btn-secondary" onClick={() => { setRevisionOf(selectedEvent); setAddingDate(new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date(selectedEvent.starts_at))); setSelectedEvent(null) }}>변경 제안</button>}
-              {p.owner && selectedEvent.state === 'pending' && <button type="button" className="btn btn-secondary" onClick={async () => { try { await api('POST', `/projects/${id}/calendar-events/${selectedEvent.id}/cancel`); await qc.invalidateQueries({ queryKey: ['project-calendar'] }); setSelectedEvent(null) } catch (error) { setDecisionError(error) } }}>제안 취소</button>}
-              <ErrorNotice error={decisionError} />
-              {selectedEvent.state === 'pending' && p.status !== 'archived' && p.can_approve && <ActionForm title="일정 제안 확인" label="일정 수락" onSubmit={async () => {
-                await api('POST', `/projects/${id}/calendar-events/${selectedEvent.id}/decision`, { decision: 'accepted' })
-                await qc.invalidateQueries({ queryKey: ['project-calendar'] })
-                setSelectedEvent(null)
-              }}><p>확정하면 프리랜서와 고객 화면에 같은 일정으로 표시됩니다.</p></ActionForm>}
-              {selectedEvent.state === 'pending' && p.status !== 'archived' && p.can_approve && <button type="button" className="btn btn-secondary" onClick={async () => {
-                try { await api('POST', `/projects/${id}/calendar-events/${selectedEvent.id}/decision`, { decision: 'declined' }); await qc.invalidateQueries({ queryKey: ['project-calendar'] }); setSelectedEvent(null) } catch (error) { setDecisionError(error) }
-              }}>거절</button>}
+              {p.owner && selectedEvent.state === 'pending' && <button type="button" className="btn btn-secondary" onClick={async () => { try { await api('POST', `/projects/${id}/calendar-events/${selectedEvent.id}/cancel`); await qc.invalidateQueries({ queryKey: projectCalendarKey }); setSelectedEvent(null) } catch (error) { setDecisionError(error) } }}>제안 취소</button>}
+              <ErrorNotice error={decision.error ?? decisionError} />
+              {!p.owner && selectedEvent.visibility === 'shared' && selectedEvent.state === 'pending' && p.status !== 'archived' && p.can_approve && (
+                <div className="cs-actions" aria-busy={decision.isPending}>
+                  <button type="button" className="btn btn-primary" disabled={decision.isPending} onClick={() => {
+                    decision.mutate({ eventId: selectedEvent.id, decision: 'accepted' }, { onSuccess: () => setSelectedEvent(null) })
+                  }}>일정 수락</button>
+                  <button type="button" className="btn btn-secondary" disabled={decision.isPending} onClick={() => {
+                    decision.mutate({ eventId: selectedEvent.id, decision: 'declined' }, { onSuccess: () => setSelectedEvent(null) })
+                  }}>거절</button>
+                </div>
+              )}
             </Dialog>
           )}
           {p.tasks.map((t) => (
@@ -588,7 +651,7 @@ export function ClientProjectView({
                   <small>열람 확인이며 승인이 아닙니다.</small>
                 </ActionForm>
               )}
-              {p.can_approve && d.current && d.state === 'pending' && (
+              {(p.can_review ?? p.can_approve) && d.current && d.state === 'pending' && (
                 <div className="cs-review-actions">
                   <ActionForm
                     title="취합된 수정 요청"
@@ -605,7 +668,6 @@ export function ClientProjectView({
                         attachment_id: str(data, 'attachment_id') || null,
                       })
                       void qc.invalidateQueries({ queryKey: ['deal-engine', p.id] })
-                      void qc.invalidateQueries({ queryKey: ['action-queue'] })
                       return res
                     }}
                   >
@@ -626,7 +688,6 @@ export function ClientProjectView({
                         kind: 'approved',
                       })
                       void qc.invalidateQueries({ queryKey: ['deal-engine', p.id] })
-                      void qc.invalidateQueries({ queryKey: ['action-queue'] })
                     }}
                   >
                     <label className="checkbox">
@@ -700,17 +761,17 @@ export function ClientProjectView({
                   </h4>
                   <p>{q.description}</p>
                   <p>{q.accepted ? '클라이언트 수락 기록 있음' : '수락 대기'}</p>
-                  {p.can_approve && !q.accepted && (
-                    <ActionForm
-                      title="추가 견적 수락"
-                      label="추가 견적 수락"
-                      onSubmit={async () => {
-                        if (window.confirm('표시된 범위와 금액의 추가 견적을 수락할까요?'))
-                          await cs('POST', `/extra-quotes/${q.id}/accept`)
-                      }}
-                    >
-                      <small>수락 시점의 견적 내용이 보존됩니다.</small>
-                    </ActionForm>
+                  {(p.can_terms ?? p.can_approve) && !q.accepted && (
+                    <div style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setConfirmQuote({ id: q.id, title: q.title, amount: q.amount })}
+                      >
+                        추가 견적 수락
+                      </button>
+                      <small style={{ display: 'block', marginTop: 4 }}>수락 시점의 견적 내용이 보존됩니다.</small>
+                    </div>
                   )}
                 </div>
               ))}
@@ -718,13 +779,40 @@ export function ClientProjectView({
           )}
         </section>
       )}
+      {tab === 'finance' && <ChangeProposalsCard projectId={id} />}
       {tab === 'members' && <ProjectMembers p={p} />}
+      <ConfirmDialog
+        open={Boolean(confirmQuote)}
+        pending={acceptingQuote}
+        title="추가 견적을 수락할까요?"
+        message={`${confirmQuote?.title ?? ''} (${confirmQuote ? money(confirmQuote.amount) : ''}) 조건으로 추가 견적을 수락합니다.`}
+        confirmLabel="수락하기"
+        onClose={() => setConfirmQuote(null)}
+        onConfirm={async () => {
+          if (!confirmQuote) return
+          setAcceptingQuote(true)
+          try {
+            await cs('POST', `/extra-quotes/${confirmQuote.id}/accept`)
+            await result.refetch()
+            showToast('추가 견적을 수락했어요.')
+            setConfirmQuote(null)
+          } finally {
+            setAcceptingQuote(false)
+          }
+        }}
+      />
     </div>
   )
 }
 function ProjectMembers({ p }: { p: ClientProject }) {
   const grants = useCS<Grant[]>(`/projects/${p.id}/members`)
   const team = useCS<Member[]>(`/workspaces/${p.workspace_id}/members`, !!p.workspace_id && p.can_manage)
+  const [selectedId, setSelectedId] = useState('')
+  const [revokeTarget, setRevokeTarget] = useState<Grant | null>(null)
+  const [revoking, setRevoking] = useState(false)
+  const teamMembers = team.data ?? []
+  const selected = teamMembers.find((m) => m.id === selectedId) ?? teamMembers[0]
+  const grant = grants.data?.find((g) => g.id === selected?.id)
   return (
     <section className="cs-card">
       <h3>프로젝트 참여자</h3>
@@ -733,47 +821,182 @@ function ProjectMembers({ p }: { p: ClientProject }) {
       {grants.data?.map((g) => (
         <div className="cs-member" key={g.id}>
           <strong>{g.name}</strong>
-          <p>
-            {g.approver ? '최종 승인자' : '참여자'} · {g.can_finance ? '금액 열람 가능' : '금액 비공개'}
-          </p>
+          <div className="de-flags">
+            {([
+              ['의견', true],
+              ['검수', g.can_review ?? g.approver],
+              ['조건 합의', g.can_terms ?? g.approver],
+              ['재무', g.can_finance],
+              ['최종 승인', g.approver],
+            ] as const).map(([label, allowed]) => (
+              <span key={label} className={allowed ? 'de-pill de-pill-ok' : 'de-pill'}>
+                {label} {allowed ? '허용' : '없음'}
+              </span>
+            ))}
+          </div>
           {p.can_manage && (
-            <ActionForm
-              title={`${g.name} 프로젝트 권한 해제`}
-              label="프로젝트에서 제외"
-              onSubmit={async () => {
-                if (window.confirm('이 프로젝트와 파일의 접근 권한을 해제할까요?'))
-                  await cs('DELETE', `/projects/${p.id}/members/${g.id}`)
-              }}
-            >
-              <small>팀 소속은 유지됩니다.</small>
-            </ActionForm>
+            <div style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setRevokeTarget(g)}
+              >
+                프로젝트에서 제외
+              </button>
+              <small style={{ display: 'block', marginTop: 4 }}>팀 소속은 유지됩니다.</small>
+            </div>
           )}
         </div>
       ))}
-      {p.can_manage && p.workspace_id && (
+      {p.can_manage && p.workspace_id && <ErrorNotice error={team.error} />}
+      {p.can_manage && p.workspace_id && grants.data && selected && (
         <ActionForm
           title="참여자 추가·권한 변경"
           onSubmit={(d) =>
             cs('POST', `/projects/${p.id}/members`, {
               user_id: str(d, 'user_id'),
+              can_review: d.has('can_review'),
+              can_terms: d.has('can_terms'),
               can_finance: d.has('can_finance'),
               approver: d.has('approver'),
             })
           }
         >
-          <Select
-            label="팀원"
-            name="user_id"
-            options={(team.data ?? []).map((m) => [m.id, `${m.name} · ${m.role}`])}
-          />
-          <Check label="금액·계약 조건 열람 허용" name="can_finance" />
-          <Check label="최종 승인자로 지정 (기존 승인자는 참여자로 유지)" name="approver" />
+          <label className="cs-field">
+            <span>팀원</span>
+            <select className="input" name="user_id" value={selected.id} onChange={(e) => setSelectedId(e.target.value)}>
+              {teamMembers.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.role}</option>)}
+            </select>
+          </label>
+          <div className="stack-xs" key={JSON.stringify([selected.id, grant])}>
+            <Check label="납품 검수 허용" name="can_review" checked={grant?.can_review ?? grant?.approver} />
+            <Check label="조건 합의 허용" name="can_terms" checked={grant?.can_terms ?? grant?.approver} />
+            <Check label="금액·계약 조건 열람 허용" name="can_finance" checked={grant?.can_finance} />
+            <Check label="최종 승인자로 지정 (기존 승인자는 참여자로 유지)" name="approver" checked={grant?.approver} />
+          </div>
         </ActionForm>
       )}
       {!p.workspace_id && <p>아직 클라이언트 워크스페이스에 연결되지 않았습니다.</p>}
+      {p.can_manage && p.workspace_id && <ProjectReviewInvitations key={p.id} projectId={p.id} />}
+      <ConfirmDialog
+        open={Boolean(revokeTarget)}
+        danger
+        pending={revoking}
+        title="프로젝트에서 제외할까요?"
+        message={`${revokeTarget?.name ?? ''} 님의 이 프로젝트와 파일 접근 권한을 해제합니다. 팀 소속은 그대로 유지됩니다.`}
+        confirmLabel="제외하기"
+        onClose={() => setRevokeTarget(null)}
+        onConfirm={async () => {
+          if (!revokeTarget) return
+          setRevoking(true)
+          try {
+            await cs('DELETE', `/projects/${p.id}/members/${revokeTarget.id}`)
+            await grants.refetch()
+            showToast(`${revokeTarget.name} 님을 프로젝트에서 제외했어요.`, { tone: 'info' })
+            setRevokeTarget(null)
+          } finally {
+            setRevoking(false)
+          }
+        }}
+      />
     </section>
   )
 }
+
+const commentOnlyScope = '의견 작성만'
+const reviewScope = '의견 작성 + 납품 검수(승인/수정 요청)'
+
+function ProjectReviewInvitations({ projectId }: { projectId: string }) {
+  const path = `/projects/${projectId}/review-invitations`
+  const invitations = useCS<Invitation[]>(path)
+  const [share, setShare] = useState<{ id: string; url: string } | null>(null)
+  const [copyStatus, setCopyStatus] = useState('')
+  const now = Date.now()
+
+  return (
+    <section className="cs-review-invitations" aria-label="프로젝트 검수 참여 초대">
+      <ActionForm
+        title="프로젝트 검수 참여 초대"
+        label="검수 참여 초대 링크 만들기"
+        onSubmit={async (data) => {
+          const invitation = await cs<Invitation & { token: string }>('POST', path, {
+            email: str(data, 'email'),
+            can_review: str(data, 'can_review') === 'true',
+          })
+          setCopyStatus('')
+          setShare({
+            id: invitation.id,
+            url: `${window.location.origin}/client/invite?token=${encodeURIComponent(invitation.token)}`,
+          })
+        }}
+      >
+        <p className="cs-note">
+          회사 전체 팀원이 아닌 이 프로젝트의 검수·의견만 참여합니다. 조건 합의·금액/청구 권한과 다른 프로젝트 접근권은 부여되지 않습니다.
+        </p>
+        <Input label="초대할 이메일" name="email" type="email" required />
+        <Select label="참여 범위" name="can_review" options={[['false', commentOnlyScope], ['true', reviewScope]]} />
+      </ActionForm>
+      {share && (
+        <>
+          <label className="cs-field">
+            <span>검수 참여 초대 링크</span>
+            <input className="input" readOnly value={share.url} onFocus={(event) => event.target.select()} />
+          </label>
+          <div className="cs-actions">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(share.url)
+                  setCopyStatus('초대 링크를 복사했습니다.')
+                } catch {
+                  setCopyStatus('자동으로 복사할 수 없습니다. 링크를 선택해 직접 복사해 주세요.')
+                }
+              }}
+            >
+              링크 복사
+            </button>
+            <span role="status">{copyStatus}</span>
+          </div>
+        </>
+      )}
+      <h4>검수 참여 초대 목록</h4>
+      {invitations.isPending && <p role="status">검수 참여 초대를 불러오는 중…</p>}
+      <ErrorNotice error={invitations.error} />
+      {invitations.data?.length === 0 && <p>발급한 검수 참여 초대가 없습니다.</p>}
+      {invitations.data?.map((invitation) => {
+        const status = invitation.revoked_at
+          ? '취소됨'
+          : invitation.used_at
+            ? '수락됨'
+            : Date.parse(invitation.expires_at) <= now
+              ? '만료됨'
+              : '수락 대기'
+        return (
+          <div className="cs-member" key={invitation.id}>
+            <strong>{invitation.email}</strong>
+            <p>{invitation.grant_can_review ? reviewScope : commentOnlyScope} · {status}</p>
+            {status === '수락 대기' && (
+              <ActionForm
+                title={`${invitation.email} 검수 참여 초대 취소`}
+                showTitle={false}
+                label="초대 취소"
+                onSubmit={async () => {
+                  await cs('DELETE', `/invitations/${invitation.id}`)
+                  setShare((current) => current?.id === invitation.id ? null : current)
+                }}
+              >
+                {null}
+              </ActionForm>
+            )}
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 export function FreelancerProjectTools({
   id,
   section,
@@ -890,7 +1113,6 @@ export function FreelancerProjectTools({
               obligation_id: str(d, 'obligation_id') || null,
             })
             void qc.invalidateQueries({ queryKey: ['deal-engine', id] })
-            void qc.invalidateQueries({ queryKey: ['action-queue'] })
             return res
           }}
         >
@@ -975,58 +1197,53 @@ export function SharedProjectStatus({
     (!p.owner && pending > 0)
   if (!needsAttention) return null
   return (
-    <section className="cs-note" aria-label="프로젝트 연결 상태">
-      <p>
-        <strong>클라이언트 협업 상태</strong> ·{' '}
-        {p.workspace_id ? `연결된 클라이언트: ${p.workspace_name}` : '클라이언트 미연결'}
-      </p>
-      {!p.workspace_id && (
-        <>
-          <p>
-            아직 상대방이 들어온 공동 작업 공간이 아닙니다. 참여자 탭에서 담당자에게 연결 초대를 보내고
-            수락받으세요.
-          </p>
+    <section className="cs-note cs-note-slim" aria-label="프로젝트 연결 상태">
+      <div className="cs-note-slim-main">
+        {!p.workspace_id ? (
+          <>
+            <span className="de-pill de-pill-warn">클라이언트 미연결</span>
+            <span>담당자를 초대하면 자료·검수·대화를 한곳에서 이어갈 수 있어요.</span>
+          </>
+        ) : (
+          <span className="de-pill de-pill-ok">클라이언트 연결됨 · {p.workspace_name}</span>
+        )}
+        {p.pending_chat && (
+          <span>
+            {p.pending_chat.can_respond ? '상대방이 실시간 대화를 요청했습니다' : '상대방의 채팅 수락 대기'} ·{' '}
+            {p.pending_chat.topic}
+          </span>
+        )}
+        {p.owner && p.open_requests > 0 && <span>미등록 요청 {p.open_requests}건</span>}
+        {p.owner && changes > 0 && <span>수정 요청 {changes}건</span>}
+        {!p.owner && pending > 0 && <span>검수 대기 결과물 {pending}건</span>}
+      </div>
+      <div className="cs-note-slim-actions">
+        {!p.workspace_id && (
           <button type="button" className="btn btn-secondary" onClick={() => onOpen('members')}>
             클라이언트 연결하기
           </button>
-        </>
-      )}
-      {p.pending_chat && (
-        <p>
-          {p.pending_chat.can_respond ? '상대방이 실시간 대화를 요청했습니다' : '상대방의 채팅 수락 대기'} ·{' '}
-          {p.pending_chat.topic}{' '}
+        )}
+        {p.pending_chat && (
           <button type="button" className="btn btn-secondary" onClick={() => onOpen('conversation')}>
             대화 요청 확인
           </button>
-        </p>
-      )}
-      {p.owner && p.open_requests > 0 && (
-        <p>
-          작업 미등록 고객 요청사항 {p.open_requests}건 ·{' '}
+        )}
+        {p.owner && p.open_requests > 0 && (
           <button type="button" className="btn btn-secondary" onClick={() => onOpen('conversation')}>
             요청 확인·작업 등록
           </button>
-        </p>
-      )}
-      {p.owner && changes > 0 && (
-        <p>
-          고객의 수정 요청 {changes}건 ·{' '}
+        )}
+        {p.owner && changes > 0 && (
           <button type="button" className="btn btn-secondary" onClick={() => onOpen('deliveries')}>
             수정 내용 확인·새 버전 제출
           </button>
-        </p>
-      )}
-      {!p.owner && pending > 0 && (
-        <p>
-          검수 대기 결과물 {pending}건 ·{' '}
+        )}
+        {!p.owner && pending > 0 && (
           <button type="button" className="btn btn-secondary" onClick={() => onOpen('deliveries')}>
             결과물 확인
           </button>
-        </p>
-      )}
-      <small>
-        요청사항·자료·작업·검수 결과를 양쪽 화면에서 이어서 처리합니다. 일반 공유 정보는 10초마다 갱신됩니다.
-      </small>
+        )}
+      </div>
     </section>
   )
 }

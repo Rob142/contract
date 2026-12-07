@@ -1,8 +1,11 @@
 """Stage 1 Core Transaction Engine tests (A2/B2/R1-R11, A-T01~05, B-T01~07)."""
 
 from datetime import date, timedelta
+from decimal import Decimal
 
-from tests.test_client_service import PROFILE, P, actor, delivery, post, workspace
+import pytest
+
+from tests.test_client_service import PROFILE, P, actor, connected, delivery, post, workspace
 
 QUOTE_40_30_30 = dict(
     amount="6000000",
@@ -62,6 +65,151 @@ def _setup_quote_project(client):
     return f, fid, c, cid, w, pid, att
 
 
+@pytest.mark.parametrize("permission", ["can_review", "can_terms"])
+def test_approver_permissions_cannot_be_revoked(client, permission):
+    _, _, approver, approver_id, _, pid = connected(client)
+    members_url = f"{P}/projects/{pid}/members"
+    before = approver.get(members_url).json()
+    assert any(
+        row["id"] == approver_id and row["approver"] and row["can_review"] and row["can_terms"]
+        for row in before
+    )
+    body = dict(can_review=True, can_terms=True, can_finance=True, approver=True)
+    body[permission] = False
+
+    response = approver.patch(f"/api/v1/projects/{pid}/engine/members/{approver_id}/permissions", json=body)
+
+    assert response.status_code == 409, response.text
+    error = response.json()["error"]
+    assert error["code"] == "approver_permission_locked"
+    assert error["message"] == (
+        "최종 승인자는 검수·조건 합의 권한을 해제할 수 없습니다. 먼저 다른 담당자로 최종 승인자를 변경하세요."
+    )
+    assert approver.get(members_url).json() == before
+
+
+def test_material_judgment_preserves_latest_client_note(client):
+    f, _, c, _, w, pid, _ = _setup_quote_project(client)
+    engine_url = f"/api/v1/projects/{pid}/engine"
+    material_id = f.get(engine_url).json()["obligations"][0]["id"]
+    url = f"{engine_url}/obligations/{material_id}"
+
+    def submit(note):
+        response = c.post(f"{url}/submit-material", json={"note": note})
+        assert response.status_code == 200, response.text
+        return response.json()["obligations"][0]["material_note"]
+
+    def confirm(decision, note=""):
+        response = f.post(f"{url}/confirm-material", json={"decision": decision, "note": note})
+        assert response.status_code == 200, response.text
+        return response.json()["obligations"][0]["material_note"]
+
+    requests = c.get(f"{P}/action-queue").json()
+    request = next(row for row in requests if row["category"] == "material_request")
+    assert request["href"] == f"/client/projects/{pid}?workspace={w}&engine=obligations"
+    assert submit("브리프 v2 · 로고 추가") == "브리프 v2 · 로고 추가"
+    confirmations = f.get(f"{P}/action-queue").json()
+    confirmation = next(row for row in confirmations if row["category"] == "material_sufficiency")
+    assert confirmation["href"] == f"/projects/{pid}?engine=obligations"
+    assert confirm("needs_more", "로고 원본 필요") == "브리프 v2 · 로고 추가 | 판정: 로고 원본 필요"
+    assert confirm("sufficient", "확인 완료") == "브리프 v2 · 로고 추가 | 판정: 확인 완료"
+    readback = c.get(engine_url)
+    assert readback.json()["obligations"][0]["material_note"] == "브리프 v2 · 로고 추가 | 판정: 확인 완료"
+    assert confirm("sufficient") == "브리프 v2 · 로고 추가"
+    assert submit("브리프 v3") == "브리프 v3"
+    assert confirm("sufficient", "확인 완료") == "브리프 v3 | 판정: 확인 완료"
+    assert submit("") == ""
+    assert confirm("sufficient", "초기 확인") == "판정: 초기 확인"
+    assert confirm("sufficient", "최종 확인") == "판정: 최종 확인"
+
+
+def test_billing_block_reason_localizes_obligation_status(client):
+    f, _, c, _, _, pid, att = _setup_quote_project(client)
+    engine_url = f"/api/v1/projects/{pid}/engine"
+    engine = f.get(engine_url).json()
+    obligation = engine["obligations"][1]
+    entitlement_id = engine["entitlements"][1]["id"]
+
+    def check_reason(status, label):
+        candidate = next(
+            row for row in f.get(f"/api/v1/projects/{pid}/billing-candidates").json()["entitlements"]
+            if row["entitlement_id"] == entitlement_id
+        )
+        reason = candidate["block_reasons"][0]
+        assert reason["code"] == "obligation_not_approved"
+        assert f"(현재: {label})" in reason["message"]
+        assert status not in reason["message"]
+
+    check_reason("pending", "대기 중")
+    version = post(
+        f,
+        f"/projects/{pid}/deliveries",
+        dict(title="1차 납품", attachment_ids=[att], obligation_id=obligation["id"]),
+    )
+    check_reason("submitted", "제출됨")
+    post(c, f"/versions/{version['id']}/reviews", dict(kind="changes", body="레이아웃 수정"))
+    check_reason("changes_requested", "수정 요청됨")
+
+
+def test_manual_invoice_cannot_rebill_fully_consumed_deposit(client):
+    f, _, _, _, _, pid = connected(client)
+    issuer = f.patch(
+        "/api/v1/users/me",
+        json=dict(
+            issuer_name="Studio F",
+            issuer_contact="010-1234-5678",
+            bank_name="KB",
+            bank_account="111-222-333",
+        ),
+    )
+    assert issuer.status_code == 200, issuer.text
+    engine_url = f"/api/v1/projects/{pid}/engine"
+    created = f.post(
+        f"{engine_url}/obligations",
+        json=dict(
+            kind="deliverable",
+            title="계약금",
+            entitlement_kind="deposit",
+            create_entitlement_amount="10000",
+        ),
+    )
+    assert created.status_code == 201, created.text
+    (deposit,) = created.json()["entitlements"]
+    draft = f.post(f"{engine_url}/entitlements/{deposit['id']}/draft-invoice", json={})
+    assert draft.status_code == 201, draft.text
+    issued = f.post(
+        f"/api/v1/invoices/{draft.json()['id']}/issue",
+        json={},
+        headers={"Idempotency-Key": "deposit-original"},
+    )
+    assert issued.status_code == 200, issued.text
+
+    candidates = f.get(f"/api/v1/projects/{pid}/billing-candidates")
+    assert candidates.status_code == 200, candidates.text
+    (candidate,) = candidates.json()["entitlements"]
+    assert candidate["remaining_amount"] == "0"
+    assert candidate["eligibility_status"] == "exhausted"
+
+    manual = f.post(
+        "/api/v1/invoices",
+        json=dict(
+            project_id=pid,
+            title="계약금 청구",
+            due_date=(date.today() + timedelta(days=7)).isoformat(),
+            items=[dict(kind="extra", description="계약금", unit_price="10000")],
+        ),
+    )
+    assert manual.status_code == 201, manual.text
+    duplicate = f.post(
+        f"/api/v1/invoices/{manual.json()['id']}/issue",
+        json={},
+        headers={"Idempotency-Key": "deposit-duplicate"},
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["error"]["code"] == "over_billed"
+    assert f.get(f"/api/v1/invoices/{manual.json()['id']}").json()["status"] == "draft"
+
+
 def test_stage1_quote_projects_scope_obligations_and_deposit_vs_milestone(client):
     f, _, c, _, _, pid, att = _setup_quote_project(client)
 
@@ -83,6 +231,9 @@ def test_stage1_quote_projects_scope_obligations_and_deposit_vs_milestone(client
     assert dep["kind"] == "deposit"
     assert dep["amount"] == "2400000"
     assert dep["eligibility_status"] == "eligible"
+    queue = f.get(f"{P}/action-queue").json()
+    deposit_action = next(row for row in queue if row["category"] == "billing_eligible")
+    assert deposit_action["href"] == f"/projects/{pid}?engine=entitlements"
     assert m1["kind"] == "milestone_approval"
     assert m1["amount"] == "1800000"
     assert m1["eligibility_status"] == "blocked"
@@ -214,6 +365,9 @@ def test_stage1_change_proposal_4_permissions_and_atomic_single_apply(client):
     )
     assert p1.status_code == 201
     cp1_id = p1.json()["change_proposals"][0]["id"]
+    queue = c.get(f"{P}/action-queue").json()
+    change_action = next(row for row in queue if row["category"] == "change_proposal")
+    assert change_action["href"] == f"/client/projects/{pid}?workspace={w}&engine=changes"
 
     p2 = f.post(
         f"/api/v1/projects/{pid}/engine/change-proposals",
@@ -263,6 +417,127 @@ def test_stage1_change_proposal_4_permissions_and_atomic_single_apply(client):
     )
     assert stale.status_code == 409
     assert stale.json()["error"]["code"] == "scope_version_conflict"
+
+
+def _accepted_change_billing_links(f, c, pid):
+    url = f"/api/v1/projects/{pid}/engine/change-proposals"
+    proposal = f.post(url, json=dict(title="추가 디자인", after_scope="배너 1개 추가", amount_delta="30000"))
+    assert proposal.status_code == 201, proposal.text
+    (change,) = proposal.json()["change_proposals"]
+    accepted = c.post(f"{url}/{change['id']}/decide", json=dict(decision="accepted"))
+    assert accepted.status_code == 200, accepted.text
+    entitlement = next(e for e in accepted.json()["entitlements"] if e["change_proposal_id"] == change["id"])
+    assert entitlement["extra_quote_id"]
+    return {"entitlement_id": entitlement["id"], "extra_quote_id": entitlement["extra_quote_id"]}
+
+
+def _change_invoice(f, pid, links, amount="30000"):
+    return f.post(
+        "/api/v1/invoices",
+        json=dict(
+            project_id=pid,
+            title="추가 디자인 청구",
+            due_date=(date.today() + timedelta(days=7)).isoformat(),
+            items=[dict(kind="extra", description="추가 디자인", unit_price=amount, **links)],
+        ),
+    )
+
+
+def _issue_change_invoice(f, invoice_id, key):
+    return f.post(f"/api/v1/invoices/{invoice_id}/issue", json={}, headers={"Idempotency-Key": key})
+
+
+def _change_billing_candidates(f, pid, links):
+    response = f.get(f"/api/v1/projects/{pid}/billing-candidates")
+    assert response.status_code == 200, response.text
+    candidates = response.json()
+    quote = next(q for q in candidates["extra_quotes"] if q["extra_quote_id"] == links["extra_quote_id"])
+    entitlement = next(
+        e for e in candidates["entitlements"] if e["entitlement_id"] == links["entitlement_id"]
+    )
+    return quote, entitlement
+
+
+@pytest.mark.parametrize(
+    ("first", "other"),
+    [("entitlement_id", "extra_quote_id"), ("extra_quote_id", "entitlement_id")],
+)
+def test_change_billing_paths_share_drafts_and_issued_limit(client, first, other):
+    f, _, c, _, _, pid, _ = _setup_quote_project(client)
+    links = _accepted_change_billing_links(f, c, pid)
+    original = _change_invoice(f, pid, {first: links[first]})
+    assert original.status_code == 201, original.text
+    drafted = _change_billing_candidates(f, pid, links)
+    # An existing draft must be checked again at issue time.
+    competing = _change_invoice(f, pid, {other: links[other]})
+    assert competing.status_code == 201, competing.text
+    original_id = original.json()["id"]
+    issued = _issue_change_invoice(f, original_id, "change-original")
+    assert issued.status_code == 200, issued.text
+    quote, entitlement = _change_billing_candidates(f, pid, links)
+    fresh = _change_invoice(f, pid, {other: links[other]})
+    competing_id = competing.json()["id"]
+    duplicate = _issue_change_invoice(f, competing_id, "change-duplicate")
+
+    assert (
+        drafted[0]["drafted_amount"],
+        drafted[1]["drafted_amount"],
+        quote["billed_amount"],
+        entitlement["billed_amount"],
+        fresh.status_code,
+        duplicate.status_code,
+    ) == ("30000", "30000", "30000", "30000", 409, 409)
+    assert Decimal(quote["amount"]) - Decimal(quote["billed_amount"]) == 0
+    assert entitlement["remaining_amount"] == "0"
+    assert entitlement["eligibility_status"] == "exhausted"
+    assert all(row["drafted_amount"] == "30000" for row in (quote, entitlement))
+    assert fresh.json()["error"]["code"] == duplicate.json()["error"]["code"] == "over_billed"
+    assert f.get(f"/api/v1/invoices/{competing_id}").json()["status"] == "draft"
+    assert f.get(f"/api/v1/invoices/{original_id}").json()["snapshot"] == issued.json()["snapshot"]
+
+
+def test_change_billing_combines_partial_payments_and_counts_dual_links_once(client):
+    f, _, c, _, _, pid, _ = _setup_quote_project(client)
+    links = _accepted_change_billing_links(f, c, pid)
+    for index, invoice_links in enumerate(
+        [{"extra_quote_id": links["extra_quote_id"]}, {"entitlement_id": links["entitlement_id"]}, links]
+    ):
+        draft = _change_invoice(f, pid, invoice_links, amount="10000")
+        assert draft.status_code == 201, draft.text
+        issued = _issue_change_invoice(f, draft.json()["id"], f"change-partial-{index}")
+        assert issued.status_code == 200, issued.text
+
+    quote, entitlement = _change_billing_candidates(f, pid, links)
+    assert quote["billed_amount"] == entitlement["billed_amount"] == "30000"
+    assert quote["drafted_amount"] == entitlement["drafted_amount"] == "0"
+    assert entitlement["remaining_amount"] == "0"
+
+
+def test_change_billing_serializes_concurrent_issue_across_paths(client):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from fastapi.testclient import TestClient
+
+    f, _, c, _, _, pid, _ = _setup_quote_project(client)
+    links = _accepted_change_billing_links(f, c, pid)
+    drafts = [_change_invoice(f, pid, {field: target}) for field, target in links.items()]
+    assert all(draft.status_code == 201 for draft in drafts)
+    barrier = Barrier(2)
+    cookies = dict(f.cookies)
+
+    def issue(draft):
+        invoice_id = draft.json()["id"]
+        with TestClient(client.app) as issuer:
+            issuer.cookies.update(cookies)
+            barrier.wait(timeout=10)
+            return _issue_change_invoice(issuer, invoice_id, f"change-concurrent-{invoice_id}")
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = sorted(executor.map(issue, drafts), key=lambda response: response.status_code)
+
+    assert [response.status_code for response in responses] == [200, 409]
+    assert responses[1].json()["error"]["code"] == "over_billed"
 
 
 def test_stage1_unaccepted_extra_quote_blocked_on_client_linked_project(client):

@@ -150,6 +150,27 @@ export interface paths {
         patch: operations["update_me_api_v1_users_me_patch"];
         trace?: never;
     };
+    "/api/v1/users/me/resident-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Resident Number
+         * @description 암호화 저장된 주민등록번호를 복호화해 단건 조회한다. 캐시 금지 헤더와 감사 로그를 남긴다.
+         */
+        get: operations["read_resident_number_api_v1_users_me_resident_number_get"];
+        put?: never;
+        post?: never;
+        /** Delete Resident Number */
+        delete: operations["delete_resident_number_api_v1_users_me_resident_number_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/llm-models": {
         parameters: {
             query?: never;
@@ -250,6 +271,26 @@ export interface paths {
          * @description 선택한 달의 미완료 작업. 건수 제한으로 일정을 누락시키지 않는다.
          */
         get: operations["calendar_tasks_api_v1_dashboard_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dashboard/project-milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calendar Project Milestones
+         * @description 선택한 달의 프로젝트 핵심 마일스톤(계약일·초안 전달일·최종 납기/업로드일·지급 예정일).
+         */
+        get: operations["calendar_project_milestones_api_v1_dashboard_project_milestones_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1371,6 +1412,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/photo-sources/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Photo Previews
+         * @description 셀렉용 경량 미리보기 이미지를 올려 원본 카탈로그에 연결한다.
+         */
+        post: operations["upload_photo_previews_api_v1_projects__project_id__photo_sources_previews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/photo-sources/{source_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Photo Preview */
+        get: operations["read_photo_preview_api_v1_projects__project_id__photo_sources__source_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/selection": {
         parameters: {
             query?: never;
@@ -1545,6 +1623,23 @@ export interface paths {
         };
         /** Public Photo Sources */
         get: operations["public_photo_sources_api_v1_public_p__token__photo_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/p/{token}/photo-sources/{source_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Photo Preview */
+        get: operations["public_photo_preview_api_v1_public_p__token__photo_sources__source_id__preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1743,6 +1838,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settlement/payment-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Payment Schedule
+         * @description 모든 직군의 계약상 대금 지급 예정일을 조회한다. 실제 입금 내역과는 별도 지표다.
+         */
+        get: operations["payment_schedule_api_v1_settlement_payment_schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settlement/monthly-income": {
         parameters: {
             query?: never;
@@ -1881,6 +1996,24 @@ export interface paths {
         put?: never;
         /** Project Invite */
         post: operations["project_invite_api_v1_client_service_projects__pid__connection_invitations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/projects/{pid}/review-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review Invitations */
+        get: operations["review_invitations_api_v1_client_service_projects__pid__review_invitations_get"];
+        put?: never;
+        /** Create Review Invite */
+        post: operations["create_review_invite_api_v1_client_service_projects__pid__review_invitations_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3144,6 +3277,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{pid}/ai/extract-brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract Brief To Draft
+         * @description 요구서·기획서 파일(PDF/DOCX/TXT/MD)이나 텍스트에서 칸반·달력 작업 초안을 추출한다.
+         */
+        post: operations["extract_brief_to_draft_api_v1_projects__pid__ai_extract_brief_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{pid}/ai/drafts/{did}": {
         parameters: {
             query?: never;
@@ -3188,6 +3341,8 @@ export interface components {
             token: string;
             /** Workspace Id */
             workspace_id?: string | null;
+            /** Preview Revision */
+            preview_revision?: string | null;
         };
         /** AckIn */
         AckIn: {
@@ -3216,7 +3371,9 @@ export interface components {
              * Event Kind
              * @enum {string}
              */
-            event_kind: "inquiry_questions" | "feedback_scope_triage" | "schedule_status_report" | "billing_readiness_explain";
+            event_kind: "inquiry_questions" | "feedback_scope_triage" | "schedule_status_report" | "billing_readiness_explain" | "material_gap_check" | "quote_draft" | "meeting_notes_summary" | "requirements_to_tasks";
+            /** Source Text */
+            source_text?: string | null;
         };
         /** AiSettingsIn */
         AiSettingsIn: {
@@ -3442,6 +3599,13 @@ export interface components {
             /** Memo */
             memo?: string | null;
         };
+        /** Body_extract_brief_to_draft_api_v1_projects__pid__ai_extract_brief_post */
+        Body_extract_brief_to_draft_api_v1_projects__pid__ai_extract_brief_post: {
+            /** File */
+            file?: string | null;
+            /** Source Text */
+            source_text?: string | null;
+        };
         /** Body_upload_contract_api_v1_contracts_post */
         Body_upload_contract_api_v1_contracts_post: {
             /** File */
@@ -3467,6 +3631,16 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** Body_upload_photo_previews_api_v1_projects__project_id__photo_sources_previews_post */
+        Body_upload_photo_previews_api_v1_projects__project_id__photo_sources_previews_post: {
+            /** Files */
+            files: string[];
+            /**
+             * Source
+             * @default 원본
+             */
+            source: string;
         };
         /** CancelIn */
         CancelIn: {
@@ -3863,6 +4037,30 @@ export interface components {
             invoices: components["schemas"]["OutstandingInvoice"][];
             /** Todos */
             todos: components["schemas"]["Todo"][];
+            ai_briefing?: components["schemas"]["DashboardAiBriefing"] | null;
+        };
+        /**
+         * DashboardAiBriefing
+         * @description 최신 계약서 AI 분석의 주의 조항 1건 브리핑.
+         */
+        DashboardAiBriefing: {
+            /**
+             * Contract Id
+             * Format: uuid
+             */
+            contract_id: string;
+            /** Contract Title */
+            contract_title: string;
+            /** Caution Count */
+            caution_count: number;
+            /** Clause Title */
+            clause_title: string;
+            /** Explanation */
+            explanation: string;
+            /** Draft Message */
+            draft_message: string;
+            /** Evidence Page */
+            evidence_page?: number | null;
         };
         /** DecisionIn */
         DecisionIn: {
@@ -4312,16 +4510,16 @@ export interface components {
              */
             email: string;
             /**
+             * Send Email
+             * @default false
+             */
+            send_email: boolean;
+            /**
              * Role
              * @default member
              * @enum {string}
              */
             role: "admin" | "member" | "viewer";
-            /**
-             * Send Email
-             * @default false
-             */
-            send_email: boolean;
         };
         /** InvitePreviewIn */
         InvitePreviewIn: {
@@ -5132,6 +5330,33 @@ export interface components {
              */
             created_at: string;
         };
+        /** PaymentScheduleItem */
+        PaymentScheduleItem: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Job Type
+             * @enum {string}
+             */
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /**
+             * Payment Expected Date
+             * Format: date
+             */
+            payment_expected_date: string;
+            /** Contract Amount */
+            contract_amount: string;
+            /**
+             * Has Payment Terms
+             * @default false
+             */
+            has_payment_terms: boolean;
+        };
         /** PaymentTermDraft */
         PaymentTermDraft: {
             /**
@@ -5250,6 +5475,13 @@ export interface components {
             filename: string;
             /** Number */
             number: number | null;
+            /**
+             * Has Preview
+             * @default false
+             */
+            has_preview: boolean;
+            /** Preview Size Bytes */
+            preview_size_bytes?: number | null;
         };
         /** PinIn */
         PinIn: {
@@ -5595,6 +5827,19 @@ export interface components {
             start_date?: string | null;
             /** Due Date */
             due_date?: string | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Draft Delivery Date */
+            draft_delivery_date?: string | null;
+            /** Draft Delivery Exempt */
+            draft_delivery_exempt?: boolean | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Deliverables Summary */
+            deliverables_summary?: string | null;
+            /** Usage Scope */
+            usage_scope?: string | null;
+            job_details?: components["schemas"]["ProjectJobDetails-Input"] | null;
             /**
              * Contract Amount
              * @default 0
@@ -5638,6 +5883,19 @@ export interface components {
             start_date: string | null;
             /** Due Date */
             due_date: string | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Draft Delivery Date */
+            draft_delivery_date?: string | null;
+            /** Draft Delivery Exempt */
+            draft_delivery_exempt?: boolean | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Deliverables Summary */
+            deliverables_summary?: string | null;
+            /** Usage Scope */
+            usage_scope?: string | null;
+            job_details?: components["schemas"]["ProjectJobDetails-Output"] | null;
             /** Contract Amount */
             contract_amount: string;
             /** Total Tasks */
@@ -5728,6 +5986,19 @@ export interface components {
             start_date?: string | null;
             /** Due Date */
             due_date?: string | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Draft Delivery Date */
+            draft_delivery_date?: string | null;
+            /** Draft Delivery Exempt */
+            draft_delivery_exempt?: boolean | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Deliverables Summary */
+            deliverables_summary?: string | null;
+            /** Usage Scope */
+            usage_scope?: string | null;
+            job_details?: components["schemas"]["ProjectJobDetails-Input"] | null;
             /** Contract Amount */
             contract_amount: number | string;
             /** Payment Terms */
@@ -5741,6 +6012,54 @@ export interface components {
              * @default false
              */
             replace_contract: boolean;
+        };
+        /**
+         * ProjectJobDetails
+         * @description 직군별 확장 계약 조건. projects.job_details JSONB에 저장한다.
+         */
+        "ProjectJobDetails-Input": {
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: number | string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
+        };
+        /**
+         * ProjectJobDetails
+         * @description 직군별 확장 계약 조건. projects.job_details JSONB에 저장한다.
+         */
+        "ProjectJobDetails-Output": {
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
         };
         /** ProjectList */
         ProjectList: {
@@ -5785,6 +6104,28 @@ export interface components {
             /** Session Id */
             session_id?: string | null;
         };
+        /** ProjectMilestone */
+        ProjectMilestone: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "contract" | "draft" | "due" | "payment";
+        };
         /** ProjectSummary */
         ProjectSummary: {
             /**
@@ -5811,6 +6152,19 @@ export interface components {
             start_date: string | null;
             /** Due Date */
             due_date: string | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Draft Delivery Date */
+            draft_delivery_date?: string | null;
+            /** Draft Delivery Exempt */
+            draft_delivery_exempt?: boolean | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Deliverables Summary */
+            deliverables_summary?: string | null;
+            /** Usage Scope */
+            usage_scope?: string | null;
+            job_details?: components["schemas"]["ProjectJobDetails-Output"] | null;
             /** Contract Amount */
             contract_amount: string;
             /** Total Tasks */
@@ -5850,6 +6204,19 @@ export interface components {
             start_date?: string | null;
             /** Due Date */
             due_date?: string | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Draft Delivery Date */
+            draft_delivery_date?: string | null;
+            /** Draft Delivery Exempt */
+            draft_delivery_exempt?: boolean | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Deliverables Summary */
+            deliverables_summary?: string | null;
+            /** Usage Scope */
+            usage_scope?: string | null;
+            job_details?: components["schemas"]["ProjectJobDetails-Input"] | null;
             /** Contract Amount */
             contract_amount?: number | string | null;
             /** Status */
@@ -6108,6 +6475,11 @@ export interface components {
             /** Due Date */
             due_date?: string | null;
         };
+        /** ResidentNumberOut */
+        ResidentNumberOut: {
+            /** Resident Number */
+            resident_number: string;
+        };
         /** ResultOut */
         ResultOut: {
             /**
@@ -6198,6 +6570,24 @@ export interface components {
             browser?: string | null;
             /** Attachment Id */
             attachment_id?: string | null;
+        };
+        /** ReviewInviteIn */
+        ReviewInviteIn: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /**
+             * Send Email
+             * @default false
+             */
+            send_email: boolean;
+            /**
+             * Can Review
+             * @default true
+             */
+            can_review: boolean;
         };
         /** RevisionChangeIn */
         RevisionChangeIn: {
@@ -6771,10 +7161,27 @@ export interface components {
             issuer_display_name: string | null;
             /** Issuer Contact */
             issuer_contact: string | null;
+            /** Issuer Email */
+            issuer_email?: string | null;
+            /** Issuer Phone */
+            issuer_phone?: string | null;
             /** Bank Name */
             bank_name: string | null;
             /** Bank Account */
             bank_account: string | null;
+            /** Bank Account Holder */
+            bank_account_holder?: string | null;
+            /** Profile Urls */
+            profile_urls?: string[];
+            /**
+             * Has Resident Number
+             * @default false
+             */
+            has_resident_number: boolean;
+            /** Resident First Six */
+            resident_first_six?: string | null;
+            /** Resident Seventh */
+            resident_seventh?: string | null;
             /**
              * Email Verified
              * @default false
@@ -6814,10 +7221,20 @@ export interface components {
             issuer_display_name?: string | null;
             /** Issuer Contact */
             issuer_contact?: string | null;
+            /** Issuer Email */
+            issuer_email?: string | null;
+            /** Issuer Phone */
+            issuer_phone?: string | null;
             /** Bank Name */
             bank_name?: string | null;
             /** Bank Account */
             bank_account?: string | null;
+            /** Bank Account Holder */
+            bank_account_holder?: string | null;
+            /** Profile Urls */
+            profile_urls?: string[] | null;
+            /** Resident Number */
+            resident_number?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -6970,6 +7387,8 @@ export interface components {
             visibility: "private" | "shared";
             /** Source Task Id */
             source_task_id?: string | null;
+            /** Source Obligation Id */
+            source_obligation_id?: string | null;
         };
         /** EventOut */
         app__api__routes__project_calendar__EventOut: {
@@ -7017,12 +7436,27 @@ export interface components {
             responded_at: string | null;
             /** Supersedes Event Id */
             supersedes_event_id: string | null;
+            /** Previous Starts At */
+            previous_starts_at: string | null;
+            /** Previous Ends At */
+            previous_ends_at: string | null;
             /** Source Task Id */
             source_task_id: string | null;
             /** Source Task Title */
             source_task_title: string | null;
             /** Source Task Due Date */
             source_task_due_date: string | null;
+            /** Source Obligation Id */
+            source_obligation_id: string | null;
+            /** Source Obligation Title */
+            source_obligation_title: string | null;
+            /** Source Obligation Due Date */
+            source_obligation_due_date: string | null;
+            /**
+             * Proposed Due Date
+             * Format: date
+             */
+            proposed_due_date: string;
             /**
              * Created At
              * Format: date-time
@@ -7325,6 +7759,44 @@ export interface operations {
             };
         };
     };
+    read_resident_number_api_v1_users_me_resident_number_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResidentNumberOut"];
+                };
+            };
+        };
+    };
+    delete_resident_number_api_v1_users_me_resident_number_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     add_llm_model_api_v1_users_me_llm_models_post: {
         parameters: {
             query?: never;
@@ -7489,6 +7961,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpcomingTask"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calendar_project_milestones_api_v1_dashboard_project_milestones_get: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMilestone"][];
                 };
             };
             /** @description Validation Error */
@@ -10030,6 +10533,71 @@ export interface operations {
             };
         };
     };
+    upload_photo_previews_api_v1_projects__project_id__photo_sources_previews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_photo_previews_api_v1_projects__project_id__photo_sources_previews_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoCatalogOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_photo_preview_api_v1_projects__project_id__photo_sources__source_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_selection_api_v1_projects__project_id__selection_get: {
         parameters: {
             query?: never;
@@ -10354,6 +10922,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PhotoCatalogOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_photo_preview_api_v1_public_p__token__photo_sources__source_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -10777,6 +11375,37 @@ export interface operations {
             };
         };
     };
+    payment_schedule_api_v1_settlement_payment_schedule_get: {
+        parameters: {
+            query?: {
+                job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentScheduleItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     monthly_income_api_v1_settlement_monthly_income_get: {
         parameters: {
             query?: {
@@ -11125,6 +11754,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["InviteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_invitations_api_v1_client_service_projects__pid__review_invitations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_review_invite_api_v1_client_service_projects__pid__review_invitations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewInviteIn"];
             };
         };
         responses: {
@@ -13773,6 +14472,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AiGenerateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_brief_to_draft_api_v1_projects__pid__ai_extract_brief_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_extract_brief_to_draft_api_v1_projects__pid__ai_extract_brief_post"];
             };
         };
         responses: {

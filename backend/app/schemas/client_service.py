@@ -23,15 +23,23 @@ class NotificationSettingIn(Input):
     email_enabled: bool
 
 
-class InviteIn(Input):
+class InviteRecipientIn(Input):
     email: EmailStr
-    role: Literal["admin", "member", "viewer"] = "member"
     send_email: bool = False
+
+
+class InviteIn(InviteRecipientIn):
+    role: Literal["admin", "member", "viewer"] = "member"
+
+
+class ReviewInviteIn(InviteRecipientIn):
+    can_review: bool = True
 
 
 class AcceptIn(Input):
     token: str = Field(min_length=20, max_length=200)
     workspace_id: UUID | None = None
+    preview_revision: str | None = Field(default=None, max_length=64)
 
 
 class MemberIn(Input):

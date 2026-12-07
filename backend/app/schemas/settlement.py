@@ -3,7 +3,16 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.schemas.common import AggregatedWon, Won
+from app.schemas.common import AggregatedWon, JobType, Won
+
+
+class PaymentScheduleItem(BaseModel):
+    project_id: UUID
+    name: str
+    job_type: JobType
+    payment_expected_date: date
+    contract_amount: Won
+    has_payment_terms: bool = False
 
 
 class MonthlyIncome(BaseModel):

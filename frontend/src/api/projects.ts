@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import { api } from './client'
+import { actionQueueKey } from './clientService'
 import type { components } from './schema'
 
 type S = components['schemas']
@@ -11,6 +12,8 @@ export type ProjectList = S['ProjectList']
 export type ProjectStatus = ProjectSummary['status']
 export type ProjectCreate = S['ProjectCreate']
 export type ProjectUpdate = S['ProjectUpdate']
+export type ProjectJobDetails = S['ProjectJobDetails-Output']
+export type ProjectMilestone = S['ProjectMilestone']
 export type Client = S['ClientOut']
 export type Task = S['TaskOut']
 export type TaskStatus = Task['status']
@@ -88,6 +91,7 @@ export function useUpdateProject(id: string) {
     onSuccess: (project) => {
       qc.setQueryData(keys.project(id), project)
       invalidateProjectViews(qc)
+      void qc.invalidateQueries({ queryKey: actionQueueKey })
     },
   })
 }
@@ -100,6 +104,7 @@ export function useDeleteProject(id: string) {
       qc.removeQueries({ queryKey: keys.project(id) })
       qc.removeQueries({ queryKey: keys.tasks(id) })
       invalidateProjectViews(qc)
+      void qc.invalidateQueries({ queryKey: actionQueueKey })
     },
   })
 }
@@ -233,5 +238,14 @@ export function useCalendarTasks(month: string, enabled = true) {
     enabled,
     queryKey: ['projects', 'calendar', month],
     queryFn: () => api<Dashboard['upcoming']>('GET', `/dashboard/calendar?month=${month}`),
+  })
+}
+
+/** 선택한 달의 프로젝트 핵심 마일스톤(계약일·초안 전달일·최종 납기/업로드일·지급 예정일). */
+export function useCalendarMilestones(month: string, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ['projects', 'calendar-milestones', month],
+    queryFn: () => api<ProjectMilestone[]>('GET', `/dashboard/project-milestones?month=${month}`),
   })
 }

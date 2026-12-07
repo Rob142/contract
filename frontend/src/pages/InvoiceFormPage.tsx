@@ -63,6 +63,8 @@ function InvoiceForm({
   const navigate = useNavigate()
   const save = useSaveInvoice(initial?.id)
   const items = initial?.items ?? []
+  const entitlements = candidates.entitlements ?? []
+  const canAddContractAmount = entitlements.length === 0 && candidates.payment_terms.length === 0
   const clientProject = useCS<ClientProject>(`/projects/${projectId}`)
   const approvals =
     clientProject.data?.deliveries.filter(
@@ -121,7 +123,7 @@ function InvoiceForm({
           basisNote: i.basis_note ?? null,
         }))
     }
-    if (candidates.payment_terms.length === 0 && prefill.prefillAmount) {
+    if (canAddContractAmount && prefill.prefillAmount) {
       return [
         {
           description: projectName ? `${projectName} 잔금` : '프로젝트 잔금',
@@ -146,6 +148,11 @@ function InvoiceForm({
     (t) => stages[t.payment_term_id]?.checked,
   )
   const pickedHourly = hourlyTasks.filter((t) => hourly[t.task_id])
+  const selectedEntitlementIds = new Set([
+    ...extras.map((row) => row.entitlementId),
+    ...pickedStages.map((term) => stages[term.payment_term_id]?.entitlementId),
+    ...pickedHourly.map((task) => items.find((item) => item.kind === 'hourly' && item.task_id === task.task_id)?.entitlement_id),
+  ])
   const validExtras = extras.filter((r) => r.description.trim() && r.amount)
   const incompleteExtras = findIncompleteExtras(extras)
 
@@ -396,6 +403,52 @@ function InvoiceForm({
           </section>
         )}
 
+        {entitlements.length > 0 && (
+          <section className="card" aria-labelledby="invoice-entitlements-title">
+            <h2 id="invoice-entitlements-title" className="card-title">계약된 청구 항목</h2>
+            <ul className="pick-list">
+              {entitlements.map((entitlement) => {
+                const { entitlement_id: id, eligibility_status: status } = entitlement
+                const exhausted = status === 'exhausted' || parseWonBigInt(entitlement.remaining_amount) <= 0n
+                const available = !exhausted && (status === 'eligible' || status === 'partially_billed')
+                const added = selectedEntitlementIds.has(id)
+                return (
+                  <li key={id}>
+                    <div className="row pick-head">
+                      <strong>{entitlement.label}</strong>
+                      {exhausted && <span className="de-pill de-pill-neutral">청구 완료</span>}
+                      {status === 'blocked' && <span className="de-pill de-pill-danger">조건 대기</span>}
+                    </div>
+                    <p className="muted small">
+                      합의 {formatWon(entitlement.amount)} · 청구됨 {formatWon(entitlement.billed_amount)}
+                      {' · '}초안 {formatWon(entitlement.drafted_amount)}
+                      {' · '}남은 금액 {formatWon(entitlement.remaining_amount)}
+                    </p>
+                    {status === 'blocked' && entitlement.block_reasons.map((reason, index) => (
+                      <p key={`${reason.code}-${index}`} className="field-error">{reason.message}</p>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      aria-label={`${entitlement.label} ${added ? '추가됨' : '청구 항목에 추가'}`}
+                      disabled={!available || added}
+                      onClick={() => setExtras((rows) => [...rows, {
+                        description: entitlement.label,
+                        detail: '',
+                        amount: entitlement.remaining_amount,
+                        entitlementId: id,
+                        basisNote: '합의된 청구 권리',
+                      }])}
+                    >
+                      {added ? '추가됨' : '청구 항목에 추가'}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+
         <section className="card" aria-labelledby="extra-title">
           <div className="card-head">
             <h2 id="extra-title" className="card-title">
@@ -414,9 +467,9 @@ function InvoiceForm({
               + 항목 추가
             </button>
           </div>
-          {((candidates.payment_terms.length === 0 && candidates.project_contract_amount) || (candidates.extra_quotes?.length ?? 0) > 0) && (
+          {((canAddContractAmount && candidates.project_contract_amount) || (candidates.extra_quotes?.length ?? 0) > 0) && (
             <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-              {candidates.payment_terms.length === 0 && candidates.project_contract_amount && (
+              {canAddContractAmount && candidates.project_contract_amount && (
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -499,8 +552,8 @@ function InvoiceForm({
                       onChange={(e) => setExtra(i, { amount: normalizeAmountDigits(e.target.value) })}
                     />
                     {r.entitlementId && (
-                      <span className="badge badge-info" title="거래 엔진 청구 권리와 연결되어 발행 시 한도·요건을 자동 검증합니다.">
-                        청구 권리 연결됨
+                      <span className="badge badge-info" title="계약 조건과 연결되어 중복·초과 청구를 자동으로 막아줘요.">
+                        계약 조건 연결됨
                       </span>
                     )}
                     <button type="button" className="icon-button" aria-label="항목 삭제" onClick={() => setExtras((rows) => rows.filter((_, j) => j !== i))}>
@@ -544,7 +597,6 @@ function InvoiceForm({
               onChange={(e) => setDueDate(e.target.value)}
               hint="발행할 때 필요해요."
             />
-            <TextField label="지급 기한" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} hint="발행할 때 필요해요." />
             <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
               <button
                 type="button"

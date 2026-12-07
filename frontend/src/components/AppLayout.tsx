@@ -4,27 +4,63 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { useLogout, useUpdateMe, type User } from '../api/auth'
 import { useCS, type InquiryAction, type Workspace } from '../api/clientService'
 import { useActionQueue } from '../api/dealEngine'
+import { useDashboard } from '../api/projects'
+import { mergeUnifiedActions, type InboxRow } from '../lib/actionSummary'
 import { avatarInitial } from '../lib/format'
 import { clearTabContext, getTabWorkspace, setTabWorkspace } from '../lib/workspaceContext'
+import { AiManagerWidget } from './AiManagerWidget'
 import { ContractToast } from './Toast'
-import { BoardIcon, ChevronDownIcon, FileIcon, HomeIcon, LedgerIcon, PortfolioIcon, ReceiptIcon } from './icons'
+import {
+  BoardIcon,
+  ChevronDownIcon,
+  FileIcon,
+  HomeIcon,
+  InboxIcon,
+  PortfolioIcon,
+  ReceiptIcon,
+  SearchIcon,
+  SettingsIcon,
+} from './icons'
 
-const NAV_ITEMS = [
-  { to: '/dashboard', label: '대시보드', Icon: HomeIcon },
-  { to: '/contracts', label: '계약서', Icon: FileIcon },
-  { to: '/projects', label: '프로젝트', Icon: BoardIcon },
-  { to: '/invoices', label: '인보이스', Icon: ReceiptIcon },
-  { to: '/settlement', label: '서류·정산', Icon: LedgerIcon },
-  { to: '/portfolio', label: '포트폴리오', Icon: PortfolioIcon },
+const FREELANCER_CORE_NAV = [
+  { to: '/dashboard', label: '대시보드', Icon: HomeIcon, matches: ['/dashboard'] },
+  { to: '/contracts', label: '계약서', Icon: FileIcon, matches: ['/contracts'] },
+  { to: '/projects', label: '프로젝트', Icon: BoardIcon, matches: ['/projects'] },
+  { to: '/invoices', label: '청구·정산', Icon: ReceiptIcon, matches: ['/invoices', '/settlement'] },
+] as const
+
+const FREELANCER_GROWTH_NAV = [
+  { to: '/portfolio', label: '포트폴리오·프로필', Icon: PortfolioIcon, matches: ['/portfolio', '/client-profile'] },
+  { to: '/client-requests', label: '받은 의뢰', Icon: InboxIcon, matches: ['/client-requests'] },
+] as const
+
+const MOBILE_NAV_ITEMS = [
+  { to: '/dashboard', label: '대시보드', Icon: HomeIcon, matches: ['/dashboard'] },
+  { to: '/contracts', label: '계약서', Icon: FileIcon, matches: ['/contracts'] },
+  { to: '/projects', label: '프로젝트', Icon: BoardIcon, matches: ['/projects'] },
+  { to: '/invoices', label: '청구·정산', Icon: ReceiptIcon, matches: ['/invoices', '/settlement'] },
+  { to: '/portfolio', label: '포트폴리오', Icon: PortfolioIcon, matches: ['/portfolio', '/client-profile'] },
 ] as const
 
 const CLIENT_NAV_ITEMS = [
-  { section: 'dashboard', label: '의뢰 대시보드' },
-  { section: 'projects', label: '진행 프로젝트' },
-  { section: 'inquiries', label: '의뢰·견적 관리' },
-  { section: 'experts', label: '전문가 찾기' },
-  { section: 'team', label: '팀·복구 설정' },
+  { section: 'experts', label: '전문가 찾기', Icon: SearchIcon, matches: ['/client/experts'] },
+  { section: 'inquiries', label: '의뢰·견적', Icon: InboxIcon, matches: ['/client/inquiries'] },
+  { section: 'dashboard', label: '진행 프로젝트', Icon: BoardIcon, matches: ['/client/dashboard', '/client/projects'] },
+  { section: 'team', label: '공간·팀 설정', Icon: SettingsIcon, matches: ['/client/team'] },
 ] as const
+
+const SIDEBAR_COLLAPSED_KEY = 'fh-sidebar-collapsed'
+function loadSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function isPathActive(pathname: string, matches: readonly string[]) {
+  return matches.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+}
 
 function UserMenu({ user }: { user: User }) {
   const [open, setOpen] = useState(false)
@@ -65,6 +101,7 @@ function UserMenu({ user }: { user: User }) {
       <button
         type="button"
         className="user-menu-button"
+        aria-label={`${user.name} 계정 메뉴`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -125,6 +162,8 @@ function ActionQueueMenu({ userId }: { userId: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const location = useLocation()
   const queue = useActionQueue(Boolean(userId))
+  const inbox = useCS<InboxRow[]>('/inbox', Boolean(userId))
+  const dashboard = useDashboard()
 
   const [lastPath, setLastPath] = useState(location.pathname + location.search)
   if (lastPath !== location.pathname + location.search) {
@@ -148,8 +187,12 @@ function ActionQueueMenu({ userId }: { userId: string }) {
     }
   }, [open])
 
-  const items = queue.data ?? []
-  const overdueCount = items.filter((i) => i.is_overdue).length
+  const { mine: items } = mergeUnifiedActions(
+    queue.data ?? [],
+    inbox.data ?? [],
+    dashboard.data?.todos ?? [],
+  )
+  const overdueCount = items.filter((i) => i.isOverdue).length
 
   return (
     <div className="user-menu" ref={ref}>
@@ -168,12 +211,12 @@ function ActionQueueMenu({ userId }: { userId: string }) {
       {open && (
         <div className="user-menu-list fh-queue-popover" role="menu">
           <div className="fh-queue-head">
-            <strong>통합 할 일 큐</strong>
+            <strong>확인할 항목</strong>
             <span className="muted small">{items.length}건</span>
           </div>
           {items.length === 0 ? (
             <p className="muted small" style={{ padding: '10px 12px', margin: 0 }}>
-              지금 내가 처리할 승인·자료·청구 항목이 없습니다.
+              지금 처리할 항목이 없어요.
             </p>
           ) : (
             items.slice(0, 8).map((item) => (
@@ -185,15 +228,10 @@ function ActionQueueMenu({ userId }: { userId: string }) {
                 onClick={() => setOpen(false)}
               >
                 <div className="fh-queue-row-top">
-                  <span className={item.side === 'client' ? 'de-pill de-pill-info' : 'de-pill de-pill-ok'}>
-                    {item.side === 'client' ? '의뢰 공간' : '프리랜서'}
-                  </span>
-                  {item.is_overdue && <span className="de-pill de-pill-danger">기한 경과</span>}
+                  <span className={item.badgeClass}>{item.badgeLabel}</span>
                 </div>
                 <strong>{item.title}</strong>
-                <span className="muted small">
-                  {item.project_name} · {item.required_action}
-                </span>
+                {item.meta && <span className="muted small">{item.meta}</span>}
               </Link>
             ))
           )}
@@ -238,15 +276,17 @@ function InquiryActionMenu({ userId }: { userId: string }) {
     <div className="user-menu" ref={ref}>
       <button
         type="button"
-        className="btn btn-secondary"
+        className="btn btn-secondary fh-inquiry-btn"
+        aria-label={actions.error ? '의뢰 보완함 오류' : `의뢰 보완함 ${items.length}건`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        {actions.error ? '의뢰 보완함 (!)' : `의뢰 보완함 ${items.length}`}
+        <span className="fh-inquiry-full">{actions.error ? '의뢰 보완함 (!)' : `의뢰 보완함 ${items.length}`}</span>
+        <span className="fh-inquiry-short" aria-hidden="true">{actions.error ? '의뢰 !' : `의뢰 ${items.length}`}</span>
       </button>
       {open && (
-        <div className="user-menu-list" role="menu" style={{ minWidth: 280 }}>
+        <div className="user-menu-list fh-inquiry-popover" role="menu">
           {actions.error ? (
             <button type="button" role="menuitem" onClick={() => void actions.refetch()}>
               보완함 다시 불러오기
@@ -323,7 +363,7 @@ function UnifiedWorkspaceSwitcher({
 
       {open && (
         <div className="fh-ws-menu" role="menu" aria-label="작업 공간 전환">
-          <p className="fh-ws-group-label">개인 업무</p>
+          <p className="fh-ws-group-label">프리랜서 매니저</p>
           <button
             type="button"
             role="menuitem"
@@ -337,7 +377,7 @@ function UnifiedWorkspaceSwitcher({
             {!clientMode && <span className="de-pill de-pill-ok">현재</span>}
           </button>
 
-          <p className="fh-ws-group-label">소속 의뢰 공간 ({workspaces.length})</p>
+          <p className="fh-ws-group-label">클라이언트 공간 ({workspaces.length})</p>
           {workspaces.length === 0 ? (
             <button
               type="button"
@@ -362,7 +402,7 @@ function UnifiedWorkspaceSwitcher({
                   onClick={() => {
                     setTabWorkspace(user.id, w.id)
                     setOpen(false)
-                    onSwitchMode('client', `/client/dashboard?workspace=${encodeURIComponent(w.id)}`)
+                    onSwitchMode('client', `/client/experts?workspace=${encodeURIComponent(w.id)}`)
                   }}
                 >
                   <span>{w.name}</span>
@@ -382,6 +422,18 @@ export function AppLayout({ user }: { user: User }) {
   const navigate = useNavigate()
   const update = useUpdateMe()
   const [prefNotice, setPrefNotice] = useState('')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed)
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? '1' : '0')
+      } catch {
+        /* ignore */
+      }
+      return next
+    })
+  }
   const workspaces = useCS<Workspace[]>('/workspaces', Boolean(user.id))
   const wsList = workspaces.data ?? []
 
@@ -390,7 +442,7 @@ export function AppLayout({ user }: { user: User }) {
   const tabWorkspace = getTabWorkspace(user.id)
   const activeWorkspaceId = urlWid || tabWorkspace || wsList[0]?.id || ''
   const clientTarget = activeWorkspaceId
-    ? `/client/dashboard?workspace=${encodeURIComponent(activeWorkspaceId)}`
+    ? `/client/experts?workspace=${encodeURIComponent(activeWorkspaceId)}`
     : '/client'
 
   const switchMode = (mode: 'freelancer' | 'client', target: string) => {
@@ -407,13 +459,22 @@ export function AppLayout({ user }: { user: User }) {
 
   return (
     <div className="fh-shell">
-      {/* Notion-Clean Left Sidebar (Desktop) */}
-      <aside className="fh-sidebar" aria-label="워크스페이스 사이드바">
+      {/* Notion-Clean Collapsible Left Sidebar (Desktop) */}
+      <aside className={sidebarCollapsed ? 'fh-sidebar is-collapsed' : 'fh-sidebar'} aria-label="워크스페이스 사이드바">
         <div className="fh-sidebar-top">
-          <Link to={clientMode ? clientTarget : '/dashboard'} className="logo fh-brand" aria-label="Freelance Hub 홈">
+          <Link to={clientMode ? clientTarget : '/dashboard'} className="logo fh-brand" aria-label="Freelance Hub 홈" title="Freelance Hub">
             <span className="fh-brand-mark" aria-hidden="true">FH</span>
             <span className="logo-full">Freelance Hub</span>
           </Link>
+          <button
+            type="button"
+            className="fh-sidebar-collapse-btn"
+            onClick={toggleSidebar}
+            aria-label={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+            title={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+          >
+            {sidebarCollapsed ? '⟩' : '⟨'}
+          </button>
         </div>
 
         <UnifiedWorkspaceSwitcher
@@ -427,31 +488,44 @@ export function AppLayout({ user }: { user: User }) {
         <nav className="fh-side-nav" aria-label="사이드바 주요 메뉴">
           {!clientMode ? (
             <>
-              <p className="fh-side-label">업무 관리</p>
-              {NAV_ITEMS.map(({ to, label, Icon }) => (
-                <NavLink key={to} to={to} className="fh-side-link">
+              <p className="fh-side-label">매니저 업무</p>
+              {FREELANCER_CORE_NAV.map(({ to, label, Icon, matches }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  title={label}
+                  className={() => (isPathActive(location.pathname, matches) ? 'fh-side-link active' : 'fh-side-link')}
+                >
                   <Icon size={17} />
-                  <span>{label}</span>
+                  <span className="fh-side-link-text">{label}</span>
                 </NavLink>
               ))}
-              <p className="fh-side-label" style={{ marginTop: 14 }}>클라이언트 협업</p>
-              <NavLink to="/client-requests" className="fh-side-link">
-                <span>받은 의뢰</span>
-              </NavLink>
-              <NavLink to="/client-profile" className="fh-side-link">
-                <span>공개 프로필</span>
-              </NavLink>
+              <div className="fh-side-sep" aria-hidden="true" />
+              <p className="fh-side-label" style={{ marginTop: 14 }}>성장 · 매칭</p>
+              {FREELANCER_GROWTH_NAV.map(({ to, label, Icon, matches }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  title={label}
+                  className={() => (isPathActive(location.pathname, matches) ? 'fh-side-link active' : 'fh-side-link')}
+                >
+                  <Icon size={17} />
+                  <span className="fh-side-link-text">{label}</span>
+                </NavLink>
+              ))}
             </>
           ) : (
             <>
-              <p className="fh-side-label">의뢰 공간</p>
-              {CLIENT_NAV_ITEMS.map(({ section, label }) => (
+              <p className="fh-side-label">클라이언트 매칭</p>
+              {CLIENT_NAV_ITEMS.map(({ section, label, Icon, matches }) => (
                 <NavLink
                   key={section}
                   to={`/client/${section}${activeWorkspaceId ? `?workspace=${encodeURIComponent(activeWorkspaceId)}` : ''}`}
-                  className="fh-side-link"
+                  title={label}
+                  className={() => (isPathActive(location.pathname, matches) ? 'fh-side-link active' : 'fh-side-link')}
                 >
-                  <span>{label}</span>
+                  <Icon size={17} />
+                  <span className="fh-side-link-text">{label}</span>
                 </NavLink>
               ))}
             </>
@@ -459,8 +533,9 @@ export function AppLayout({ user }: { user: User }) {
         </nav>
 
         <div className="fh-sidebar-foot">
-          <NavLink to="/settings" className="fh-side-link">
-            <span>내 정보와 설정</span>
+          <NavLink to="/settings" title="내 정보와 설정" className="fh-side-link">
+            <SettingsIcon size={17} />
+            <span className="fh-side-link-text">내 정보와 설정</span>
           </NavLink>
         </div>
       </aside>
@@ -473,8 +548,8 @@ export function AppLayout({ user }: { user: User }) {
               <span className="logo-short" aria-hidden="true">FH</span>
             </Link>
             <nav className="top-nav fh-compact-nav" aria-label="주요 메뉴">
-              {(clientMode ? [] : NAV_ITEMS).map(({ to, label }) => (
-                <NavLink key={to} to={to}>
+              {(clientMode ? [] : MOBILE_NAV_ITEMS).map(({ to, label, matches }) => (
+                <NavLink key={to} to={to} className={() => (isPathActive(location.pathname, matches) ? 'active' : '')}>
                   {label}
                 </NavLink>
               ))}
@@ -510,6 +585,11 @@ export function AppLayout({ user }: { user: User }) {
               {prefNotice}
             </p>
           )}
+          {location.state?.defaultJobTypeSaveFailed === true && (
+            <p className="alert" role="status">
+              기본 직군을 저장하지 못했어요. <Link to="/settings#profile">설정에서 다시 저장하기</Link>
+            </p>
+          )}
           <Outlet context={user} />
         </main>
       </div>
@@ -517,8 +597,8 @@ export function AppLayout({ user }: { user: User }) {
       {/* 모바일 하단 탭바 (640px 미만에서만 표시) */}
       {!clientMode && (
         <nav className="bottom-tabs" aria-label="주요 메뉴">
-          {NAV_ITEMS.map(({ to, label, Icon }) => (
-            <NavLink key={to} to={to}>
+          {MOBILE_NAV_ITEMS.map(({ to, label, Icon, matches }) => (
+            <NavLink key={to} to={to} className={() => (isPathActive(location.pathname, matches) ? 'active' : '')}>
               <Icon size={22} />
               {label}
             </NavLink>
@@ -526,6 +606,7 @@ export function AppLayout({ user }: { user: User }) {
         </nav>
       )}
 
+      <AiManagerWidget user={user} />
       <ContractToast />
     </div>
   )

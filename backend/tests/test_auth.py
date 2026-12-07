@@ -1,6 +1,8 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import register
+from tests.pdfs import text_pdf
 
 API = "/api/v1"
 
@@ -47,6 +49,55 @@ def test_client_registration_does_not_store_freelancer_occupation(client: TestCl
         json={"name": "Project", "new_client_name": "Customer", "contract_amount": "0"},
     )
     assert new_project.status_code == 422
+
+
+@pytest.mark.parametrize("include_null", [False, True], ids=["omitted", "null"])
+def test_c_t01_freelancer_selects_job_type_at_first_project(client: TestClient, include_null: bool) -> None:
+    signup = {
+        "name": "New freelancer",
+        "email": "new-freelancer@example.com",
+        "password": "password123",
+        "preferred_mode": "freelancer",
+        "agree_terms": True,
+    }
+    response = client.post(f"{API}/auth/register", json=signup | ({"job_type": None} if include_null else {}))
+    assert response.status_code == 201, response.text
+    user = response.json()
+    assert user["job_type"] is None
+    profile = client.get(f"{API}/client-service/profile")
+    assert profile.status_code == 200 and profile.json() == {}
+
+    project = {"name": "First project", "new_client_name": "Customer"}
+    denied = client.post(f"{API}/projects", json=project | {"job_type": None})
+    assert denied.status_code == 422
+    assert denied.json()["error"]["code"] == "job_type_required"
+    created = client.post(f"{API}/projects", json=project | {"job_type": "design"})
+    assert created.status_code == 201, created.text
+    assert created.json()["job_type"] == "design"
+    me = client.get(f"{API}/users/me").json()
+    assert me["id"] == user["id"] and me["job_type"] is None
+    assert client.get(f"{API}/client-service/profile").json() == {}
+
+
+def test_first_contract_requires_job_type_without_setting_account_default(client: TestClient) -> None:
+    signup = client.post(
+        f"{API}/auth/register",
+        json={
+            "name": "New freelancer",
+            "email": "new-freelancer@example.com",
+            "password": "password123",
+            "agree_terms": True,
+        },
+    )
+    assert signup.status_code == 201, signup.text
+    files = {"file": ("first.pdf", text_pdf([["Design Service Agreement"]]), "application/pdf")}
+    denied = client.post(f"{API}/contracts", files=files)
+    assert denied.status_code == 422
+    assert denied.json()["error"]["code"] == "job_type_required"
+    uploaded = client.post(f"{API}/contracts", files=files, data={"job_type": "design"})
+    assert uploaded.status_code == 202, uploaded.text
+    assert uploaded.json()["contract"]["job_type"] == "design"
+    assert client.get(f"{API}/users/me").json()["job_type"] is None
 
 
 def test_session_cookie_flags(client: TestClient) -> None:

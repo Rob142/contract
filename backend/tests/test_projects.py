@@ -505,3 +505,72 @@ def test_new_be_01_sub_hundredth_percent_ratio_project_draft_and_create(client: 
     )
     assert proj_res.status_code == 201, proj_res.text
     assert [t["amount"] for t in proj_res.json()["payment_terms"]] == ["10", "999990"]
+
+
+def test_dashboard_ai_briefing_returns_caution_clause_and_none_when_clean(client: TestClient) -> None:
+    import json
+    import uuid
+
+    from tests.pdfs import text_pdf
+    from tests.test_contracts import CONTRACT_LINES, run_worker_once, upload
+
+    register(client)
+    assert client.get(f"{API}/dashboard").json()["ai_briefing"] is None
+
+    uploaded = upload(client, text_pdf([CONTRACT_LINES]), title="브라이트앱 수정 계약서")
+    contract_id = uploaded.json()["contract"]["id"]
+    run_worker_once()
+
+    with get_engine().begin() as conn:
+        row = conn.execute(
+            text(
+                "SELECT c.owner_id, cv.id AS version_id, ctv.id AS text_version_id "
+                "FROM contracts c "
+                "JOIN contract_versions cv ON cv.contract_id = c.id "
+                "JOIN contract_text_versions ctv ON ctv.contract_version_id = cv.id "
+                "WHERE c.id = :cid ORDER BY cv.version_no DESC, ctv.created_at DESC LIMIT 1"
+            ),
+            {"cid": contract_id},
+        ).mappings().one()
+        job_id = str(uuid.uuid4())
+        conn.execute(
+            text(
+                "INSERT INTO analysis_jobs "
+                "(id, owner_id, contract_version_id, text_version_id, "
+                "kind, status, job_type, llm_mode, finished_at) "
+                "VALUES (:id, :owner_id, :version_id, :text_version_id, "
+                "'analyze', 'succeeded', 'design', 'local', now())"
+            ),
+            {
+                "id": job_id,
+                "owner_id": row["owner_id"],
+                "version_id": row["version_id"],
+                "text_version_id": row["text_version_id"],
+            },
+        )
+        conn.execute(
+            text(
+                "INSERT INTO analysis_results "
+                "(id, job_id, rule_id, rule_version, status, review_level, title, explanation, "
+                " suggestion, evidence, validation_status, model_id) "
+                "VALUES (:id, :job_id, 'revisions', '1', 'found', 'caution', '수정 횟수 제한 없음', "
+                " '제4조에 최종 검수 전까지 수정 횟수 제한이 명시되어 있지 않습니다.', "
+                " '수정 횟수를 시안 확정 후 3회로 명시하는 것이 안전합니다.', "
+                " CAST(:ev AS jsonb), 'passed', 'test-model')"
+            ),
+            {
+                "id": str(uuid.uuid4()),
+                "job_id": job_id,
+                "ev": json.dumps([{"page_no": 2, "quote": "수정 횟수는 제한하지 않는다.", "valid": True}]),
+            },
+        )
+
+    briefing = client.get(f"{API}/dashboard").json()["ai_briefing"]
+    assert briefing is not None
+    assert briefing["contract_id"] == contract_id
+    assert briefing["contract_title"] == "브라이트앱 수정 계약서"
+    assert briefing["caution_count"] == 1
+    assert briefing["clause_title"] == "수정 횟수 제한 없음"
+    assert briefing["evidence_page"] == 2
+    assert "3회로 명시" in briefing["draft_message"]
+

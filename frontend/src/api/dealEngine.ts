@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client'
-import { cs } from './clientService'
+import { api, ApiError } from './client'
+import { actionQueueKey, clientServiceKey, cs, invalidateActionQueues, type InvitePreview } from './clientService'
+import { keys } from './projects'
 
 export interface BlockReason {
   code: string
@@ -120,6 +121,7 @@ export interface DealEngineSummary {
   advisory_ledger?: AdvisoryLedger | null
   viewer_permissions: {
     is_owner: boolean
+    can_manage?: boolean
     can_review: boolean
     can_terms: boolean
     can_finance: boolean
@@ -179,6 +181,7 @@ export interface AiDraftItem {
   rationale: string
   source_ref: string
   selected: boolean
+  deadline?: string | null
 }
 
 export interface AiCitation {
@@ -188,43 +191,47 @@ export interface AiCitation {
   excerpt: string
 }
 
-export interface AiDraftRecord {
+export type AiEventKind =
+  | 'inquiry_questions'
+  | 'feedback_scope_triage'
+  | 'schedule_status_report'
+  | 'billing_readiness_explain'
+  | 'quote_draft'
+  | 'material_gap_check'
+  | 'meeting_notes_summary'
+  | 'requirements_to_tasks'
+
+export interface AiDraft {
   id: string
   project_id: string
-  event_kind: string
+  event_kind: AiEventKind
   source_scope_version_id: string | null
   source_delivery_version_id: string | null
   status: 'suggested' | 'edited' | 'applied' | 'dismissed' | 'stale'
   mode: 'llm' | 'rule_fallback'
+  model_id?: string | null
+  input_tokens?: number | null
+  output_tokens?: number | null
+  estimated_cost_krw?: string | null
   summary: string
   items: AiDraftItem[]
   citations: AiCitation[]
   created_at: string
 }
 
-export interface AiDraftListResponse {
+export interface AiDraftsResponse {
   ai_external_enabled: boolean
   ai_call_budget: number
   ai_calls_used: number
-  drafts: AiDraftRecord[]
-}
-
-export interface InvitePreviewResponse {
-  status: 'pending' | 'already_accepted'
-  invite_kind: string
-  role?: string
-  inviter_name?: string
-  target_workspace_id?: string | null
-  target_workspace_name?: string | null
-  target_project_id?: string | null
-  target_project_name?: string | null
-  workspace_id?: string | null
-  project_id?: string | null
-  expires_at?: string
-  email_matches: boolean
-  requires_email_verification: boolean
-  preview_revision?: string
-  eligible_workspaces?: { id: string; name: string; role: string }[]
+  drafts: AiDraft[]
+  usage_summary?: {
+    total_drafts: number
+    llm_calls: number
+    fallback_calls: number
+    total_input_tokens: number
+    total_output_tokens: number
+    total_estimated_cost_krw: string
+  } | null
 }
 
 export interface EmailVerificationStatus {
@@ -260,7 +267,7 @@ export function useDealEngine(projectId: string, enabled = true) {
 
 export function useActionQueue(enabled = true) {
   return useQuery({
-    queryKey: ['action-queue'],
+    queryKey: actionQueueKey,
     queryFn: () => cs<ActionQueueItem[]>('GET', '/action-queue'),
     enabled,
     staleTime: 15_000,
@@ -280,7 +287,7 @@ export function useCreateObligation(projectId: string) {
     }) => api<DealEngineSummary>('POST', `/projects/${projectId}/engine/obligations`, body),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -294,7 +301,7 @@ export function useSubmitMaterial(projectId: string) {
       }),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -317,7 +324,7 @@ export function useConfirmMaterial(projectId: string) {
       }),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -335,7 +342,7 @@ export function useCreateChangeProposal(projectId: string) {
     }) => api<DealEngineSummary>('POST', `/projects/${projectId}/engine/change-proposals`, body),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -349,7 +356,7 @@ export function useDecideChangeProposal(projectId: string) {
       }),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
       void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] })
     },
   })
@@ -363,7 +370,7 @@ export function useDraftEntitlementInvoice(projectId: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['deal-engine', projectId] })
       void qc.invalidateQueries({ queryKey: ['invoices'] })
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -375,6 +382,7 @@ export function useCloseWork(projectId: string) {
       api<DealEngineSummary>('POST', `/projects/${projectId}/engine/close-work`, body),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -386,6 +394,7 @@ export function useCloseSettlement(projectId: string) {
       api<DealEngineSummary>('POST', `/projects/${projectId}/engine/close-settlement`, body),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -414,6 +423,7 @@ export function useUpdateMemberPermissions(projectId: string) {
       }),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -421,7 +431,7 @@ export function useUpdateMemberPermissions(projectId: string) {
 export function useAiDrafts(projectId: string, enabled = true) {
   return useQuery({
     queryKey: ['ai-drafts', projectId],
-    queryFn: () => api<AiDraftListResponse>('GET', `/projects/${projectId}/ai/drafts`),
+    queryFn: () => api<AiDraftsResponse>('GET', `/projects/${projectId}/ai/drafts`),
     enabled: Boolean(projectId) && enabled,
   })
 }
@@ -438,8 +448,32 @@ export function useUpdateAiSettings(projectId: string) {
 export function useGenerateAiDraft(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (event_kind: 'inquiry_questions' | 'feedback_scope_triage' | 'schedule_status_report' | 'billing_readiness_explain') =>
-      api<AiDraftRecord>('POST', `/projects/${projectId}/ai/drafts/generate`, { event_kind }),
+    mutationFn: (body: { event_kind: AiEventKind; source_text?: string | null }) =>
+      api<AiDraft>('POST', `/projects/${projectId}/ai/drafts/generate`, body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
+  })
+}
+
+export function useExtractBrief(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ file, sourceText }: { file?: File | null; sourceText?: string }) => {
+      const form = new FormData()
+      if (file) form.append('file', file)
+      if (sourceText?.trim()) form.append('source_text', sourceText.trim())
+      const res = await fetch(`/api/v1/projects/${projectId}/ai/extract-brief`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        body: form,
+      })
+      const data: unknown = await res.json().catch(() => null)
+      if (!res.ok) {
+        const error = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error
+        throw new ApiError(res.status, error?.code ?? 'http_error', error?.message ?? res.statusText, error?.details)
+      }
+      return data as AiDraft
+    },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
   })
 }
@@ -447,8 +481,22 @@ export function useGenerateAiDraft(projectId: string) {
 export function useUpdateAiDraft(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ draftId, status }: { draftId: string; status: 'edited' | 'dismissed' }) =>
-      api<AiDraftRecord>('PATCH', `/projects/${projectId}/ai/drafts/${draftId}`, { status }),
+    mutationFn: ({
+      draftId,
+      status,
+      summary,
+      items,
+    }: {
+      draftId: string
+      status?: 'edited' | 'dismissed'
+      summary?: string
+      items?: AiDraftItem[]
+    }) =>
+      api<AiDraft>('PATCH', `/projects/${projectId}/ai/drafts/${draftId}`, {
+        ...(status !== undefined ? { status } : {}),
+        ...(summary !== undefined ? { summary } : {}),
+        ...(items !== undefined ? { items } : {}),
+      }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
   })
 }
@@ -458,18 +506,26 @@ export function useApplyAiDraft(projectId: string) {
   return useMutation({
     mutationFn: ({ draftId, selected_item_ids }: { draftId: string; selected_item_ids?: string[] }) =>
       api('POST', `/projects/${projectId}/ai/drafts/${draftId}/apply`, { selected_item_ids }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] })
-      void qc.invalidateQueries({ queryKey: ['deal-engine', projectId] })
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
-    },
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
+      qc.invalidateQueries({ queryKey: ['deal-engine', projectId] }),
+      // The projects prefix below refetches active task queries as well.
+      qc.invalidateQueries({ queryKey: keys.tasks(projectId), refetchType: 'none' }),
+      qc.invalidateQueries({ queryKey: keys.projects }),
+      qc.invalidateQueries({ queryKey: keys.dashboard }),
+      qc.invalidateQueries({ queryKey: ['personal-calendar'] }),
+      qc.invalidateQueries({ queryKey: ['project-calendar'] }),
+      qc.invalidateQueries({ queryKey: clientServiceKey(`/projects/${projectId}/conversation`) }),
+      qc.invalidateQueries({ queryKey: clientServiceKey(`/projects/${projectId}`) }),
+      invalidateActionQueues(qc),
+    ]),
   })
 }
 
 export function useInvitePreview(token: string) {
   return useQuery({
     queryKey: ['invite-preview', token],
-    queryFn: () => cs<InvitePreviewResponse>('POST', '/invitations/preview', { token }),
+    queryFn: () => cs<InvitePreview>('POST', '/invitations/preview', { token }),
     enabled: token.length >= 8,
     retry: false,
   })
@@ -510,11 +566,90 @@ export function useConfirmEmailVerification() {
   })
 }
 
+export interface ProjectRecoveryRequest {
+  id: string
+  project_id: string
+  workspace_id: string
+  requested_by_name: string
+  proposed_manager_id: string
+  proposed_manager_name: string
+  reason: string
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | string
+  decided_at: string | null
+  created_at: string
+}
+
 export function useWorkspaceRecovery(workspaceId: string, enabled = true) {
   return useQuery({
     queryKey: ['workspace-recovery', workspaceId],
     queryFn: () => cs<WorkspaceRecoveryResponse>('GET', `/workspaces/${workspaceId}/manager-recovery`),
     enabled: Boolean(workspaceId) && enabled,
+  })
+}
+
+export function useProjectRecovery(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['project-recovery', projectId],
+    queryFn: () => cs<ProjectRecoveryRequest[]>('GET', `/projects/${projectId}/manager-recovery`),
+    enabled: Boolean(projectId) && enabled,
+  })
+}
+
+export function useDecideManagerRecovery(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ requestId, decision }: { requestId: string; decision: 'approved' | 'rejected' }) =>
+      cs<{ id: string; status: string; approver_id: string | null }>(
+        'POST',
+        `/projects/${projectId}/manager-recovery/${requestId}/decide`,
+        { decision },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['project-recovery', projectId] })
+      void qc.invalidateQueries({ queryKey: ['deal-engine', projectId] })
+      void qc.invalidateQueries({ queryKey: ['client-service', `/projects/${projectId}`] })
+      void invalidateActionQueues(qc)
+    },
+  })
+}
+
+export function useRecordExternalConflict(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: {
+      entitlement_id: string
+      external_source_ref: string
+      external_amount: string
+      note?: string
+    }) => api<DealEngineSummary>('POST', `/projects/${projectId}/engine/external-conflicts`, body),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+      void invalidateActionQueues(qc)
+    },
+  })
+}
+
+export function useResolveExternalConflict(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      entitlementId,
+      resolution,
+      note = '',
+    }: {
+      entitlementId: string
+      resolution: 'keep_current' | 'adopt_external'
+      note?: string
+    }) =>
+      api<DealEngineSummary>('POST', `/projects/${projectId}/engine/entitlements/${entitlementId}/resolve-conflict`, {
+        resolution,
+        note,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(['deal-engine', projectId], data)
+      void invalidateActionQueues(qc)
+      void qc.invalidateQueries({ queryKey: ['projects'] })
+    },
   })
 }
 
@@ -552,7 +687,7 @@ export function useClassifyReview(projectId: string) {
       qc.setQueryData(['deal-engine', projectId], data.engine)
       void qc.invalidateQueries({ queryKey: ['projects', 'tasks', projectId] })
       void qc.invalidateQueries({ queryKey: ['client-service', `/projects/${projectId}`] })
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -580,7 +715,7 @@ export function useProposeRevisionChange(projectId: string) {
       ),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data.engine)
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
     },
   })
 }
@@ -611,7 +746,7 @@ export function useProposePhotoOverage(projectId: string) {
       }),
     onSuccess: (data) => {
       qc.setQueryData(['deal-engine', projectId], data.engine)
-      void qc.invalidateQueries({ queryKey: ['action-queue'] })
+      void invalidateActionQueues(qc)
     },
   })
 }

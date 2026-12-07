@@ -105,6 +105,14 @@ const MESSAGES: Record<string, string> = {
   ocr_error: 'OCR 처리 중 오류가 났어요. 다시 시도해 주세요.',
   file_missing: '원본 파일을 찾을 수 없어요. 다시 업로드해 주세요.',
   contract_deleted: '계약서가 삭제되어 작업을 계속할 수 없어요.',
+  invitation_changed: '초대 상태나 권한 정보가 변경되었어요. 최신 정보를 다시 확인한 뒤 수락해 주세요.',
+  terms_permission_required: '조건·비용 합의 권한이 있는 담당자만 처리할 수 있어요.',
+  review_permission_required: '검수·사실 확인 권한이 있는 담당자만 처리할 수 있어요.',
+  entitlement_blocked: '선행 요건이 아직 충족되지 않아 청구할 수 없어요.',
+  extra_quote_unaccepted: '고객이 수락하지 않은 추가 견적은 발행할 수 없어요.',
+  work_closure_blocked: '완료되지 않은 의무·검수·변경이 있어 정상 업무 종결을 진행할 수 없어요.',
+  settlement_closure_blocked: '미수금이 남아 있어 정상 정산 종결을 진행할 수 없어요.',
+  ai_draft_stale: '초안 생성 이후 합의 범위가 변경되었어요. 최신 기준으로 다시 생성해 주세요.',
   internal_error: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.',
 }
 

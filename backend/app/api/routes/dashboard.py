@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
@@ -11,7 +12,14 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.db.models import Project, Task, User
 from app.db.session import get_db
-from app.schemas.dashboard import Dashboard, OutstandingInvoice, Todo, UpcomingTask
+from app.schemas.dashboard import (
+    Dashboard,
+    DashboardAiBriefing,
+    OutstandingInvoice,
+    ProjectMilestone,
+    Todo,
+    UpcomingTask,
+)
 from app.services.projects import list_summaries
 
 router = APIRouter(tags=["dashboard"])
@@ -322,6 +330,104 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
     return sorted(todos, key=_todo_priority)[:TODO_LIMIT]
 
 
+def build_ai_briefing(db: Session, owner_id: object) -> DashboardAiBriefing | None:
+    """최신 버전 계약서의 완료된 AI 분석 중 주의(caution) 조항이 있으면 1건 브리핑을 반환한다."""
+    job_row = (
+        db.execute(
+            text(
+                """
+                SELECT c.id AS contract_id, c.title AS contract_title, j.id AS job_id,
+                       COUNT(r.id) AS caution_count
+                  FROM contracts c
+                  JOIN LATERAL (
+                      SELECT cv.id
+                        FROM contract_versions cv
+                       WHERE cv.contract_id = c.id
+                       ORDER BY cv.version_no DESC
+                       LIMIT 1
+                  ) v ON true
+                  JOIN LATERAL (
+                      SELECT aj.id, aj.finished_at, aj.created_at
+                        FROM analysis_jobs aj
+                       WHERE aj.contract_version_id = v.id
+                         AND aj.kind = 'analyze'
+                         AND aj.status = 'succeeded'
+                       ORDER BY aj.finished_at DESC NULLS LAST, aj.created_at DESC
+                       LIMIT 1
+                  ) j ON true
+                  JOIN analysis_results r
+                    ON r.job_id = j.id
+                   AND r.review_level = 'caution'
+                 WHERE c.owner_id = :owner
+                 GROUP BY c.id, c.title, j.id, j.finished_at, j.created_at
+                 ORDER BY j.finished_at DESC NULLS LAST, j.created_at DESC
+                 LIMIT 1
+                """
+            ),
+            {"owner": owner_id},
+        )
+        .mappings()
+        .first()
+    )
+    if job_row is None:
+        return None
+
+    clause = (
+        db.execute(
+            text(
+                """
+                SELECT title, explanation, suggestion, user_action, evidence
+                  FROM analysis_results
+                 WHERE job_id = :job_id AND review_level = 'caution'
+                 ORDER BY created_at ASC, id ASC
+                 LIMIT 1
+                """
+            ),
+            {"job_id": job_row["job_id"]},
+        )
+        .mappings()
+        .first()
+    )
+    if clause is None:
+        return None
+
+    contract_title = str(job_row["contract_title"])
+    clause_title = str(clause["title"])
+    suggestion = (clause["suggestion"] or "").strip()
+    user_action = (clause["user_action"] or "").strip()
+    if suggestion:
+        draft_message = (
+            f"안녕하세요, 보내주신 {contract_title} 검토 중 '{clause_title}' 항목을 확인했습니다. "
+            f"{suggestion} 원활한 진행을 위해 계약 확정 전 함께 조율 부탁드립니다."
+        )
+    elif user_action:
+        draft_message = (
+            f"안녕하세요, 보내주신 {contract_title}의 '{clause_title}' 항목 관련하여 확인 요청드립니다. "
+            f"{user_action}"
+        )
+    else:
+        draft_message = (
+            f"안녕하세요, 보내주신 {contract_title}에서 '{clause_title}' 조항을 확인했습니다. "
+            "원활한 협업을 위해 계약 확정 전 함께 조율할 수 있을까요?"
+        )
+
+    evidence_page: int | None = None
+    for ev in clause["evidence"] or []:
+        if isinstance(ev, dict) and ev.get("valid") and isinstance(ev.get("page_no"), int):
+            evidence_page = ev["page_no"]
+            break
+
+    return DashboardAiBriefing(
+        contract_id=job_row["contract_id"],
+        contract_title=contract_title,
+        caution_count=int(job_row["caution_count"]),
+        clause_title=clause_title,
+        explanation=str(clause["explanation"]),
+        draft_message=draft_message,
+        evidence_page=evidence_page,
+    )
+
+
 PROJECT_LIMIT = 5
 INVOICE_LIMIT = 5
 
@@ -443,6 +549,7 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
         ],
         invoices=[OutstandingInvoice(**r) for r in invoice_rows],
         todos=build_todos(db, user.id, day),
+        ai_briefing=build_ai_briefing(db, user.id),
     )
 
 
@@ -475,3 +582,51 @@ def calendar_tasks(
         )
         for r in rows
     ]
+
+
+@router.get("/dashboard/project-milestones", response_model=list[ProjectMilestone])
+def calendar_project_milestones(
+    month: str = Query(pattern=r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ProjectMilestone]:
+    """선택한 달의 프로젝트 핵심 마일스톤(계약일·초안 전달일·최종 납기/업로드일·지급 예정일)."""
+    try:
+        start, end = month_range(date.fromisoformat(f"{month}-01"))
+    except (ValueError, OverflowError) as exc:
+        raise AppError(422, "validation_error", "invalid calendar month") from exc
+
+    projects = (
+        db.scalars(
+            select(Project).where(Project.owner_id == user.id, Project.status != "archived")
+        ).all()
+    )
+    items: list[ProjectMilestone] = []
+    for p in projects:
+        due_label = (
+            "최종 업로드일"
+            if p.job_type == "video"
+            else "최종 원고 납품일"
+            if p.job_type == "writing"
+            else "업무 종료일"
+            if p.job_type == "marketing"
+            else "최종 납기"
+        )
+        candidates: tuple[tuple[Literal["contract", "draft", "due", "payment"], str, date | None], ...] = (
+            ("contract", "계약일", p.contract_effective_date),
+            ("draft", "초안 전달일", None if p.draft_delivery_exempt else p.draft_delivery_date),
+            ("due", due_label, p.due_date),
+            ("payment", "대금 지급 예정일", p.payment_expected_date),
+        )
+        for kind, label, day_val in candidates:
+            if day_val is not None and start <= day_val < end:
+                items.append(
+                    ProjectMilestone(
+                        project_id=p.id,
+                        project_name=p.name,
+                        date=day_val,
+                        label=label,
+                        kind=kind,
+                    )
+                )
+    return sorted(items, key=lambda item: (item.date, item.project_name, item.kind))

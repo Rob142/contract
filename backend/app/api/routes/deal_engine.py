@@ -20,6 +20,7 @@ from app.db.models import (
     ChangeProposal,
     ClientDelivery,
     ClientDeliveryVersion,
+    ClientProjectLink,
     ClientProjectMember,
     ClientReviewEvent,
     Invoice,
@@ -49,7 +50,7 @@ from app.schemas.deal_engine import (
     RevisionChangeIn,
     ScopeRatePlanIn,
 )
-from app.services.client_service import project_access, require_manager
+from app.services.client_service import project_access, project_grant, require_manager
 from app.services.deal_engine import (
     active_scope,
     apply_change_proposal_acceptance,
@@ -69,6 +70,12 @@ Db = Session
 def _next_seq(db: Db, model: type[Any], project_id: UUID) -> int:
     last = db.scalar(select(func.max(model.seq)).where(model.project_id == project_id))
     return int(last or 0) + 1
+
+
+def _require_material_or_change_access(db: Db, link: ClientProjectLink | None, user_id: UUID) -> None:
+    grant = project_grant(db, link.id, user_id) if link else None
+    if grant is None or not (grant.can_manage or grant.can_terms):
+        raise AppError(403, "terms_permission_required", "자료 제출이나 변경 제안 권한이 필요합니다.")
 
 
 @router.get("/{pid}/engine")
@@ -163,9 +170,10 @@ def submit_material(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """R2: Client submits requested material; does NOT mark sufficiency automatically."""
-    p, _, _ = project_access(db, pid, user.id, write=True)
+    p, link, _ = project_access(db, pid, user.id, write=True)
     if p.owner_id == user.id:
         raise AppError(403, "client_only", "고객 참여자가 자료를 제출하는 단계입니다.")
+    _require_material_or_change_access(db, link, user.id)
     ob = db.scalar(
         select(ProjectObligation)
         .where(ProjectObligation.id == oid, ProjectObligation.project_id == p.id)
@@ -200,9 +208,21 @@ def confirm_material(
     )
     if ob is None or ob.kind != "material":
         raise not_found("obligation")
-    ob.status = body.decision
+    decision_prefix = "판정: "
+    decision_separator = f" | {decision_prefix}"
+    client_note = ob.material_note
+    if ob.status in ("sufficient", "needs_more"):
+        client_note = (
+            "" if client_note.startswith(decision_prefix) else client_note.partition(decision_separator)[0]
+        )
+    ob.material_note = client_note
     if body.note:
-        ob.material_note = body.note
+        ob.material_note = (
+            f"{client_note}{decision_separator}{body.note}"
+            if client_note
+            else f"{decision_prefix}{body.note}"
+        )
+    ob.status = body.decision
     ob.decided_by = user.id
     ob.decided_at = now_utc()
     db.commit()
@@ -300,8 +320,10 @@ def create_change_proposal(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """R5: Create a unified Change Order anchored to the current active ScopeVersion."""
-    p, _, _ = project_access(db, pid, user.id, write=True)
-    db.scalar(select(Project).where(Project.id == p.id).with_for_update())
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
+    p, link, _ = project_access(db, pid, user.id, write=True)
+    if p.owner_id != user.id:
+        _require_material_or_change_access(db, link, user.id)
     sv = ensure_baseline_scope(db, p, user.id)
     base_id = body.base_scope_version_id or sv.id
     if base_id != sv.id:
@@ -726,6 +748,8 @@ def update_member_permissions(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """B2/C2: Update 4-permission split (review / terms / finance / approver) on a project member."""
+    # Serialize with project member grants and approval decisions.
+    db.scalar(select(Project).where(Project.id == pid).with_for_update())
     link = require_manager(db, pid, user.id)
     grant = db.scalar(
         select(ClientProjectMember)
@@ -734,13 +758,17 @@ def update_member_permissions(
     )
     if grant is None:
         raise not_found("member")
+    if link.approver_id == uid and (not body.can_review or not body.can_terms):
+        raise conflict(
+            "approver_permission_locked",
+            "최종 승인자는 검수·조건 합의 권한을 해제할 수 없습니다. "
+            "먼저 다른 담당자로 최종 승인자를 변경하세요.",
+        )
     grant.can_finance = body.can_finance
     grant.can_review = body.can_review or body.approver
     grant.can_terms = body.can_terms or body.approver
     if body.approver:
         link.approver_id = uid
-    elif link.approver_id == uid and not body.can_review:
-        link.approver_id = None
     record_audit(
         db,
         actor_id=user.id,

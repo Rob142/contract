@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.common import AggregatedWon, Hours, JobType, Won
+from app.schemas.projects import ProjectJobDetails
 
 ItemKind = Literal["payment_stage", "task", "hourly", "extra"]
 InvoiceStatus = Literal["draft", "issued", "cancelled"]
@@ -64,6 +65,13 @@ class ProjectFromContract(BaseModel):
     job_type: JobType
     start_date: date | None = None
     due_date: date | None = None
+    contract_effective_date: date | None = None
+    draft_delivery_date: date | None = None
+    draft_delivery_exempt: bool | None = None
+    payment_expected_date: date | None = None
+    deliverables_summary: str | None = Field(default=None, max_length=500)
+    usage_scope: str | None = Field(default=None, max_length=500)
+    job_details: ProjectJobDetails | None = None
     contract_amount: Won
     payment_terms: list[PaymentTermIn] = Field(min_length=1, max_length=10)
     tasks: list[TaskDraftIn] = Field(default_factory=list, max_length=50)
@@ -81,6 +89,10 @@ class ProjectFromContract(BaseModel):
             raise ValueError("provide exactly one of client_id or new_client_name")
         if self.start_date and self.due_date and self.due_date < self.start_date:
             raise ValueError("due_date must be on or after start_date")
+        if self.draft_delivery_exempt and self.draft_delivery_date:
+            raise ValueError("draft delivery date must be empty when exempt")
+        if self.draft_delivery_date and self.due_date and self.draft_delivery_date > self.due_date:
+            raise ValueError("draft delivery date must be on or before due date")
         return self
 
 

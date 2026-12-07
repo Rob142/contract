@@ -12,13 +12,71 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.clock import today
 from app.core.errors import AppError
-from app.db.models import Attachment, Project, StoredFile, User
+from app.db.models import Attachment, PaymentTerm, Project, StoredFile, User
 from app.db.session import get_db
-from app.schemas.settlement import EvidenceDoc, MonthDetail, MonthlyIncome, MonthlyIncomeOut, MonthProject
+from app.schemas.common import JobType
+from app.schemas.settlement import (
+    EvidenceDoc,
+    MonthDetail,
+    MonthlyIncome,
+    MonthlyIncomeOut,
+    MonthProject,
+    PaymentScheduleItem,
+)
 
 router = APIRouter(prefix="/settlement", tags=["settlement"])
 
 MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+@router.get("/payment-schedule", response_model=list[PaymentScheduleItem])
+def payment_schedule(
+    job_type: JobType | None = Query(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[PaymentScheduleItem]:
+    """모든 직군의 계약상 대금 지급 예정일을 조회한다. 실제 입금 내역과는 별도 지표다."""
+    stmt = (
+        select(
+            Project.id,
+            Project.name,
+            Project.job_type,
+            Project.payment_expected_date,
+            Project.contract_amount,
+            Project.contract_version_id,
+        )
+        .where(
+            Project.owner_id == user.id,
+            Project.status != "archived",
+            Project.payment_expected_date.is_not(None),
+        )
+        .order_by(Project.payment_expected_date, Project.name)
+    )
+    if job_type is not None:
+        stmt = stmt.where(Project.job_type == job_type)
+    rows = db.execute(stmt).all()
+    version_ids = [r.contract_version_id for r in rows if r.contract_version_id is not None]
+    versions_with_terms: set[UUID] = set()
+    if version_ids:
+        versions_with_terms = set(
+            db.scalars(
+                select(PaymentTerm.contract_version_id)
+                .where(PaymentTerm.contract_version_id.in_(version_ids))
+                .distinct()
+            ).all()
+        )
+    return [
+        PaymentScheduleItem(
+            project_id=r.id,
+            name=r.name,
+            job_type=r.job_type,  # type: ignore[arg-type]
+            payment_expected_date=r.payment_expected_date,
+            contract_amount=r.contract_amount,
+            has_payment_terms=r.contract_version_id in versions_with_terms,
+        )
+        for r in rows
+        if r.payment_expected_date is not None
+    ]
 
 
 def _month_start(value: str) -> date:

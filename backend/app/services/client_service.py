@@ -40,6 +40,14 @@ def member(db: Session, workspace_id: UUID, user_id: UUID, manage: bool = False)
     return row
 
 
+def project_grant(db: Session, link_id: UUID, user_id: UUID) -> ClientProjectMember | None:
+    return db.scalar(
+        select(ClientProjectMember).where(
+            ClientProjectMember.link_id == link_id, ClientProjectMember.user_id == user_id
+        )
+    )
+
+
 def project_access(
     db: Session, project_id: UUID, user_id: UUID, write: bool = False, finance: bool = False
 ) -> tuple[Project, ClientProjectLink | None, WorkspaceMember | None]:
@@ -56,11 +64,7 @@ def project_access(
     if link is None:
         raise not_found("project")
     m = member(db, link.workspace_id, user_id)
-    grant = db.scalar(
-        select(ClientProjectMember).where(
-            ClientProjectMember.link_id == link.id, ClientProjectMember.user_id == user_id
-        )
-    )
+    grant = project_grant(db, link.id, user_id)
     if grant is None or (write and m.role == "viewer") or (finance and not grant.can_finance):
         raise not_found("project")
     return project, link, m
@@ -139,15 +143,7 @@ def versions_out(db: Session, project_id: UUID) -> list[dict[str, Any]]:
 def project_out(db: Session, project_id: UUID, user_id: UUID) -> dict[str, Any]:
     p, link, m = project_access(db, project_id, user_id)
     owner = p.owner_id == user_id
-    grant = (
-        db.scalar(
-            select(ClientProjectMember).where(
-                ClientProjectMember.link_id == link.id, ClientProjectMember.user_id == user_id
-            )
-        )
-        if link
-        else None
-    )
+    grant = project_grant(db, link.id, user_id) if link else None
     finance = owner or bool(grant and grant.can_finance)
     tasks = list(
         db.scalars(select(Task).where(Task.project_id == p.id).order_by(Task.due_date, Task.position))
@@ -202,9 +198,25 @@ def project_out(db: Session, project_id: UUID, user_id: UUID) -> dict[str, Any]:
         workspace_id=link.workspace_id if link else None,
         workspace_name=required(db, Workspace, link.workspace_id).name if link else None,
         approver_id=link.approver_id if link else None,
-        can_manage=bool(m and m.role in ("owner", "admin")),
+        can_manage=bool(m and m.role in ("owner", "admin") and grant and grant.can_manage),
         can_write=bool(owner or (m and m.role != "viewer")),
         can_approve=bool(link and link.approver_id == user_id and m and m.role != "viewer"),
+        can_review=bool(
+            not owner
+            and link
+            and grant
+            and m
+            and m.role != "viewer"
+            and (grant.can_review or link.approver_id == user_id)
+        ),
+        can_terms=bool(
+            not owner
+            and link
+            and grant
+            and m
+            and m.role != "viewer"
+            and (grant.can_terms or link.approver_id == user_id)
+        ),
         can_finance=finance,
         contract_amount=str(p.contract_amount) if finance else None,
         freelancer_name=required(db, User, p.owner_id).name,
@@ -261,8 +273,16 @@ def project_out(db: Session, project_id: UUID, user_id: UUID) -> dict[str, Any]:
 
 
 def require_manager(db: Session, project_id: UUID, user_id: UUID) -> ClientProjectLink:
-    p, link, m = project_access(db, project_id, user_id, write=True)
+    try:
+        _, link, m = project_access(db, project_id, user_id, write=True)
+    except AppError as exc:
+        if exc.status_code == 404:
+            raise not_found("project") from exc
+        raise
     if link is None or m is None or m.role not in ("owner", "admin"):
+        raise not_found("project")
+    grant = project_grant(db, link.id, user_id)
+    if grant is None or not grant.can_manage:
         raise not_found("project")
     return link
 

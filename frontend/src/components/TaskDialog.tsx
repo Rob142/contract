@@ -14,6 +14,7 @@ import {
   type TaskStatus,
 } from '../api/projects'
 import { addDaysIso, formatFullDate, localDateOf } from '../lib/format'
+import { showToast } from '../lib/toast'
 import { Dialog, confirmDiscard } from './Dialog'
 import { SelectField, TextField } from './Field'
 
@@ -89,7 +90,12 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
         shift_dependents: Boolean(shiftDependents && dueShift && !hasShootBasedDependent),
         version: task.version,
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: () => {
+          showToast('작업을 저장했어요.')
+          onClose()
+        },
+      },
     )
   }
 
@@ -108,7 +114,16 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
         type="button"
         className="btn btn-danger-text"
         disabled={remove.isPending}
-        onClick={() => (confirmDelete ? remove.mutate(task.id, { onSuccess: onClose }) : setConfirmDelete(true))}
+        onClick={() =>
+          confirmDelete
+            ? remove.mutate(task.id, {
+                onSuccess: () => {
+                  showToast('작업을 삭제했어요.', { tone: 'info' })
+                  onClose()
+                },
+              })
+            : setConfirmDelete(true)
+        }
       >
         {confirmDelete ? '정말 삭제할까요?' : '작업 삭제'}
       </button>
@@ -123,7 +138,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
   )
 
   return (
-    <Dialog open onClose={close} title="작업 상세" footer={footer}>
+    <Dialog open onClose={close} title="작업 상세" variant="drawer" footer={footer}>
       <form id="task-form" className="form-grid" onSubmit={onSave} noValidate>
         <TextField
           label="작업명"

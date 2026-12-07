@@ -145,7 +145,12 @@ def test_invites_wrong_recipient_expired_reused_revoked(client):
     i = post(a, f"/workspaces/{w}/invitations", dict(email="b@example.com"))
     assert x.post(P + "/invitations/accept", json=dict(token=i["token"])).status_code == 404
     post(b, "/invitations/accept", dict(token=i["token"]))
-    assert b.post(P + "/invitations/accept", json=dict(token=i["token"])).status_code == 404
+    # D1: Same acceptor retrying while still a member gets idempotent receipt; other users get 404
+    retry = b.post(P + "/invitations/accept", json=dict(token=i["token"]))
+    assert retry.status_code == 200
+    assert retry.json()["already_accepted"] is True
+    assert retry.json()["workspace_id"] == w
+    assert x.post(P + "/invitations/accept", json=dict(token=i["token"])).status_code == 404
     i = post(a, f"/workspaces/{w}/invitations", dict(email="b@example.com"))
     with get_sessionmaker()() as db:
         inv = db.get(ClientInvitation, UUID(i["id"]))

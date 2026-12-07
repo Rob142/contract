@@ -42,11 +42,40 @@ class User(TimestampMixin, Base):
     issuer_name: Mapped[str | None] = mapped_column(Text)
     issuer_display_name: Mapped[str | None] = mapped_column(Text)
     issuer_contact: Mapped[str | None] = mapped_column(Text)
+    issuer_email: Mapped[str | None] = mapped_column(Text)
+    issuer_phone: Mapped[str | None] = mapped_column(Text)
     bank_name: Mapped[str | None] = mapped_column(Text)
     bank_account: Mapped[str | None] = mapped_column(Text)
+    bank_account_holder: Mapped[str | None] = mapped_column(Text)
+    profile_urls: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    resident_number_encrypted: Mapped[str | None] = mapped_column(Text)
     email_verified_at: Mapped[datetime | None]
     verified_email: Mapped[str | None] = mapped_column(Text)
     terms_agreed_at: Mapped[datetime]
+
+    def _decrypted_resident_number(self) -> str | None:
+        if not self.resident_number_encrypted:
+            return None
+        from app.core.security import decrypt_secret
+
+        value = decrypt_secret(self.resident_number_encrypted)
+        if value and len(value) == 13 and value.isdigit():
+            return value
+        return None
+
+    @property
+    def has_resident_number(self) -> bool:
+        return bool(self.resident_number_encrypted)
+
+    @property
+    def resident_first_six(self) -> str | None:
+        number = self._decrypted_resident_number()
+        return number[:6] if number else None
+
+    @property
+    def resident_seventh(self) -> str | None:
+        number = self._decrypted_resident_number()
+        return number[6] if number else None
 
     @property
     def email_verified(self) -> bool:
@@ -167,6 +196,13 @@ class Project(TimestampMixin, Base):
     specialty: Mapped[str | None] = mapped_column(Text)
     start_date: Mapped[date | None]
     due_date: Mapped[date | None]
+    contract_effective_date: Mapped[date | None]
+    draft_delivery_date: Mapped[date | None]
+    draft_delivery_exempt: Mapped[bool | None]
+    payment_expected_date: Mapped[date | None]
+    deliverables_summary: Mapped[str | None] = mapped_column(Text)
+    usage_scope: Mapped[str | None] = mapped_column(Text)
+    job_details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     contract_amount: Mapped[Decimal] = mapped_column(Numeric(14, 0), server_default="0")
     currency: Mapped[str] = mapped_column(Text, server_default="KRW")
     status: Mapped[str] = mapped_column(Text, server_default="active")
@@ -728,6 +764,7 @@ class ClientProjectMember(Base):
     can_finance: Mapped[bool] = mapped_column(server_default="false")
     can_review: Mapped[bool] = mapped_column(server_default="false")
     can_terms: Mapped[bool] = mapped_column(server_default="false")
+    can_manage: Mapped[bool] = mapped_column(server_default="true")
 
 
 class ClientInvitation(Base):
@@ -739,6 +776,7 @@ class ClientInvitation(Base):
     email: Mapped[str] = mapped_column(Text)
     role: Mapped[str] = mapped_column(Text)
     invite_kind: Mapped[str] = mapped_column(Text, server_default="workspace_membership")
+    grant_can_review: Mapped[bool] = mapped_column(server_default="false")
     accepted_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     accepted_workspace_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("workspaces.id", ondelete="SET NULL")
@@ -916,6 +954,9 @@ class ProjectCalendarEvent(Base):
     responded_at: Mapped[datetime | None]
     supersedes_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project_calendar_events.id"))
     source_task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
+    source_obligation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project_obligations.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -1074,6 +1115,10 @@ class AiDraft(Base):
     )
     status: Mapped[str] = mapped_column(Text, server_default="suggested")
     mode: Mapped[str] = mapped_column(Text, server_default="rule_fallback")
+    model_id: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    estimated_cost_krw: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
     summary: Mapped[str] = mapped_column(Text, server_default="")
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
     citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)

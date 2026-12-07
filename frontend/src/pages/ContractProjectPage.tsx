@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import type { JobType } from '../api/auth'
+import { useMe, type JobType } from '../api/auth'
 import { ApiError } from '../api/client'
 import { useCreateProjectFromContract, useProjectDraft, type ProjectDraft } from '../api/invoices'
 import { messageOf } from '../api/messages'
 import { useClients, useProjects } from '../api/projects'
 import { AmountField } from '../components/AmountField'
+import { CREATION_JOB_TYPE_HINT, CREATION_JOB_TYPE_OPTIONS, DefaultJobTypeCheckbox, useSaveDefaultJobType } from '../components/CreationJobType'
 import { SelectField, TextField } from '../components/Field'
 import { LoadError, Loading } from '../components/ui'
 import {
@@ -16,13 +17,19 @@ import {
   STAGE_OPTIONS,
   type Stage,
 } from '../lib/contractReview'
-import { formatWon, JOB_TYPE_LABELS, normalizeAmountDigits } from '../lib/format'
+import { formatWon, normalizeAmountDigits } from '../lib/format'
+import {
+  deliverablesLabelForJob,
+  deliverablesPlaceholderForJob,
+  dueLabelForJob,
+  usageScopeLabelForJob,
+  usageScopePlaceholderForJob,
+} from '../lib/jobProjectMeta'
 import { newIdempotencyKey } from '../lib/idempotency'
 import { parseWonBigInt } from '../lib/invoiceCalc'
 import { forgetLinkTarget, recallLinkTarget } from '../lib/linkTarget'
 
 const NEW_CLIENT = '__new__'
-const JOB_OPTIONS = Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label }))
 
 type Term = { stage: Stage; label: string; amount: string; requirement: string }
 type TaskRow = { title: string; label: string; due_date: string }
@@ -37,6 +44,9 @@ function normalizeDraftAmount(raw: string | null | undefined): string {
 function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId: string; draft: ProjectDraft; initialProjectId: string }) {
   const navigate = useNavigate()
   const clients = useClients()
+  const me = useMe()
+  const defaultJob = useSaveDefaultJobType()
+  const [saveAsDefault, setSaveAsDefault] = useState(false)
   const projects = useProjects('all')
   // 계약서가 없는 프로젝트는 연결, 있는 프로젝트는 교체 (청구 전일 때만 서버가 허용)
   const linkable = (projects.data?.items ?? []).filter((p) => p.status !== 'archived')
@@ -51,9 +61,15 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
   const [name, setName] = useState(draft.name)
   const [clientChoice, setClientChoice] = useState(draft.client_id ?? '')
   const [newClientName, setNewClientName] = useState('')
-  const [jobType, setJobType] = useState<JobType>(draft.job_type)
+  const [jobType, setJobType] = useState<JobType | ''>(draft.job_type)
   const [startDate, setStartDate] = useState(draft.start_date ?? '')
   const [dueDate, setDueDate] = useState(draft.due_date ?? '')
+  const [contractEffectiveDate, setContractEffectiveDate] = useState('')
+  const [draftDeliveryDate, setDraftDeliveryDate] = useState('')
+  const [draftDeliveryExempt, setDraftDeliveryExempt] = useState(false)
+  const [paymentExpectedDate, setPaymentExpectedDate] = useState('')
+  const [deliverablesSummary, setDeliverablesSummary] = useState('')
+  const [usageScope, setUsageScope] = useState('')
   const [amount, setAmount] = useState(() => normalizeDraftAmount(draft.contract_amount))
   const [terms, setTerms] = useState<Term[]>(() =>
     draft.payment_terms.map((t) => ({
@@ -65,6 +81,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
   )
   const [tasks, setTasks] = useState<TaskRow[]>(() => draft.tasks.map((t) => ({ title: t.title, label: t.label ?? '', due_date: t.due_date ?? '' })))
   const [termsChecked, setTermsChecked] = useState(false)
+  const [singlePayment, setSinglePayment] = useState(false)
 
   // 프로젝트 화면에서 넘어온 경우: 목록을 받은 뒤 한 번만 그 프로젝트 값으로 채운다
   const [prefilled, setPrefilled] = useState(!initialProjectId)
@@ -110,14 +127,16 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
     terms,
     termsChecked,
   })
+  if (!jobType) problems.push({ message: CREATION_JOB_TYPE_HINT, targetId: 'project-job-type' })
   const valid = problems.length === 0
+  const saving = create.isPending || defaultJob.isPending
 
   const setTerm = (i: number, patch: Partial<Term>) => setTerms((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)))
   const setTask = (i: number, patch: Partial<TaskRow>) => setTasks((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)))
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!valid) return
+    if (!valid || !jobType || saving) return
     create.mutate(
       {
         idempotencyKey,
@@ -132,6 +151,12 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
           job_type: jobType,
           start_date: startDate || null,
           due_date: dueDate || null,
+          contract_effective_date: contractEffectiveDate || null,
+          draft_delivery_date: (jobType === 'video' || jobType === 'writing') && !draftDeliveryExempt ? draftDeliveryDate || null : null,
+          draft_delivery_exempt: jobType === 'video' || jobType === 'writing' ? draftDeliveryExempt : null,
+          payment_expected_date: paymentExpectedDate || null,
+          deliverables_summary: deliverablesSummary.trim() || null,
+          usage_scope: usageScope.trim() || null,
           contract_amount: amount || '0',
           payment_terms: terms.map((t) => ({
             stage: t.stage,
@@ -145,9 +170,10 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
         },
       },
       {
-        onSuccess: (project) => {
+        onSuccess: async (project) => {
+          const state = await defaultJob.save(!linking && saveAsDefault && me.data?.job_type === null && jobType)
           forgetLinkTarget(contractId)
-          navigate(`/projects/${project.id}`, { replace: true })
+          navigate(`/projects/${project.id}`, { replace: true, state })
         },
       },
     )
@@ -183,8 +209,8 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
           <Link to={`/contracts/${contractId}`} className="btn btn-secondary">
             취소
           </Link>
-          <button type="submit" className="btn btn-primary" disabled={!valid || create.isPending}>
-            {create.isPending
+          <button type="submit" className="btn btn-primary" disabled={!valid || saving}>
+            {saving
               ? '저장 중…'
               : replacing
                 ? '확인하고 계약서 교체'
@@ -313,11 +339,12 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                   )}
                 </div>
               )}
-              <SelectField label="직업군" options={JOB_OPTIONS} value={jobType} onChange={(e) => setJobType(e.target.value as JobType)} />
+              <SelectField id="project-job-type" label="직업군" options={CREATION_JOB_TYPE_OPTIONS} value={jobType} onChange={(e) => setJobType(e.target.value as JobType | '')} hint={!jobType ? CREATION_JOB_TYPE_HINT : undefined} required />
+              {!linking && me.data?.job_type === null && <DefaultJobTypeCheckbox checked={saveAsDefault} onChange={setSaveAsDefault} />}
               <TextField label="시작일" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
               <TextField
                 id="project-due-date"
-                label="최종 납기"
+                label={dueLabelForJob(jobType)}
                 type="date"
                 value={dueDate}
                 min={startDate || undefined}
@@ -325,6 +352,52 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                 error={datesOk ? undefined : '시작일보다 빠를 수 없어요.'}
               />
               <AmountField label="계약 금액" value={amount} onChange={setAmount} fieldClassName="span-2" />
+              <details className="span-2 job-details-fold">
+                <summary>세부 계약 일정 · 산출물 정보 추가 (선택)</summary>
+                <div className="form-grid" style={{ marginTop: 12 }}>
+                  <TextField label="계약 효력 시작일 (선택)" type="date" value={contractEffectiveDate} onChange={(e) => setContractEffectiveDate(e.target.value)} />
+                  <TextField label="대금 지급 예정일 (선택)" type="date" value={paymentExpectedDate} onChange={(e) => setPaymentExpectedDate(e.target.value)} />
+                  {(jobType === 'video' || jobType === 'writing') && (
+                    <>
+                      <TextField
+                        label="초안 전달일 (선택)"
+                        type="date"
+                        value={draftDeliveryExempt ? '' : draftDeliveryDate}
+                        disabled={draftDeliveryExempt}
+                        onChange={(e) => setDraftDeliveryDate(e.target.value)}
+                      />
+                      <label className="checkbox" style={{ alignSelf: 'center', marginTop: 12 }}>
+                        <input
+                          type="checkbox"
+                          checked={draftDeliveryExempt}
+                          onChange={(e) => {
+                            const checked = e.target.checked
+                            setDraftDeliveryExempt(checked)
+                            if (checked) setDraftDeliveryDate('')
+                          }}
+                        />
+                        <span>초안 전달 의무 없음</span>
+                      </label>
+                    </>
+                  )}
+                  <TextField
+                    label={deliverablesLabelForJob(jobType)}
+                    placeholder={deliverablesPlaceholderForJob(jobType)}
+                    value={deliverablesSummary}
+                    onChange={(e) => setDeliverablesSummary(e.target.value)}
+                    maxLength={500}
+                    fieldClassName="span-2"
+                  />
+                  <TextField
+                    label={usageScopeLabelForJob(jobType)}
+                    placeholder={usageScopePlaceholderForJob(jobType)}
+                    value={usageScope}
+                    onChange={(e) => setUsageScope(e.target.value)}
+                    maxLength={500}
+                    fieldClassName="span-2"
+                  />
+                </div>
+              </details>
             </div>
           </section>
 
@@ -376,68 +449,114 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
             </h2>
             {draft.payment_terms_text && <p className="muted small">계약서: {draft.payment_terms_text}</p>}
             {parseWonBigInt(amount) > 0n && (
-              <div className="row" style={{ flexWrap: 'wrap', gap: 6, margin: '8px 0 12px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setTerms(splitContractTerms(amount, '50_50'))}
-                >
-                  50% / 50% 자동 분할
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setTerms(splitContractTerms(amount, '30_30_40'))}
-                >
-                  30% / 30% / 40%
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setTerms(splitContractTerms(amount, '100'))}
-                >
-                  완료 후 100%
-                </button>
-              </div>
+              <>
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6, margin: '8px 0 6px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setSinglePayment(false)
+                      setTerms(splitContractTerms(amount, '50_50'))
+                    }}
+                  >
+                    선금 + 잔금
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setSinglePayment(false)
+                      setTerms(splitContractTerms(amount, '30_30_40'))
+                    }}
+                  >
+                    선금 + 중도금 + 잔금
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setSinglePayment(true)
+                      setTerms(splitContractTerms(amount, '100'))
+                    }}
+                  >
+                    완료 후 일시 지급
+                  </button>
+                </div>
+                <p className="field-hint" style={{ marginBottom: 10 }}>
+                  선택하면 금액이 자동으로 입력돼요. 계약 내용에 맞게 수정해 주세요.
+                </p>
+              </>
             )}
             <datalist id="payment-requirements">
               <option value="계약 체결 후" /><option value="착수 전" /><option value="중간 결과물 승인 후" /><option value="최종 검수 완료 후" /><option value="납품 후 7일 이내" /><option value="납품 후 30일 이내" />
             </datalist>
             <p className="field-hint">지급 요건은 목록에서 고르거나 직접 입력할 수 있어요.</p>
             <ul className="term-rows">
-              {terms.map((t, i) => (
-                <li key={i}>
-                  <div className="term-row-head">
-                    <select className="input input-sm" aria-label="지급 단계" value={t.stage} onChange={(e) => setTerm(i, { stage: e.target.value as Stage })}>
-                      {STAGE_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input id={`term-label-${i}`} className="input input-sm" aria-label="단계 이름" value={t.label} maxLength={50} onChange={(e) => setTerm(i, { label: e.target.value })} />
-                    {terms.length > 1 && (
-                      <button type="button" className="icon-button" aria-label="단계 삭제" onClick={() => setTerms((ts) => ts.filter((_, j) => j !== i))}>
-                        ×
-                      </button>
+              {terms.map((t, i) => {
+                const stageName = STAGE_OPTIONS.find((option) => option.value === t.stage)?.label ?? ''
+                const showLabel = t.stage === 'other' || t.label !== stageName
+                return (
+                  <li key={i}>
+                    {!singlePayment && (
+                      <div className={showLabel ? 'term-row-head' : 'term-row-head is-standard'}>
+                        <select
+                          className="input input-sm"
+                          aria-label="지급 단계"
+                          value={t.stage}
+                          onChange={(e) => {
+                            const stage = e.target.value as Stage
+                            const label =
+                              stage === 'other'
+                                ? showLabel
+                                  ? t.label
+                                  : ''
+                                : (STAGE_OPTIONS.find((option) => option.value === stage)?.label ?? '')
+                            setTerm(i, { stage, label })
+                          }}
+                        >
+                          {STAGE_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                        {showLabel && (
+                          <input
+                            id={`term-label-${i}`}
+                            className="input input-sm"
+                            aria-label="단계 이름"
+                            value={t.label}
+                            maxLength={50}
+                            onChange={(e) => setTerm(i, { label: e.target.value })}
+                          />
+                        )}
+                        {terms.length > 1 && (
+                          <button type="button" className="icon-button" aria-label="단계 삭제" onClick={() => setTerms((ts) => ts.filter((_, j) => j !== i))}>
+                            ×
+                          </button>
+                        )}
+                      </div>
                     )}
-                  </div>
-                  <AmountField id={`term-amount-${i}`} label="금액" value={t.amount} onChange={(v) => setTerm(i, { amount: v })} />
-                  <TextField
-                    label="지급 요건"
-                    list="payment-requirements"
-                    placeholder="예: 검수 완료 후"
-                    value={t.requirement}
-                    maxLength={200}
-                    onChange={(e) => setTerm(i, { requirement: e.target.value })}
-                  />
-                </li>
-              ))}
+                    <AmountField id={`term-amount-${i}`} label="금액" value={t.amount} onChange={(v) => setTerm(i, { amount: v })} />
+                    <TextField
+                      label="지급 요건"
+                      list="payment-requirements"
+                      placeholder="예: 검수 완료 후"
+                      value={t.requirement}
+                      maxLength={200}
+                      onChange={(e) => setTerm(i, { requirement: e.target.value })}
+                    />
+                  </li>
+                )
+              })}
             </ul>
             <button
               type="button"
               className="link-button"
-              onClick={() => setTerms((ts) => [...ts, { stage: 'other', label: '', amount: '', requirement: '' }])}
+              onClick={() => {
+                setSinglePayment(false)
+                setTerms((ts) => [...ts, { stage: 'other', label: '', amount: '', requirement: '' }])
+              }}
             >
               + 단계 추가
             </button>

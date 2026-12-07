@@ -135,18 +135,65 @@ def allocated_by_task(db: Session, task_ids: Sequence[UUID]) -> dict[UUID, Decim
     return {task_id: total for task_id, total in rows}
 
 
+def _extra_quote_totals(
+    db: Session, quote_ids: Sequence[UUID], statuses: tuple[str, ...]
+) -> dict[tuple[UUID, str], Decimal]:
+    if not quote_ids:
+        return {}
+    # Both invoice entry points charge the same quote, once per line even when both IDs are stored.
+    quote_id = func.coalesce(BillingEntitlement.extra_quote_id, InvoiceItem.extra_quote_id)
+    rows = db.execute(
+        select(quote_id, Invoice.status, func.sum(InvoiceItem.amount))
+        .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
+        .outerjoin(BillingEntitlement, BillingEntitlement.id == InvoiceItem.entitlement_id)
+        .join(ExtraQuote, (ExtraQuote.id == quote_id) & (ExtraQuote.project_id == Invoice.project_id))
+        .where(quote_id.in_(quote_ids), Invoice.status.in_(statuses))
+        .group_by(quote_id, Invoice.status)
+    ).all()
+    return {(qid, status): total for qid, status, total in rows}
+
+
 def allocated_by_extra_quote(
     db: Session, quote_ids: Sequence[UUID], statuses: tuple[str, ...] = ("issued",)
 ) -> dict[UUID, Decimal]:
+    amounts: dict[UUID, Decimal] = {}
+    for (quote_id, _), total in _extra_quote_totals(db, quote_ids, statuses).items():
+        amounts[quote_id] = amounts.get(quote_id, Decimal(0)) + total
+    return amounts
+
+
+def _extra_quote_limits(db: Session, project_id: UUID, quote_ids: Sequence[UUID]) -> dict[UUID, Decimal]:
     if not quote_ids:
         return {}
+    # A linked entitlement can reflect a later decision about an external amount conflict.
     rows = db.execute(
-        select(InvoiceItem.extra_quote_id, func.sum(InvoiceItem.amount))
-        .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
-        .where(InvoiceItem.extra_quote_id.in_(quote_ids), Invoice.status.in_(statuses))
-        .group_by(InvoiceItem.extra_quote_id)
-    ).all()
-    return {qid: total for qid, total in rows if qid is not None}
+        select(BillingEntitlement.extra_quote_id, func.min(BillingEntitlement.amount))
+        .where(BillingEntitlement.project_id == project_id, BillingEntitlement.extra_quote_id.in_(quote_ids))
+        .group_by(BillingEntitlement.extra_quote_id)
+    )
+    return {qid: limit for qid, limit in rows if qid is not None}
+
+
+def _entitlement_quote_ids(
+    db: Session, project_id: UUID, entitlement_ids: set[UUID]
+) -> dict[UUID, UUID | None]:
+    if not entitlement_ids:
+        return {}
+    rows = db.execute(
+        select(BillingEntitlement.id, BillingEntitlement.extra_quote_id).where(
+            BillingEntitlement.project_id == project_id, BillingEntitlement.id.in_(entitlement_ids)
+        )
+    )
+    quote_ids = {eid: qid for eid, qid in rows}
+    if len(quote_ids) != len(entitlement_ids):
+        raise AppError(422, "invalid_entitlement", "the billing entitlement does not belong to this project")
+    return quote_ids
+
+
+def _item_extra_quote_id(explicit_quote_id: UUID | None, linked_quote_id: UUID | None) -> UUID | None:
+    if explicit_quote_id is not None and linked_quote_id is not None and explicit_quote_id != linked_quote_id:
+        raise AppError(422, "invalid_extra_quote", "the extra quote does not match the billing entitlement")
+    return linked_quote_id or explicit_quote_id
 
 
 def project_terms(db: Session, project: Project, *, lock: bool = False) -> list[PaymentTerm]:
@@ -181,16 +228,8 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
         ).scalars()
     )
     quote_ids = [q.id for q in quotes]
-    quote_totals: dict[tuple[UUID, str], Decimal] = {}
-    if quote_ids:
-        for qid, status, total in db.execute(
-            select(InvoiceItem.extra_quote_id, Invoice.status, func.sum(InvoiceItem.amount))
-            .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
-            .where(InvoiceItem.extra_quote_id.in_(quote_ids), Invoice.status.in_(("draft", "issued")))
-            .group_by(InvoiceItem.extra_quote_id, Invoice.status)
-        ).all():
-            if qid is not None:
-                quote_totals[(qid, status)] = total
+    quote_totals = _extra_quote_totals(db, quote_ids, ("draft", "issued"))
+    quote_limits = _extra_quote_limits(db, project.id, quote_ids)
     accepted_quote_ids = (
         set(
             db.execute(
@@ -210,8 +249,14 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
         ).scalars()
     )
     ent_ids = [e.id for e in entitlements]
-    ent_issued = allocated_by_entitlement(db, ent_ids, ("issued",))
-    ent_drafted = allocated_by_entitlement(db, ent_ids, ("draft",))
+    ent_issued = allocated_by_entitlement(
+        db, ent_ids, ("issued",),
+        quote_amounts={qid: amount for (qid, status), amount in quote_totals.items() if status == "issued"},
+    )
+    ent_drafted = allocated_by_entitlement(
+        db, ent_ids, ("draft",),
+        quote_amounts={qid: amount for (qid, status), amount in quote_totals.items() if status == "draft"},
+    )
     ent_candidates = []
     for e in entitlements:
         c = compute_entitlement_eligibility(db, project, e, ent_issued=ent_issued, ent_drafted=ent_drafted)
@@ -266,7 +311,7 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
                 extra_quote_id=q.id,
                 title=q.title,
                 description=q.description,
-                amount=q.amount,
+                amount=quote_limits.get(q.id, q.amount),
                 billed_amount=quote_totals.get((q.id, "issued"), zero),
                 drafted_amount=quote_totals.get((q.id, "draft"), zero),
                 accepted=q.id in accepted_quote_ids,
@@ -293,18 +338,8 @@ def build_items(db: Session, project: Project, body: InvoiceIn) -> tuple[list[In
         if task_ids
         else {}
     )
-    extra_quote_ids = {i.extra_quote_id for i in body.items if i.extra_quote_id}
-    extra_quotes = (
-        {
-            q.id: q
-            for q in db.execute(
-                select(ExtraQuote).where(
-                    ExtraQuote.id.in_(extra_quote_ids), ExtraQuote.project_id == project.id
-                )
-            ).scalars()
-        }
-        if extra_quote_ids
-        else {}
+    entitlement_quotes = _entitlement_quote_ids(
+        db, project.id, {i.entitlement_id for i in body.items if i.entitlement_id is not None}
     )
     now = now_utc()
     items: list[InvoiceItem] = []
@@ -334,15 +369,12 @@ def build_items(db: Session, project: Project, body: InvoiceIn) -> tuple[list[In
                         422, "task_hours_missing", "record confirmed hours and rate on the task first"
                     )
                 quantity, unit_price = task.hours, task.hourly_rate
-        elif item.kind == "extra" and item.extra_quote_id is not None:
-            if item.extra_quote_id not in extra_quotes:
-                raise AppError(422, "invalid_extra_quote", "the extra quote does not belong to this project")
-
         amount = to_won(quantity * unit_price)
-        if item.kind == "extra" and item.extra_quote_id is not None:
-            requested_quotes[item.extra_quote_id] = (
-                requested_quotes.get(item.extra_quote_id, Decimal(0)) + amount
-            )
+        quote_id = _item_extra_quote_id(
+            item.extra_quote_id, entitlement_quotes[item.entitlement_id] if item.entitlement_id else None
+        )
+        if quote_id is not None:
+            requested_quotes[quote_id] = requested_quotes.get(quote_id, Decimal(0)) + amount
         if item.kind in ("task", "hourly"):
             allocations.append(BillingAllocation(task_id=item.task_id, amount=amount))
 
@@ -366,16 +398,27 @@ def build_items(db: Session, project: Project, body: InvoiceIn) -> tuple[list[In
         )
 
     if requested_quotes:
-        quote_billed = allocated_by_extra_quote(db, list(requested_quotes), ("issued",))
+        quote_ids = list(requested_quotes)
+        extra_quotes = {
+            q.id: q
+            for q in db.scalars(
+                select(ExtraQuote).where(ExtraQuote.id.in_(quote_ids), ExtraQuote.project_id == project.id)
+            )
+        }
+        if len(extra_quotes) != len(quote_ids):
+            raise AppError(422, "invalid_extra_quote", "the extra quote does not belong to this project")
+        quote_billed = allocated_by_extra_quote(db, quote_ids)
+        quote_limits = _extra_quote_limits(db, project.id, quote_ids)
+        limits = {qid: quote_limits.get(qid, q.amount) for qid, q in extra_quotes.items()}
         over_quotes = [
             {
                 "extra_quote": extra_quotes[qid].title,
-                "limit": str(extra_quotes[qid].amount),
+                "limit": str(limits[qid]),
                 "already_billed": str(quote_billed.get(qid, Decimal(0))),
                 "requested": str(req),
             }
             for qid, req in requested_quotes.items()
-            if quote_billed.get(qid, Decimal(0)) + req > extra_quotes[qid].amount
+            if quote_billed.get(qid, Decimal(0)) + req > limits[qid]
         ]
         if over_quotes:
             raise conflict("over_billed", "this would bill an extra quote beyond its amount", over_quotes)
@@ -402,6 +445,9 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
     requested_quotes: dict[UUID, Decimal] = {}
     requested_entitlements: dict[UUID, Decimal] = {}
     quote_exception_reasons: dict[UUID, str | None] = {}
+    entitlement_quotes = _entitlement_quote_ids(
+        db, project.id, {i.entitlement_id for i in invoice.items if i.entitlement_id is not None}
+    )
     for item in invoice.items:
         if item.approval_version_id:
             approval_evidence(db, project.id, item.approval_version_id, current=True)
@@ -414,11 +460,12 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
                 requested_tasks[alloc.task_id] = (
                     requested_tasks.get(alloc.task_id, Decimal(0)) + alloc.amount
                 )
-        if item.extra_quote_id is not None:
-            requested_quotes[item.extra_quote_id] = (
-                requested_quotes.get(item.extra_quote_id, Decimal(0)) + item.amount
-            )
-            quote_exception_reasons[item.extra_quote_id] = item.external_exception_reason
+        quote_id = _item_extra_quote_id(
+            item.extra_quote_id, entitlement_quotes[item.entitlement_id] if item.entitlement_id else None
+        )
+        if quote_id is not None:
+            requested_quotes[quote_id] = requested_quotes.get(quote_id, Decimal(0)) + item.amount
+            quote_exception_reasons[quote_id] = item.external_exception_reason
         if item.entitlement_id is not None:
             requested_entitlements[item.entitlement_id] = (
                 requested_entitlements.get(item.entitlement_id, Decimal(0)) + item.amount
@@ -480,17 +527,30 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
             raise conflict("over_billed", "this would bill a task beyond its confirmed amount", over_tasks)
 
     if requested_quotes:
+        # NO KEY UPDATE serializes issuing while allowing FK checks from concurrent draft creation.
         locked_quotes = list(
             db.execute(
                 select(ExtraQuote)
                 .where(ExtraQuote.id.in_(requested_quotes), ExtraQuote.project_id == project.id)
                 .order_by(ExtraQuote.id)
-                .with_for_update()
+                .with_for_update(key_share=True)
             ).scalars()
         )
         if len(locked_quotes) != len(requested_quotes):
             raise AppError(422, "invalid_extra_quote", "the extra quote does not belong to this project")
-        quote_billed = allocated_by_extra_quote(db, [q.id for q in locked_quotes], ("issued",))
+        linked_quotes: set[UUID] = set()
+        for eid, qid in db.execute(
+            select(BillingEntitlement.id, BillingEntitlement.extra_quote_id).where(
+                BillingEntitlement.project_id == project.id,
+                BillingEntitlement.extra_quote_id.in_(requested_quotes),
+            )
+        ):
+            if qid is not None:
+                linked_quotes.add(qid)
+                requested_entitlements[eid] = requested_quotes[qid]
+
+        standalone_quotes = [q for q in locked_quotes if q.id not in linked_quotes]
+        quote_billed = allocated_by_extra_quote(db, [q.id for q in standalone_quotes])
         over_quotes = [
             {
                 "extra_quote": q.title,
@@ -498,26 +558,26 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
                 "already_billed": str(quote_billed.get(q.id, Decimal(0))),
                 "requested": str(requested_quotes[q.id]),
             }
-            for q in locked_quotes
+            for q in standalone_quotes
             if quote_billed.get(q.id, Decimal(0)) + requested_quotes[q.id] > q.amount
         ]
         if over_quotes:
             raise conflict("over_billed", "this would bill an extra quote beyond its amount", over_quotes)
-        # R9: Client-linked projects require explicit ClientExtraAcceptance unless documented exception
-        has_client_link = bool(
+        # The linked entitlement applies the DealEngine approval rules below.
+        has_client_link = bool(standalone_quotes) and bool(
             db.scalar(select(ClientProjectLink.id).where(ClientProjectLink.project_id == project.id))
         )
         if has_client_link:
             accepted_ids = set(
                 db.execute(
                     select(ClientExtraAcceptance.quote_id).where(
-                        ClientExtraAcceptance.quote_id.in_([q.id for q in locked_quotes])
+                        ClientExtraAcceptance.quote_id.in_([q.id for q in standalone_quotes])
                     )
                 ).scalars()
             )
             unaccepted = [
                 {"extra_quote_id": str(q.id), "title": q.title, "amount": str(q.amount)}
-                for q in locked_quotes
+                for q in standalone_quotes
                 if q.id not in accepted_ids and not quote_exception_reasons.get(q.id)
             ]
             if unaccepted:
@@ -527,9 +587,42 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
                     unaccepted,
                 )
 
-    if requested_entitlements:
-        from app.services.deal_engine import validate_entitlement_for_invoice
+    from app.services.deal_engine import (
+        allocated_by_entitlement,
+        compute_entitlement_eligibility,
+        validate_entitlement_for_invoice,
+    )
 
+    if any(
+        item.kind == "extra"
+        and item.amount > 0
+        and item.entitlement_id is None
+        and item.extra_quote_id is None
+        for item in invoice.items
+    ):
+        entitlements = list(
+            db.scalars(
+                select(BillingEntitlement)
+                .where(BillingEntitlement.project_id == project.id)
+                .order_by(BillingEntitlement.id)
+                .with_for_update()
+            )
+        )
+        if entitlements:
+            ent_issued = allocated_by_entitlement(db, [e.id for e in entitlements], ("issued",))
+            if all(
+                compute_entitlement_eligibility(db, project, e, ent_issued=ent_issued, ent_drafted={})[
+                    "remaining_amount"
+                ] == 0
+                for e in entitlements
+            ):
+                raise conflict(
+                    "over_billed",
+                    "이 프로젝트의 청구 가능 금액을 모두 발행했습니다. "
+                    "별도 비용은 추가 견적에 연결해 주세요.",
+                )
+
+    if requested_entitlements:
         for eid in sorted(requested_entitlements):
             validate_entitlement_for_invoice(
                 db, project, eid, requested_entitlements[eid], lock=True
@@ -565,9 +658,12 @@ def build_snapshot(db: Session, invoice: Invoice, project: Project, user: User) 
         "issuer": {
             "name": user.issuer_name or user.name,
             "display_name": user.issuer_display_name,
-            "contact": user.issuer_contact or user.email,
+            "contact": user.issuer_email or user.issuer_phone or user.issuer_contact or user.email,
+            "email": user.issuer_email,
+            "phone": user.issuer_phone,
             "bank_name": user.bank_name,
             "bank_account": user.bank_account,
+            "bank_account_holder": user.bank_account_holder,
         },
         "client": {
             "name": client.name if client else "",

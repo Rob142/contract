@@ -42,9 +42,22 @@ from app.db.models import (
     User,
     WorkspaceMember,
 )
-from app.services.invoices import to_won
+from app.services.client_service import project_grant
+from app.services.invoices import allocated_by_extra_quote, to_won
 
 ZERO = Decimal(0)
+OBLIGATION_STATUS_LABELS = {
+    "requested": "요청됨",
+    "pending": "대기 중",
+    "submitted": "제출됨",
+    "needs_more": "보완 필요",
+    "sufficient": "자료 충분",
+    "changes_requested": "수정 요청됨",
+    "approved": "승인 완료",
+    "waived": "면제됨",
+    "recheck_required": "재검수 필요",
+    "verified": "사실 확인됨",
+}
 
 
 def _next_seq(db: Session, model: type[Any], project_id: UUID) -> int:
@@ -309,7 +322,11 @@ def project_initial_scope_from_contract(
 
 
 def allocated_by_entitlement(
-    db: Session, entitlement_ids: list[UUID], statuses: tuple[str, ...]
+    db: Session,
+    entitlement_ids: list[UUID],
+    statuses: tuple[str, ...],
+    *,
+    quote_amounts: dict[UUID, Decimal] | None = None,
 ) -> dict[UUID, Decimal]:
     if not entitlement_ids:
         return {}
@@ -319,7 +336,21 @@ def allocated_by_entitlement(
         .where(InvoiceItem.entitlement_id.in_(entitlement_ids), Invoice.status.in_(statuses))
         .group_by(InvoiceItem.entitlement_id)
     ).all()
-    return {eid: Decimal(total) for eid, total in rows if eid is not None}
+    amounts = {eid: Decimal(total) for eid, total in rows if eid is not None}
+    linked_quotes = {
+        eid: quote_id
+        for eid, quote_id in db.execute(
+            select(BillingEntitlement.id, BillingEntitlement.extra_quote_id).where(
+                BillingEntitlement.id.in_(entitlement_ids), BillingEntitlement.extra_quote_id.is_not(None)
+            )
+        )
+        if quote_id is not None
+    }
+    if quote_amounts is None:
+        quote_amounts = allocated_by_extra_quote(db, list(linked_quotes.values()), statuses)
+    for eid, quote_id in linked_quotes.items():
+        amounts[eid] = quote_amounts.get(quote_id, ZERO)
+    return amounts
 
 
 def _billed_for_entitlement(
@@ -328,7 +359,7 @@ def _billed_for_entitlement(
     ent_issued: dict[UUID, Decimal],
     ent_drafted: dict[UUID, Decimal],
 ) -> tuple[Decimal, Decimal]:
-    """Compute issued & drafted amounts combining direct entitlement_id links and legacy term/extra links."""
+    """Include legacy payment term allocations for term-based entitlements."""
     issued = ent_issued.get(ent.id, ZERO)
     drafted = ent_drafted.get(ent.id, ZERO)
     if issued == ZERO and ent.payment_term_id is not None:
@@ -343,17 +374,6 @@ def _billed_for_entitlement(
             )
         )
         issued += Decimal(term_issued or 0)
-    if issued == ZERO and ent.extra_quote_id is not None:
-        eq_issued = db.scalar(
-            select(func.coalesce(func.sum(InvoiceItem.amount), 0))
-            .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
-            .where(
-                InvoiceItem.extra_quote_id == ent.extra_quote_id,
-                Invoice.status == "issued",
-                InvoiceItem.entitlement_id.is_(None),
-            )
-        )
-        issued += Decimal(eq_issued or 0)
     return issued, drafted
 
 
@@ -423,12 +443,13 @@ def compute_entitlement_eligibility(
             ob = db.get(ProjectObligation, ent.obligation_id)
             if ob is not None and ob.status != "approved":
                 side = "client" if ob.status in ("submitted", "recheck_required") else "freelancer"
+                status_label = OBLIGATION_STATUS_LABELS.get(ob.status, "확인 필요")
                 reasons.append(
                     dict(
                         code="obligation_not_approved",
                         message=(
                             f"연결된 산출물 의무 '{ob.title}'의 고객 승인이 필요합니다 "
-                            f"(현재: {ob.status})."
+                            f"(현재: {status_label})."
                         ),
                         actor_side=side,
                         target_id=ob.id,
@@ -526,12 +547,7 @@ def has_project_permission(
     )
     if wm is None or wm.role == "viewer":
         return False
-    grant = db.scalar(
-        select(ClientProjectMember).where(
-            ClientProjectMember.link_id == link.id,
-            ClientProjectMember.user_id == user_id,
-        )
-    )
+    grant = project_grant(db, link.id, user_id)
     if grant is None:
         return False
     is_approver = link.approver_id == user_id
@@ -543,6 +559,8 @@ def has_project_permission(
         return bool(grant.can_terms or is_approver)
     if perm == "finance":
         return bool(grant.can_finance)
+    if perm == "manage":
+        return wm.role in ("owner", "admin") and grant.can_manage
     return False
 
 
@@ -832,6 +850,9 @@ def engine_summary_out(db: Session, project: Project, viewer: User) -> dict[str,
     """Build complete real-time transaction engine view for both freelancer and authorized client."""
     is_owner = project.owner_id == viewer.id
     link = db.scalar(select(ClientProjectLink).where(ClientProjectLink.project_id == project.id))
+    can_manage = (not is_owner) and (
+        link is not None and has_project_permission(db, link, viewer.id, "manage")
+    )
     can_finance = is_owner or (link is not None and has_project_permission(db, link, viewer.id, "finance"))
     can_review = (not is_owner) and (
         link is not None and has_project_permission(db, link, viewer.id, "review")
@@ -876,6 +897,9 @@ def engine_summary_out(db: Session, project: Project, viewer: User) -> dict[str,
         for e in entitlements
     ]
     states = compute_parallel_states(db, project, obligations, entitlement_rows, proposals)
+    if not can_finance:
+        states["money_summary"] = None
+        states["closure_readiness"].update(unbilled_amount=None, receivable_amount=None)
 
     # 4-permission matrix
     members_out: list[dict[str, Any]] = []
@@ -962,6 +986,7 @@ def engine_summary_out(db: Session, project: Project, viewer: User) -> dict[str,
         advisory_ledger=advisory_ledger,
         viewer_permissions=dict(
             is_owner=is_owner,
+            can_manage=can_manage,
             can_review=can_review,
             can_terms=can_terms,
             can_finance=can_finance,
@@ -1048,7 +1073,7 @@ def engine_summary_out(db: Session, project: Project, viewer: User) -> dict[str,
         ]
         if can_finance
         else [],
-        states=states if can_finance else {**states, "money_summary": None},
+        states=states,
         members=members_out,
     )
 

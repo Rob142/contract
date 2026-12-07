@@ -1,5 +1,7 @@
 /** Tab-scoped workspace context, invite resume intent, and post-accept receipt (D0-b). */
 
+import type { InviteKind } from '../api/clientService'
+
 const TAB_WS_KEY = 'fh-tab-workspace-v1'
 const INVITE_RESUME_PREFIX = 'fh-invite-resume-v1:'
 const INVITE_RECEIPT_KEY = 'fh-invite-receipt-v1'
@@ -152,8 +154,8 @@ export function clearInviteReceipt(): void {
   safeRemove(INVITE_RECEIPT_KEY)
 }
 
-export function inviteDestination(workspaceId: string, projectId: string | null): string {
+export function inviteDestination(workspaceId: string, projectId: string | null, inviteKind?: InviteKind): string {
   return projectId
-    ? `/client/projects/${projectId}?workspace=${encodeURIComponent(workspaceId)}`
+    ? `/client/projects/${projectId}?workspace=${encodeURIComponent(workspaceId)}${inviteKind === 'project_review' ? '&tab=deliveries' : ''}`
     : `/client/dashboard?workspace=${encodeURIComponent(workspaceId)}`
 }

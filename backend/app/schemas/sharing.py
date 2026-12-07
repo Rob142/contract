@@ -217,6 +217,8 @@ class PhotoSourceOut(BaseModel):
     source: str
     filename: str
     number: int | None
+    has_preview: bool = False
+    preview_size_bytes: int | None = None
 
 
 class PhotoCatalogOut(BaseModel):
