@@ -342,7 +342,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
             </div>
             {tasks.length === 0 ? (
               <p className="muted" style={{ margin: 0 }}>
-                시작할 작업을 추가하세요. 계약서에서 작업을 추정하는 기능은 AI 분석과 함께 제공돼요. 지금 비워 두고 나중에 칸반에서 추가해도 돼요.
+                시작할 작업을 추가하세요. 계약서에서 작업을 추정하는 기능은 AI 분석과 함께 제공돼요. 지금 비워 두고 나중에 진행 현황에서 추가해도 돼요.
               </p>
             ) : (
               <ul className="edit-rows">

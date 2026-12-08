@@ -760,7 +760,7 @@ export function ProjectDetailPage() {
       <div className="period-segmented" role="tablist" aria-label="프로젝트 영역 선택" style={{ marginBottom: 20 }}>
         {(
           [
-            { key: 'work', label: '작업 (칸반·일정)' },
+            { key: 'work', label: '작업 (진행 현황·일정)' },
             { key: 'billing', label: '청구·계약' },
             { key: 'files', label: '자료·증빙' },
             { key: 'share', label: '공유·수정' },
@@ -785,7 +785,7 @@ export function ProjectDetailPage() {
             <FilterTabs
               label="프로젝트 보기"
               items={[
-                { value: 'kanban', label: '칸반' },
+                { value: 'kanban', label: '진행 현황' },
                 { value: 'schedule', label: '일정' },
                 { value: 'timeline', label: '타임라인' },
               ]}
