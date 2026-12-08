@@ -4,9 +4,11 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { describe, expect, it } from 'vitest'
 
 import { meKey, type User } from '../api/auth'
+import { analysisKeys, type AnalysisResult } from '../api/analysis'
 import { actionQueueKey, clientServiceKey } from '../api/clientService'
 import { projectCalendarKey } from '../api/projectCalendar'
 import { keys, type Dashboard } from '../api/projects'
+import { sharingKeys } from '../api/sharing'
 import { DashboardPage } from './DashboardPage'
 
 const user = {
@@ -33,6 +35,8 @@ function makeDashboard(overrides: Partial<Dashboard> = {}): Dashboard {
     received_this_month: '2500000',
     paid_total: '9500000',
     outstanding_total: '1200000',
+    unpaid_invoice_count: 12,
+    overdue_invoice_count: 0,
     projects: [
       {
         id: 'proj-1',
@@ -88,10 +92,13 @@ function makeDashboard(overrides: Partial<Dashboard> = {}): Dashboard {
   }
 }
 
-function renderDashboard(dashboard: Dashboard) {
+function renderDashboard(dashboard: Dashboard, evidenceResults?: AnalysisResult[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   qc.setQueryData(meKey, user)
   qc.setQueryData(keys.dashboard, dashboard)
+  if (dashboard.ai_briefing && evidenceResults) {
+    qc.setQueryData(analysisKeys.view(dashboard.ai_briefing.contract_id), { analysis: { results: evidenceResults } })
+  }
   qc.setQueryData(keys.projectList('all'), { items: dashboard.projects, total: dashboard.projects.length })
   qc.setQueryData(actionQueueKey, [])
   qc.setQueryData(clientServiceKey('/inbox'), [])
@@ -105,9 +112,22 @@ function renderDashboard(dashboard: Dashboard) {
       updated_at: '2026-12-06T00:00:00Z',
     },
   ])
+  qc.setQueryData(['personal-calendar', user.id, '2026-11'], [])
+  qc.setQueryData([...projectCalendarKey, user.id, '2026-11'], [])
+  qc.setQueryData([...keys.dashboard, 'calendar', '2026-11'], [])
+  qc.setQueryData([...keys.dashboard, 'project-milestones', '2026-11'], [])
   qc.setQueryData([...projectCalendarKey, user.id, '2026-12'], [])
   qc.setQueryData([...keys.dashboard, 'calendar', '2026-12'], dashboard.upcoming)
   qc.setQueryData([...keys.dashboard, 'project-milestones', '2026-12'], [])
+  qc.setQueryData([...sharingKeys.income, 'months=12'], {
+    months: [
+      { month: '2026-10', received: '1800000', billed: '2000000' },
+      { month: '2026-11', received: '2100000', billed: '2500000' },
+      { month: '2026-12', received: '2500000', billed: '4000000' },
+    ],
+    received_total: '6400000',
+    billed_total: '8500000',
+  })
 
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
@@ -123,38 +143,64 @@ function renderDashboard(dashboard: Dashboard) {
 }
 
 describe('DashboardPage Stitch upgraded 4-card flow', () => {
-  it('renders weekly calendar strip, inline day focus, real vs non-checkable actions, and D-day projects while hiding AI briefing when clean', () => {
+  it('shows a neutral billing state and prioritizes the calendar when there are no invoices or deadlines', () => {
+    const html = renderDashboard(makeDashboard({
+      billed_this_month: '0',
+      received_this_month: '0',
+      paid_total: '0',
+      outstanding_total: '0',
+      unpaid_invoice_count: 0,
+      upcoming: [],
+    }))
+
+    expect(html).toContain('이번 달 청구 없음')
+    expect(html).toContain('미수금 없음')
+    expect(html).not.toContain('수금률')
+    expect(html).not.toContain('완납')
+    expect(html.indexOf('이번 주 일정')).toBeLessThan(html.indexOf('핵심 지표'))
+    expect(html.indexOf('핵심 지표')).toBeLessThan(html.indexOf('월별 수입 추이'))
+  })
+
+  it('renders the calendar, actions, projects, and an empty briefing card when there is nothing to report', () => {
     const html = renderDashboard(makeDashboard())
 
     // 1. 주간 캘린더 스트립 + 이동 + 전체 캘린더 + 선택일 인라인 일정
     expect(html).toContain('이번 주 일정')
-    expect(html).toContain('12.06 - 12.12')
+    expect(html).toContain('11.30 ~ 12.06')
     expect(html).toContain('전체 캘린더')
     expect(html).toContain('aria-label="이전 주"')
     expect(html).toContain('aria-label="다음 주"')
     expect(html).toContain('치과 예약')
 
-    // 2. 할 일 / 대기 탭: 실제 완료 가능한 작업만 체크 버튼, 인보이스 발행은 체크 버튼 없이 '발행하기' 버튼
+    // 2. 할 일 / 대기 탭: 완료 가능한 작업만 체크 버튼, 청구할 단계는 작성 화면으로 이동
     expect(html).toContain('지금 처리할 일')
     expect(html).toContain('상대방 대기')
     expect(html).toContain('aria-label="2차 시안 피드백 반영 완료 처리"')
     expect(html).not.toContain('aria-label="잔금 인보이스 발행 완료 처리"')
-    expect(html).toContain('발행하기')
+    expect(html).toContain('인보이스 작성')
 
-    // 3. 실제 주의 항목(계약서 caution · 연체 인보이스 · 1일 이내 마감)이 없으면 AI 브리핑 숨김
-    expect(html).not.toContain('AI 매니저 브리핑')
+    expect(html).toContain('공자 브리핑')
+    expect(html).not.toContain('aria-label="브리핑 내용"')
+    expect(html).not.toContain('초안 복사')
 
-    // 4. 진행 프로젝트 현황: D-day, 직군, 작업 수, 미수금, 빠른 이동 칩
+    // 4. 진행 프로젝트 현황: D-day, 거래처, 진행률, 미수금, 빠른 이동 칩
     expect(html).toContain('진행 프로젝트 현황')
     expect(html).toContain('D-2')
-    expect(html).toContain('디자이너')
-    expect(html).toContain('작업 5/8')
+    expect(html).toContain('모드 스튜디오')
+    expect(html).toContain('63%')
     expect(html).toContain('미수 1,200,000원')
     expect(html).toContain('보드')
     expect(html).toContain('청구')
+
+    // 5. Corbel Mono 벤토 분석(히어로 KPI, 월별 수입 차트 — 컨디션 게이지 제거)
+    expect(html).toContain('cb-embedded')
+    expect(html).toContain('이번 달 수입')
+    expect(html).not.toContain('업무·정산 컨디션')
+    expect(html).toContain('월별 수입 추이')
+    expect(html).toContain('최근 3개월 합계 6,400,000원')
   })
 
-  it('shows priority 1 contract caution briefing when ai_briefing exists', () => {
+  it.each([false, true])('links the contract briefing to its evidence (matching paragraph: %s)', (withBlock) => {
     const html = renderDashboard(
       makeDashboard({
         ai_briefing: {
@@ -167,13 +213,32 @@ describe('DashboardPage Stitch upgraded 4-card flow', () => {
           evidence_page: 2,
         },
       }),
+      withBlock ? [{
+        id: 'r-99',
+        rule_id: 'REV-1',
+        rule_title: '수정 횟수',
+        importance: 'high',
+        status: 'found',
+        review_level: 'caution',
+        risk_level: 'high',
+        title: '수정 횟수 제한 없음',
+        explanation: '제4조에 수정 횟수 제한이 빠져 있습니다.',
+        user_action: null,
+        suggestion: null,
+        evidence: [
+          { page_no: 2, block_key: 'p2-unverified', valid: false, quote: '' },
+          { page_no: 2, block_key: 'p2-b003', valid: true, quote: '제4조' },
+        ],
+        validation_status: 'passed',
+      }] : [],
     )
 
-    expect(html).toContain('AI 매니저 브리핑')
+    expect(html).toContain('ai-briefing-card')
     expect(html).toContain('브라이트앱 수정 계약서 주의 조항 2건')
     expect(html).toContain('2쪽 원문 근거')
     expect(html).toContain('수정 횟수를 3회로 명시 부탁드립니다.')
-    expect(html).toContain('/contracts/c-99/analysis')
+    const blockQuery = withBlock ? '&amp;block=p2-b003' : ''
+    expect(html).toContain(`href="/contracts/c-99?page=2${blockQuery}"`)
   })
 
   it('falls back to priority 2 overdue invoice briefing when contract caution is absent', () => {
@@ -198,7 +263,7 @@ describe('DashboardPage Stitch upgraded 4-card flow', () => {
       }),
     )
 
-    expect(html).toContain('AI 매니저 브리핑')
+    expect(html).toContain('ai-briefing-card')
     expect(html).toContain('스튜디오 온 연체 입금 1,200,000원')
     expect(html).toContain('안내 문구 복사')
     expect(html).toContain('/invoices/inv-7')
@@ -221,9 +286,14 @@ describe('DashboardPage Stitch upgraded 4-card flow', () => {
       }),
     )
 
-    expect(html).toContain('AI 매니저 브리핑')
+    expect(html).toContain('ai-briefing-card')
     expect(html).toContain('모드 스튜디오 웹 리뉴얼 마감 임박')
     expect(html).toContain('내일 마감')
     expect(html).toContain('진행 공유 복사')
   })
+})
+
+it('요약 목록 길이와 무관하게 미수 및 연체 건수를 표시한다', () => {
+  expect(renderDashboard(makeDashboard())).toContain('미수 12건')
+  expect(renderDashboard(makeDashboard({ overdue_invoice_count: 8 }))).toContain('연체 8건')
 })

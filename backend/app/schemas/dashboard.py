@@ -58,6 +58,9 @@ class Todo(BaseModel):
     detail: str
     target: Literal["contract", "contract_project", "invoice", "invoice_new", "project", "project_revision"]
     target_id: UUID
+    payment_term_id: UUID | None = None
+    task_id: UUID | None = None
+    task_status: str | None = None
     due_date: date | None = None
     tone: Literal["warning", "action", "info"]
 
@@ -87,6 +90,8 @@ class Dashboard(BaseModel):
     received_this_month: AggregatedWon
     paid_total: AggregatedWon
     outstanding_total: AggregatedWon
+    unpaid_invoice_count: int
+    overdue_invoice_count: int
     projects: list[ProjectSummary]
     upcoming: list[UpcomingTask]
     invoices: list[OutstandingInvoice]

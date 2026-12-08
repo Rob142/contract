@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useNavigate } from 'react-router'
 
 import type { JobType } from '../api/auth'
@@ -31,6 +32,7 @@ import {
   type ProjectJobDetailsInput,
 } from '../lib/jobProjectMeta'
 import { showToast } from '../lib/toast'
+import { Button } from './ui/button'
 
 const NEW_CLIENT = '__new__'
 
@@ -38,18 +40,17 @@ const JOB_PICKER_ITEMS: ReadonlyArray<{
   value: JobType
   label: string
   hint: string
-  stages: readonly string[]
 }> = [
-  { value: 'design', label: '디자이너', hint: '시안 · 핀 피드백', stages: ['착수·자료 수령', '시안 제작', '수정', '최종 납품'] },
-  { value: 'dev', label: '개발자', hint: '테스트 · 인수인계', stages: ['요구사항 정리', '설계', '개발', '테스트·수정', '배포·인수'] },
-  { value: 'video', label: '영상 제작자', hint: '브랜디드 · PPL', stages: ['기획·콘티', '촬영', '편집', '수정', '최종 납품'] },
-  { value: 'photography', label: '사진가', hint: '사진 셀렉 · 초과컷', stages: ['촬영 협의', '촬영', '보정·검수', '최종 납품'] },
-  { value: 'marketing', label: '마케터', hint: '광고비 · KPI', stages: ['계약 체결', '업무 가이드 확인', '마케팅 전략 수립', '마케팅 실행 및 운영', '성과 분석 및 보고', '대금 정산'] },
-  { value: 'writing', label: '작가·콘텐츠', hint: '원고 · 초안 면제', stages: ['계약 체결', '작성 가이드 확인', '원고 작성', '초안 전달', '피드백 및 수정', '최종 원고 납품', '대금 정산'] },
-  { value: 'education', label: '강사·교육', hint: '의뢰서 · 교안·실시', stages: ['교육 목표 협의', '교안 준비', '교육 진행', '결과 정리'] },
-  { value: 'translation', label: '번역·통역사', hint: '통역 의뢰 · 연장', stages: ['원문·용어 확인', '번역·통역 준비', '검수', '납품·완료'] },
-  { value: 'consulting', label: '컨설턴트·기획', hint: '과업 범위 · 회차', stages: ['범위 협의', '자료 조사', '제안·자문', '최종 보고'] },
-  { value: 'other', label: '기타 프리랜서', hint: '공통 도구 + 선택', stages: ['범위 협의', '작업 진행', '검수·수정', '최종 납품'] },
+  { value: 'design', label: '디자인', hint: '시안 · 핀 피드백' },
+  { value: 'dev', label: '개발', hint: '테스트 · 인수인계' },
+  { value: 'video', label: '영상 제작', hint: '브랜디드 · PPL' },
+  { value: 'photography', label: '사진 촬영', hint: '사진 셀렉 · 초과컷' },
+  { value: 'marketing', label: '마케팅', hint: '광고비 · KPI' },
+  { value: 'writing', label: '원고·콘텐츠', hint: '원고 · 초안 면제' },
+  { value: 'education', label: '강의·교육', hint: '의뢰서 · 교안·실시' },
+  { value: 'translation', label: '번역·통역', hint: '통역 의뢰 · 연장' },
+  { value: 'consulting', label: '컨설팅·기획', hint: '과업 범위 · 회차' },
+  { value: 'other', label: '기타 작업', hint: '공통 도구' },
 ]
 const STATUS_OPTIONS = [
   { value: 'active', label: '진행 중' },
@@ -89,8 +90,8 @@ type FormState = {
   performanceObligation: 'none' | 'required' | 'unknown'
   amount: string
   status: ProjectStatus
-  useTemplate: boolean
   includedRevisions: string
+  revisionPolicy: 'unspecified' | 'rounds' | 'per_request'
   // 사진가 전용
   shootDate: string
   includedShots: string
@@ -100,6 +101,7 @@ function validate(f: FormState): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!f.name.trim()) errors.name = '프로젝트명을 입력해 주세요.'
   if (!f.jobType) errors.job_type = CREATION_JOB_TYPE_HINT
+  if (f.revisionPolicy === 'rounds' && f.includedRevisions === '') errors.included_revisions = '합의한 포함 회차를 입력해 주세요.'
   if (f.clientChoice === NEW_CLIENT && !f.newClientName.trim()) errors.client = '거래처 이름을 입력해 주세요.'
   if (!f.clientChoice) errors.client = '거래처를 선택해 주세요.'
   if (f.startDate && f.dueDate && f.dueDate < f.startDate) errors.due_date = `${dueLabelForJob(f.jobType)}은 시작일 이후여야 해요.`
@@ -143,11 +145,14 @@ function buildJobDetails(f: FormState): ProjectJobDetailsInput | null {
 function hasExtraContractDetails(p?: ProjectDetail): boolean {
   if (!p) return false
   return Boolean(
-    p.contract_effective_date ||
+    p.start_date ||
+      p.contract_effective_date ||
       p.payment_expected_date ||
       p.deliverables_summary ||
       p.usage_scope ||
-      p.job_details,
+      p.job_details ||
+      p.revision_policy !== 'unspecified' ||
+      p.included_revisions !== null,
   )
 }
 
@@ -169,6 +174,9 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
   const defaultJob = useSaveDefaultJobType()
   const [saveAsDefault, setSaveAsDefault] = useState(false)
   const [form, setForm] = useState(initial)
+  const [jobPickerOpen, setJobPickerOpen] = useState(!initial.jobType)
+  const [detailsOpen, setDetailsOpen] = useState(hasExtraContractDetails(project))
+  const reduceMotion = useReducedMotion()
   const [touched, setTouched] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const changedShootDate = project?.job_type === 'photography' && !!form.shootDate && form.shootDate !== project.shoot_date
@@ -224,6 +232,7 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
       job_details: buildJobDetails(form),
       contract_amount: form.amount || '0',
       included_revisions: form.includedRevisions === '' ? null : Number(form.includedRevisions),
+      revision_policy: form.revisionPolicy,
       ...(form.jobType === 'photography' && {
         shoot_date: form.shootDate || null,
         included_shots: form.includedShots === '' ? null : Number(form.includedShots),
@@ -245,7 +254,7 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
         },
       )
     } else {
-      create.mutate({ ...common, ...clientPart, use_template: form.useTemplate }, {
+      create.mutate({ ...common, ...clientPart, use_template: false }, {
         onSuccess: async (p) => {
           showToast('새 프로젝트를 만들었어요.')
           const state = await defaultJob.save(Boolean(canSaveDefault && saveAsDefault) && jobType)
@@ -282,9 +291,6 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
   )
 
   const selectedJobMeta = JOB_PICKER_ITEMS.find((item) => item.value === form.jobType)
-  const previewStages = selectedJobMeta
-    ? selectedJobMeta.stages.filter((s) => !(form.jobType === 'writing' && form.draftDeliveryExempt && s === '초안 전달'))
-    : []
 
   const selectJobType = (job: JobType | '') => {
     setForm((current) => ({
@@ -321,11 +327,11 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
             value={form.newClientName}
             onChange={(e) => set('newClientName', e.target.value)}
             maxLength={100}
-            hint="저장한 거래처는 다음 프로젝트에서 다시 선택할 수 있어요."
             error={errors.client}
+          fieldClassName="span-2"
           />
         ) : (
-          <div className="field">
+          <div className="field span-2">
             <span className="field-label">거래처</span>
             <div className="period-segmented" style={{ marginBottom: 6 }}>
               <button
@@ -367,10 +373,18 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
           </div>
         )}
         <div className="field span-2 job-picker-section">
-          <div className="job-picker-head">
-            <span className="field-label">직군 선택 (10개 직군)</span>
-            <span className="field-hint">직군을 고르면 기본 단계와 맞춤 항목이 자동으로 준비돼요.</span>
-          </div>
+          <span className="field-label">이번 작업</span>
+          {form.jobType && (
+            <div className="project-kind-summary flex min-h-[70px] items-center justify-between gap-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3.5 max-sm:items-start">
+              <div>
+                <strong className="block">{selectedJobMeta?.label ?? '작업 유형'}</strong>
+                <span className="mt-0.5 block text-xs text-[var(--color-text-muted)]">{project ? '이 프로젝트에 사용할 작업 단계와 도구입니다.' : '기본 업무를 가져왔어요. 이 프로젝트에서만 바꿀 수 있습니다.'}</span>
+              </div>
+              <Button size="sm" aria-expanded={jobPickerOpen} aria-controls="project-job-options" onClick={() => setJobPickerOpen((open) => !open)}>
+                {jobPickerOpen ? '접기' : '변경'}
+              </Button>
+            </div>
+          )}
           <div className="sr-only">
             <SelectField
               label="직업군"
@@ -379,7 +393,13 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
               onChange={(e) => selectJobType(e.target.value as JobType | '')}
             />
           </div>
-          <div className="job-picker-grid" role="radiogroup" aria-label="직군 선택">
+          <AnimatePresence initial={false}>
+          {jobPickerOpen && <motion.div id="project-job-options" className="job-picker-grid" role="radiogroup" aria-label="이번 작업 유형"
+            initial={reduceMotion ? false : { opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={reduceMotion ? undefined : { opacity: 0, height: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.2 }}
+          >
             {JOB_PICKER_ITEMS.map((item) => {
               const active = form.jobType === item.value
               return (
@@ -389,14 +409,15 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
                   role="radio"
                   aria-checked={active}
                   className={active ? 'job-picker-card is-selected' : 'job-picker-card'}
-                  onClick={() => selectJobType(item.value)}
+                  onClick={() => { selectJobType(item.value); setJobPickerOpen(false) }}
                 >
                   <strong className="job-picker-title">{item.label}</strong>
                   <span className="job-picker-hint">{item.hint}</span>
                 </button>
               )
             })}
-          </div>
+          </motion.div>}
+          </AnimatePresence>
           {canSaveDefault && !form.jobType && !(errors.job_type ?? serverErrors.job_type) && (
             <span className="field-hint">{CREATION_JOB_TYPE_HINT}</span>
           )}
@@ -415,55 +436,18 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
           hint="통역을 선택하면 의뢰서·실시 시간 도구가 기본 표시됩니다. 기존 프로젝트는 자동 변경되지 않습니다."
         />}
         <TextField
-          label={form.jobType === 'writing' ? '작업 시작일' : form.jobType === 'marketing' ? '업무 시작일' : '시작일'}
-          type="date"
-          value={form.startDate}
-          onChange={(e) => set('startDate', e.target.value)}
-        />
-        <TextField
-          label={dueLabelForJob(form.jobType)}
+          label={`${dueLabelForJob(form.jobType)} (선택)`}
           type="date"
           value={form.dueDate}
           min={form.startDate || (!form.draftDeliveryExempt && form.draftDeliveryDate) || undefined}
           onChange={(e) => set('dueDate', e.target.value)}
           error={errors.due_date}
         />
-        {(form.jobType === 'video' || form.jobType === 'writing') && (
-          <>
-            <TextField
-              label="초안 전달일 (선택)"
-              type="date"
-              value={form.draftDeliveryExempt ? '' : form.draftDeliveryDate}
-              disabled={form.draftDeliveryExempt}
-              onChange={(e) => set('draftDeliveryDate', e.target.value)}
-              hint={form.draftDeliveryExempt ? '초안 전달 의무 없음으로 설정됨' : '입력하면 작업 템플릿과 캘린더에 자동 반영돼요.'}
-            />
-            <label className="checkbox" style={{ alignSelf: 'center', marginTop: 12 }}>
-              <input
-                type="checkbox"
-                checked={form.draftDeliveryExempt}
-                onChange={(e) => {
-                  const checked = e.target.checked
-                  setForm((cur) => ({ ...cur, draftDeliveryExempt: checked, draftDeliveryDate: checked ? '' : cur.draftDeliveryDate }))
-                }}
-              />
-              <span>초안 전달 의무 없음</span>
-            </label>
-          </>
-        )}
         <AmountField
-          label="계약 금액"
+          label={project ? '계약 금액' : '예상 금액 (선택)'}
           value={form.amount}
           onChange={(v) => set('amount', v)}
           error={serverErrors.contract_amount ? '금액을 확인해 주세요.' : undefined}
-          fieldClassName={project ? undefined : 'span-2'}
-        />
-        <TextField
-          label="포함 수정 횟수"
-          inputMode="numeric"
-          value={form.includedRevisions}
-          onChange={(e) => set('includedRevisions', e.target.value.replace(/\D/g, '').slice(0, 2))}
-          hint="비워 두면 수정 요청 카운터를 쓰지 않아요. 계약서를 연결하면 확인한 값이 들어와요."
         />
         {form.jobType === 'photography' && (
           <>
@@ -490,9 +474,40 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
             />
           </>
         )}
-        <details className="span-2 job-details-fold" open={hasExtraContractDetails(project) || Boolean(errors.ppl_exposure_minutes)}>
-          <summary>세부 계약 조건 · 직군 정보 입력 (선택)</summary>
+        <details className="span-2 job-details-fold" open={detailsOpen || Boolean(errors.ppl_exposure_minutes) || Boolean(errors.included_revisions)} onToggle={(e) => setDetailsOpen(e.currentTarget.open)}>
+          <summary>계약 조건과 작업 세부 사항 <span className="field-hint">확인한 내용만 입력</span></summary>
           <div className="form-grid" style={{ marginTop: 12 }}>
+            <TextField
+              label="시작일 (선택)"
+              type="date"
+              value={form.startDate}
+              onChange={(e) => set('startDate', e.target.value)}
+            />
+            {(form.jobType === 'video' || form.jobType === 'writing') && <>
+              <TextField label="초안 전달일 (선택)" type="date" value={form.draftDeliveryExempt ? '' : form.draftDeliveryDate} disabled={form.draftDeliveryExempt} onChange={(e) => set('draftDeliveryDate', e.target.value)} />
+              <label className="checkbox span-2"><input type="checkbox" checked={form.draftDeliveryExempt} onChange={(e) => { const checked = e.target.checked; setForm((cur) => ({ ...cur, draftDeliveryExempt: checked, draftDeliveryDate: checked ? '' : cur.draftDeliveryDate })) }} /><span>초안 전달 없음</span></label>
+            </>}
+            <fieldset className="field span-2 revision-policy-field">
+              <legend className="field-label">수정 요청 처리</legend>
+              <div className="revision-policy-options">
+                {([
+                  ['unspecified', '아직 정하지 않음'],
+                  ['rounds', '포함 회차 합의'],
+                  ['per_request', '요청마다 협의'],
+                ] as const).map(([value, label]) => <label key={value} className={form.revisionPolicy === value ? 'is-selected' : ''}>
+                  <input type="radio" name="revision-policy" value={value} checked={form.revisionPolicy === value} onChange={() => setForm((current) => ({ ...current, revisionPolicy: value, includedRevisions: value === 'rounds' ? current.includedRevisions : '' }))} />
+                  {label}
+                </label>)}
+              </div>
+              {form.revisionPolicy === 'rounds' && <TextField
+                label="계약에 포함된 수정 회차"
+                inputMode="numeric"
+                value={form.includedRevisions}
+                onChange={(e) => set('includedRevisions', e.target.value.replace(/\D/g, '').slice(0, 2))}
+                hint="합의한 숫자만 입력하세요. 0회와 아직 정하지 않음은 다릅니다."
+                error={errors.included_revisions}
+              />}
+            </fieldset>
             <TextField
               label="계약 효력 시작일 (선택)"
               type="date"
@@ -596,7 +611,7 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
                   fieldClassName="span-2"
                 />
                 <SelectField
-                  label="성과 보장 의무"
+                  label="성과 보장 조건"
                   options={[...PERF_OBLIGATION_OPTIONS]}
                   value={form.performanceObligation}
                   onChange={(e) => set('performanceObligation', e.target.value as FormState['performanceObligation'])}
@@ -614,29 +629,6 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
             />
           </div>
         </details>
-        {!project && (
-          <div className="span-2 job-stage-box">
-            <label className="checkbox">
-              <input type="checkbox" checked={form.useTemplate} onChange={(e) => set('useTemplate', e.target.checked)} />
-              <span>직업군에 맞는 기본 단계로 시작하기 (만든 뒤 자유롭게 고칠 수 있어요)</span>
-            </label>
-            {previewStages.length > 0 && (
-              <div className={form.useTemplate ? 'job-stage-preview is-active' : 'job-stage-preview'}>
-                <span className="job-stage-preview-label">
-                  {selectedJobMeta?.label} 기본 단계 ({previewStages.length})
-                </span>
-                <ol className="job-stage-list">
-                  {previewStages.map((stage, idx) => (
-                    <li key={stage} className="job-stage-pill">
-                      <span className="job-stage-num">{idx + 1}</span>
-                      <span>{stage}</span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-          </div>
-        )}
         {project && (
           <SelectField
             label="상태"
@@ -686,8 +678,8 @@ export function NewProjectDialog({ defaultJobType, onClose }: { defaultJobType: 
         performanceObligation: 'unknown',
         amount: '',
         status: 'active',
-        useTemplate: false,
         includedRevisions: '',
+        revisionPolicy: 'unspecified',
         shootDate: '',
         includedShots: '',
       }}
@@ -726,8 +718,8 @@ export function EditProjectDialog({ project, onClose }: { project: ProjectDetail
         performanceObligation: project.job_details?.performance_obligation ?? 'unknown',
         amount: project.contract_amount === '0' ? '' : project.contract_amount,
         status: project.status,
-        useTemplate: false,
         includedRevisions: project.included_revisions == null ? '' : String(project.included_revisions),
+        revisionPolicy: project.revision_policy ?? (project.included_revisions == null ? 'unspecified' : 'rounds'),
         shootDate: project.shoot_date ?? '',
         includedShots: project.included_shots == null ? '' : String(project.included_shots),
       }}

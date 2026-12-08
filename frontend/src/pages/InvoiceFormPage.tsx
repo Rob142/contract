@@ -1,23 +1,26 @@
 import { useCS, type ClientProject } from '../api/clientService'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { useMe } from '../api/auth'
 import { messageOf } from '../api/messages'
 import {
+  isInvoiceConflict,
   useBillingCandidates,
   useInvoice,
   useSaveInvoice,
   type BillingCandidates,
   type InvoiceDetail,
+  type InvoiceInput,
   type InvoiceItemInput,
 } from '../api/invoices'
 import { useProjects } from '../api/projects'
-import { AmountField } from '../components/AmountField'
-import { SelectField, TextField } from '../components/Field'
+import { FieldShell, SelectField, TextField } from '../components/Field'
 import { EmptyState, LoadError, Loading } from '../components/ui'
 import { resolveInvoicePrefill, type InvoicePrefillResult } from '../lib/balanceBilling'
-import { addDaysIso, formatWon, groupDigits, normalizeAmountDigits, todayKstIso } from '../lib/format'
+import { addDaysIso, formatWon, groupDigits, invoiceAmountError, normalizeInvoiceAmount, todayKstIso } from '../lib/format'
+import { newIdempotencyKey } from '../lib/idempotency'
+import { invoiceIssuerReady } from '../lib/invoiceStatus'
 import {
   computeInvoiceTotals,
   extraQuoteRemaining,
@@ -39,10 +42,49 @@ type ExtraRow = {
   description: string
   detail: string
   amount: string
+  quantity?: string
+  taskId?: string | null
   extraQuoteId?: string | null
   entitlementId?: string | null
   externalExceptionReason?: string | null
   basisNote?: string | null
+}
+
+const VAT_NOTE = '부가가치세 10%'
+const WITHHOLDING_NOTE = '사업소득 3.3% 원천징수'
+
+type TaxEntry =
+  | { mode: 'hidden' | 'vat' | 'withholding' }
+  | { mode: 'manual'; tax: string; withholding: string }
+
+function InvoiceAmountField({ label, value, onChange, error }: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  error?: string
+}) {
+  const invalidAmount = invoiceAmountError(value)
+  const message = invalidAmount ?? error
+  return (
+    <FieldShell label={label} error={message}>
+      {({ inputId, describedBy }) => (
+        <div className="input-with-suffix">
+          <input
+            id={inputId}
+            className="input"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="0"
+            aria-invalid={Boolean(message) || undefined}
+            aria-describedby={describedBy}
+            value={invalidAmount ? value : groupDigits(value)}
+            onChange={(e) => onChange(normalizeInvoiceAmount(e.target.value))}
+          />
+          <span className="input-suffix" aria-hidden="true">원</span>
+        </div>
+      )}
+    </FieldShell>
+  )
 }
 
 const defaultDueDate = () => addDaysIso(todayKstIso(), 14)
@@ -62,6 +104,10 @@ function InvoiceForm({
 }) {
   const navigate = useNavigate()
   const save = useSaveInvoice(initial?.id)
+  const canSaveDraft = !initial || initial.status === 'draft'
+  const [openedAsDraft] = useState(initial?.status === 'draft')
+  const submittingRef = useRef(false)
+  const draftRequest = useRef<{ payload: string; key: string } | null>(null)
   const items = initial?.items ?? []
   const entitlements = candidates.entitlements ?? []
   const canAddContractAmount = entitlements.length === 0 && candidates.payment_terms.length === 0
@@ -117,6 +163,8 @@ function InvoiceForm({
           description: i.description,
           detail: i.detail ?? '',
           amount: i.unit_price,
+          quantity: i.quantity,
+          taskId: i.kind === 'task' ? i.task_id : null,
           extraQuoteId: i.extra_quote_id ?? null,
           entitlementId: i.entitlement_id ?? null,
           externalExceptionReason: i.external_exception_reason ?? null,
@@ -134,9 +182,13 @@ function InvoiceForm({
     }
     return []
   })
-  const [showTax, setShowTax] = useState(Boolean(initial && (initial.tax_amount !== '0' || initial.withholding_amount !== '0')))
-  const [tax, setTax] = useState(initial?.tax_amount === '0' ? '' : (initial?.tax_amount ?? ''))
-  const [withholding, setWithholding] = useState(initial?.withholding_amount === '0' ? '' : (initial?.withholding_amount ?? ''))
+  const [taxEntry, setTaxEntry] = useState<TaxEntry>(() => {
+    const tax = initial?.tax_amount ?? '0'
+    const withholding = initial?.withholding_amount ?? '0'
+    if (tax === '0' && withholding === '0') return { mode: 'hidden' }
+    return { mode: 'manual', tax: tax === '0' ? '' : tax, withholding: withholding === '0' ? '' : withholding }
+  })
+  const showTax = taxEntry.mode !== 'hidden'
   const [adjustmentNote, setAdjustmentNote] = useState(initial?.adjustment_note ?? '')
 
   const setStage = (id: string, patch: Partial<StagePick>) =>
@@ -169,30 +221,56 @@ function InvoiceForm({
     )
   })()
   const title = manualTitle ?? suggestedTitle
-  const titleAuto = manualTitle === null
 
-  const { subtotal, adjustment, total } = computeInvoiceTotals(
-    pickedStages.map((t) => stages[t.payment_term_id]!.amount),
+  const { subtotal } = computeInvoiceTotals(
+    pickedStages.map((t) => stages[t.payment_term_id]!.amount).filter((amount) => !invoiceAmountError(amount)),
     pickedHourly.map((t) => ({ hours: t.hours!, hourly_rate: t.hourly_rate! })),
-    validExtras.map((r) => r.amount),
+    validExtras
+      .filter((row) => !invoiceAmountError(row.amount))
+      .map((row) => hourlyAmount(row.quantity ?? '1', row.amount).toString()),
+    '',
+    '',
+  )
+  const tax = taxEntry.mode === 'vat' ? ((subtotal * 10n + 50n) / 100n).toString()
+    : taxEntry.mode === 'manual' ? taxEntry.tax : ''
+  const withholding = taxEntry.mode === 'withholding' ? ((subtotal * 33n + 500n) / 1000n).toString()
+    : taxEntry.mode === 'manual' ? taxEntry.withholding : ''
+  const adjustment = (invoiceAmountError(tax) ? 0n : parseWonBigInt(tax)) -
+    (invoiceAmountError(withholding) ? 0n : parseWonBigInt(withholding))
+  const total = subtotal + adjustment
+  const setManualTax = (amounts: { tax: string; withholding: string }) => {
+    if ((taxEntry.mode === 'vat' && adjustmentNote === VAT_NOTE) ||
+      (taxEntry.mode === 'withholding' && adjustmentNote === WITHHOLDING_NOTE)) {
+      setAdjustmentNote('')
+    }
+    setTaxEntry({ mode: 'manual', ...amounts })
+  }
+  const hasInvalidAmount = [
+    ...pickedStages.map((term) => stages[term.payment_term_id]!.amount),
+    ...extras.map((row) => row.amount),
     tax,
     withholding,
-  )
+  ].some(invoiceAmountError)
+  const needsBasis = (term: BillingCandidates['payment_terms'][number]) =>
+    items.find((item) => item.payment_term_id === term.payment_term_id)?.basis_confirmation_required
+    ?? Boolean(term.requirement?.trim())
 
   const overLimit = pickedStages.filter((t) => parseWonBigInt(stages[t.payment_term_id]!.amount) > parseWonBigInt(t.remaining_amount))
   const missingStageAmount = pickedStages.some((t) => !stages[t.payment_term_id]!.amount)
   const itemCount = pickedStages.length + pickedHourly.length + validExtras.length
   const valid =
+    canSaveDraft &&
     title.trim() !== '' &&
     itemCount > 0 &&
     incompleteExtras.length === 0 &&
     total >= 0n &&
     overLimit.length === 0 &&
-    !missingStageAmount
+    !missingStageAmount &&
+    !hasInvalidAmount
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!valid) return
+    if (!valid || submittingRef.current) return
     const body: InvoiceItemInput[] = [
       ...pickedStages.map((t) => {
         const pick = stages[t.payment_term_id]!
@@ -224,9 +302,10 @@ function InvoiceForm({
         }
       }),
       ...validExtras.map((r) => ({
-        kind: 'extra' as const,
+        kind: r.taskId ? 'task' as const : 'extra' as const,
+        task_id: r.taskId,
         description: r.description.trim(),
-        quantity: '1',
+        quantity: r.quantity ?? '1',
         detail: r.detail.trim() || null,
         unit_price: r.amount,
         extra_quote_id: r.extraQuoteId ?? null,
@@ -236,24 +315,37 @@ function InvoiceForm({
         basis_confirmed: true,
       })),
     ]
-    save.mutate(
-      {
-        project_id: projectId,
-        title: title.trim(),
-        due_date: dueDate || null,
-        items: body.map((item) => ({
-          ...item,
-          approval_version_id:
-            item.approval_version_id || globalApproval || null,
-        })),
-        tax_amount: tax || '0',
-        withholding_amount: withholding || '0',
-        adjustment_note: adjustmentNote.trim() || null,
-        ...(initial ? { version: initial.version } : {}),
-      },
-      {
-        onSuccess: (inv) => navigate(`/invoices/${inv.id}`, { replace: true }),
-      },
+    const payload: InvoiceInput & { version?: string } = {
+      project_id: projectId,
+      title: title.trim(),
+      due_date: dueDate || null,
+      items: body.map((item) => ({
+        ...item,
+        approval_version_id: item.approval_version_id || globalApproval || null,
+      })),
+      tax_amount: tax || '0',
+      withholding_amount: withholding || '0',
+      adjustment_note: adjustmentNote.trim() || null,
+      ...(initial ? { version: initial.version } : {}),
+    }
+    const serialized = JSON.stringify(payload)
+    if (draftRequest.current?.payload !== serialized) {
+      draftRequest.current = { payload: serialized, key: newIdempotencyKey() }
+    }
+    submittingRef.current = true
+    void save.mutateAsync({ body: payload, idempotencyKey: draftRequest.current.key })
+      .then((inv) => navigate(`/invoices/${inv.id}`, { replace: true }), () => undefined)
+      .finally(() => { submittingRef.current = false })
+  }
+
+  if (initial && !canSaveDraft && !openedAsDraft) {
+    return (
+      <div className="center-block">
+        <p>발행된 인보이스는 고칠 수 없어요. 취소한 뒤 재발행해 주세요.</p>
+        <Link to={`/invoices/${initial.id}`} className="btn btn-secondary">
+          인보이스로 돌아가기
+        </Link>
+      </div>
     )
   }
 
@@ -266,7 +358,7 @@ function InvoiceForm({
             label="이 청구에 연결할 결과물 승인 (선택)"
             value={globalApproval}
             options={[
-              { value: '', label: '수동 근거 확인' },
+              { value: '', label: '연결 안 함' },
               ...approvals.map((d) => ({
                 value: d.id,
                 label: `${d.title} v${d.seq} · 승인됨`,
@@ -308,9 +400,8 @@ function InvoiceForm({
                       />
                       <strong>{t.label}</strong>
                       <span className="muted">
-                        {formatWon(t.amount)} · 청구됨{' '}
-                        {formatWon(t.billed_amount)} · 남은 금액{' '}
-                        {formatWon(t.remaining_amount)}
+                        {formatWon(t.amount)}
+                        {t.billed_amount !== '0' && ` · 남은 금액 ${formatWon(t.remaining_amount)}`}
                       </span>
                       {done && (
                         <span className="badge badge-green">청구 완료</span>
@@ -324,17 +415,15 @@ function InvoiceForm({
                     )}
                     {pick.checked && (
                       <div className="pick-body">
-                        <AmountField
+                        <InvoiceAmountField
                           label="청구 금액"
                           value={pick.amount}
                           onChange={(v) => setStage(t.payment_term_id, { amount: v })}
                           error={parseWonBigInt(pick.amount) > parseWonBigInt(t.remaining_amount) ? `남은 금액 ${formatWon(t.remaining_amount)}을 넘을 수 없어요.` : undefined}
                         />
-                        {t.requirement && (
+                        {needsBasis(t) && (
                           <div className="requirement">
-                            <p className="small">
-                              지급 요건: <strong>{t.requirement}</strong>
-                            </p>
+                            {t.requirement && <p className="small">지급 조건: <strong>{t.requirement}</strong></p>}
                             <TextField
                               label="확인한 내용"
                               value={pick.basisNote}
@@ -355,7 +444,7 @@ function InvoiceForm({
                                   })
                                 }
                               />
-                              지급 요건을 충족했음을 확인했습니다 (발행 전 필수)
+                              지급 조건을 확인했습니다 (발행 전 필수)
                             </label>
                           </div>
                         )}
@@ -417,12 +506,11 @@ function InvoiceForm({
                     <div className="row pick-head">
                       <strong>{entitlement.label}</strong>
                       {exhausted && <span className="de-pill de-pill-neutral">청구 완료</span>}
-                      {status === 'blocked' && <span className="de-pill de-pill-danger">조건 대기</span>}
+                      {status === 'blocked' && <span className="de-pill de-pill-danger">청구 불가</span>}
                     </div>
                     <p className="muted small">
-                      합의 {formatWon(entitlement.amount)} · 청구됨 {formatWon(entitlement.billed_amount)}
-                      {' · '}초안 {formatWon(entitlement.drafted_amount)}
-                      {' · '}남은 금액 {formatWon(entitlement.remaining_amount)}
+                      합의 {formatWon(entitlement.amount)} · 남은 금액 {formatWon(entitlement.remaining_amount)}
+                      {entitlement.drafted_amount !== '0' && ` (초안 ${formatWon(entitlement.drafted_amount)})`}
                     </p>
                     {status === 'blocked' && entitlement.block_reasons.map((reason, index) => (
                       <p key={`${reason.code}-${index}`} className="field-error">{reason.message}</p>
@@ -437,7 +525,7 @@ function InvoiceForm({
                         detail: '',
                         amount: entitlement.remaining_amount,
                         entitlementId: id,
-                        basisNote: '합의된 청구 권리',
+                        basisNote: '합의된 청구 항목',
                       }])}
                     >
                       {added ? '추가됨' : '청구 항목에 추가'}
@@ -488,15 +576,9 @@ function InvoiceForm({
                 </button>
               )}
               {(candidates.extra_quotes ?? []).map((q) => {
-                const { billed, drafted, remaining } = extraQuoteRemaining(q)
+                const { remaining } = extraQuoteRemaining(q)
                 const alreadyAdded = extras.some((r) => r.extraQuoteId === q.extra_quote_id)
                 const exhausted = remaining <= 0n
-                const meta = [
-                  billed > 0n ? `청구됨 ${formatWon(billed.toString())}` : null,
-                  drafted > 0n ? `초안 ${formatWon(drafted.toString())}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
                 return (
                   <button
                     key={q.extra_quote_id}
@@ -515,9 +597,7 @@ function InvoiceForm({
                       ])
                     }
                   >
-                    + 추가 견적: {q.title} ({exhausted ? '청구 완료' : formatWon(remaining.toString())}
-                    {meta ? ` · ${meta}` : ''}
-                    {alreadyAdded ? ' · 추가됨' : ''})
+                    + 추가 견적: {q.title} ({exhausted ? '청구 완료' : alreadyAdded ? '추가됨' : formatWon(remaining.toString())})
                   </button>
                 )
               })}
@@ -545,18 +625,20 @@ function InvoiceForm({
                     <input
                       className="input input-sm"
                       aria-label="금액"
-                      aria-invalid={isIncomplete && !r.amount ? true : undefined}
+                      aria-invalid={Boolean(invoiceAmountError(r.amount) || (isIncomplete && !r.amount)) || undefined}
+                      aria-describedby={invoiceAmountError(r.amount) ? `extra-amount-error-${i}` : undefined}
                       inputMode="numeric"
                       placeholder="금액"
-                      value={r.amount ? groupDigits(r.amount) : ''}
-                      onChange={(e) => setExtra(i, { amount: normalizeAmountDigits(e.target.value) })}
+                      value={invoiceAmountError(r.amount) ? r.amount : groupDigits(r.amount)}
+                      onChange={(e) => setExtra(i, { amount: normalizeInvoiceAmount(e.target.value) })}
                     />
-                    {r.entitlementId && (
-                      <span className="badge badge-info" title="계약 조건과 연결되어 중복·초과 청구를 자동으로 막아줘요.">
-                        계약 조건 연결됨
-                      </span>
+                    {invoiceAmountError(r.amount) && (
+                      <span id={`extra-amount-error-${i}`} className="field-error" role="alert">{invoiceAmountError(r.amount)}</span>
                     )}
-                    <button type="button" className="icon-button" aria-label="항목 삭제" onClick={() => setExtras((rows) => rows.filter((_, j) => j !== i))}>
+                    {r.entitlementId && (
+                      <span className="badge badge-info">계약 조건 연결됨</span>
+                    )}
+                    <button type="button" className="icon-button fh-btn-danger-trace" aria-label="항목 삭제" onClick={() => setExtras((rows) => rows.filter((_, j) => j !== i))}>
                       ×
                     </button>
                   </li>
@@ -584,11 +666,6 @@ function InvoiceForm({
               value={title}
               onChange={(e) => setManualTitle(e.target.value)}
               maxLength={100}
-              hint={
-                titleAuto && suggestedTitle
-                  ? '고른 항목으로 자동으로 지었어요. 직접 바꿀 수 있어요.'
-                  : undefined
-              }
             />
             <TextField
               label="지급 기한"
@@ -602,12 +679,10 @@ function InvoiceForm({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={subtotal <= 0n}
+                aria-pressed={taxEntry.mode === 'vat'}
                 onClick={() => {
-                  const vat = (subtotal * 10n + 50n) / 100n
-                  setShowTax(true)
-                  setTax(vat.toString())
-                  setWithholding('')
-                  setAdjustmentNote('부가가치세 10%')
+                  setTaxEntry({ mode: 'vat' })
+                  setAdjustmentNote(VAT_NOTE)
                 }}
               >
                 + 부가세 10%
@@ -616,12 +691,10 @@ function InvoiceForm({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 disabled={subtotal <= 0n}
+                aria-pressed={taxEntry.mode === 'withholding'}
                 onClick={() => {
-                  const wh = (subtotal * 33n + 500n) / 1000n
-                  setShowTax(true)
-                  setTax('')
-                  setWithholding(wh.toString())
-                  setAdjustmentNote('사업소득 3.3% 원천징수')
+                  setTaxEntry({ mode: 'withholding' })
+                  setAdjustmentNote(WITHHOLDING_NOTE)
                 }}
               >
                 − 원천징수 3.3%
@@ -631,10 +704,8 @@ function InvoiceForm({
                   type="button"
                   className="btn btn-danger-text btn-sm"
                   onClick={() => {
-                    setTax('')
-                    setWithholding('')
+                    setTaxEntry({ mode: 'hidden' })
                     setAdjustmentNote('')
-                    setShowTax(false)
                   }}
                 >
                   세금 초기화
@@ -643,11 +714,11 @@ function InvoiceForm({
             </div>
             {showTax ? (
               <>
-                <AmountField label="세액" value={tax} onChange={setTax} />
-                <AmountField
+                <InvoiceAmountField label="세액" value={tax} onChange={(value) => setManualTax({ tax: value, withholding })} />
+                <InvoiceAmountField
                   label="원천징수"
                   value={withholding}
-                  onChange={setWithholding}
+                  onChange={(value) => setManualTax({ tax, withholding: value })}
                 />
                 <TextField
                   label="조정 근거"
@@ -658,43 +729,50 @@ function InvoiceForm({
                 />
               </>
             ) : (
-              <button type="button" className="link-button" onClick={() => setShowTax(true)}>
+              <button type="button" className="link-button" onClick={() => setTaxEntry({ mode: 'manual', tax: '', withholding: '' })}>
                 + 세액·원천징수 직접 입력
               </button>
             )}
           </div>
-          <dl className="money-box" style={{ marginTop: 20 }}>
+          <dl className="money-box inv-summary-box" style={{ marginTop: 16 }}>
             <div>
               <dt>항목 합계</dt>
-              <dd>{formatWon(subtotal.toString())}</dd>
+              <dd className="mono-num">{formatWon(subtotal.toString())}</dd>
             </div>
             {showTax && (
               <div>
                 <dt>세액 − 원천징수</dt>
-                <dd>{formatWon(adjustment.toString())}</dd>
+                <dd className="mono-num">{formatWon(adjustment.toString())}</dd>
               </div>
             )}
-            <div>
+            <div className="inv-summary-total">
               <dt>총 청구 금액</dt>
-              <dd className="total-amount">{formatWon(total.toString())}</dd>
+              <dd className="total-amount mono-num">{formatWon(total.toString())}</dd>
             </div>
           </dl>
           <p className="field-hint" style={{ margin: '0 0 12px' }}>
-            저장할 때 서버가 금액을 다시 계산해요. 초안은 미수액에 포함되지
-            않아요.
+            초안은 미수액에 포함되지 않아요.
           </p>
-          {pickedStages.some((t) => !stages[t.payment_term_id]?.basisConfirmed) && (
+          {pickedStages.some((t) => needsBasis(t) && !stages[t.payment_term_id]?.basisConfirmed) && (
             <p className="field-hint" style={{ color: 'var(--color-warning-text)', margin: '0 0 12px' }}>
-              지급 요건 확인 체크가 비어 있어요. 지금 체크해 두시면 저장 후 바로 발행할 수 있어요.
+              지급 조건 확인 체크가 비어 있어요. 지금 체크해 두시면 저장 후 바로 발행할 수 있어요.
             </p>
           )}
-          {save.isError && (
+          {initial && !canSaveDraft && (
+            <p className="field-error" role="alert">
+              이미 발행된 인보이스예요. 입력한 내용은 이 화면에서 확인할 수 있어요.{' '}
+              <Link to={`/invoices/${initial.id}`}>발행본 보기</Link>
+            </p>
+          )}
+          {canSaveDraft && save.isError && (
             <div
               className="alert alert-error"
               role="alert"
               style={{ marginBottom: 12 }}
             >
-              {messageOf(save.error)}
+              {initial && isInvoiceConflict(save.error)
+                ? '최신 초안 버전을 불러왔어요. 입력한 내용은 그대로 두었으니 확인한 뒤 다시 저장해 주세요.'
+                : messageOf(save.error)}
             </div>
           )}
           <button
@@ -732,27 +810,14 @@ export function InvoiceFormPage() {
   const projectName = existing.data?.project_name ?? projects.data?.items.find((p) => p.id === projectId)?.name
 
   if (editing && existing.isPending) return <Loading />
-  if (editing && existing.isError)
+  if (editing && existing.isError && !existing.data)
     return (
       <LoadError
         error={existing.error}
         onRetry={() => void existing.refetch()}
       />
     )
-  if (editing && existing.data && existing.data.status !== 'draft') {
-    return (
-      <div className="center-block">
-        <p>발행된 인보이스는 고칠 수 없어요. 취소한 뒤 재발행해 주세요.</p>
-        <Link to={`/invoices/${invoiceId}`} className="btn btn-secondary">
-          인보이스로 돌아가기
-        </Link>
-      </div>
-    )
-  }
-
-  const issuerMissing = Boolean(
-    me.data && (!me.data.issuer_name || !me.data.bank_name || !me.data.bank_account || !me.data.issuer_contact),
-  )
+  const issuerMissing = me.data && !invoiceIssuerReady(me.data)
 
   const projectOptions = (projects.data?.items ?? [])
     .filter((p) => p.status !== 'archived' || p.id === projectId)
@@ -763,15 +828,11 @@ export function InvoiceFormPage() {
       <div className="page-head">
         <div>
           <p className="page-eyebrow">
-            <Link to="/invoices">인보이스</Link> /{' '}
-            {editing ? '초안 수정' : '작성'}
+            <Link to="/invoices">인보이스</Link>
           </p>
           <h1 className="page-title">
             {editing ? '인보이스 초안 수정' : '인보이스 작성'}
           </h1>
-          <p className="page-desc">
-            계약 지급 조건과 완료 작업을 대조해 청구 항목을 고르세요.
-          </p>
         </div>
       </div>
 
@@ -780,12 +841,9 @@ export function InvoiceFormPage() {
           <div>
             <strong>발행자·계좌 정보가 비어 있어요.</strong>
             <p className="small" style={{ marginTop: 4 }}>
-              초안 저장은 가능하지만, 인보이스를 발행하려면 발행자 이름·연락처·입금 계좌가 필요해요.
+              초안을 저장한 뒤 발행 창에서 이름·연락처·입금 계좌를 입력할 수 있어요.
             </p>
           </div>
-          <Link to="/settings" className="btn btn-secondary btn-sm">
-            내 정보에서 입력하기
-          </Link>
         </div>
       )}
 
@@ -830,7 +888,7 @@ export function InvoiceFormPage() {
           />
         ) : (
           <InvoiceForm
-            key={editing ? projectId : `${projectId}:${termParam ?? ''}:${prefillParam ?? ''}:${amountParam ?? ''}`}
+            key={editing ? invoiceId : `${projectId}:${termParam ?? ''}:${prefillParam ?? ''}:${amountParam ?? ''}`}
             projectId={projectId}
             candidates={candidates.data}
             initial={existing.data}

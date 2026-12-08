@@ -7,7 +7,7 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
-from sqlalchemy import case, func, select, text
+from sqlalchemy import ColumnElement, Select, and_, case, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from app.core.clock import now_utc
@@ -15,8 +15,12 @@ from app.core.errors import AppError, not_found
 from app.core.security import new_session_token, token_digest
 from app.db.models import (
     Attachment,
+    AuditEvent,
+    ChangeProposal,
+    ClientReviewEvent,
     ExtraQuote,
     Project,
+    ProjectObligation,
     RevisionRequest,
     ShareLink,
     StoredFile,
@@ -42,6 +46,8 @@ from app.services.drafts import draft_board
 from app.services.photo import PHOTO_JOB, selection_state
 
 DEFAULT_CLIENT_NAME = "클라이언트"
+TASK_PUBLICATION = "task.public_visibility_set"
+PRIVATE_DRAFT_PINS = "client_draft.pins"
 
 
 # ---------------------------------------------------------------- 공유 링크
@@ -71,11 +77,21 @@ def link_out(link: ShareLink, token: str | None = None) -> ShareLinkOut:
     )
 
 
-def resolve_link(db: Session, token: str) -> ShareLink:
+def resolve_link(db: Session, token: str, *, lock_project: bool = False) -> ShareLink:
     """없음·폐기·만료를 모두 같은 404로 돌려 링크의 존재 여부를 알려 주지 않는다."""
-    link = db.execute(
-        select(ShareLink).where(ShareLink.token_hash == token_digest(token))
-    ).scalar_one_or_none()
+    digest = token_digest(token)
+    if lock_project:
+        project_id = db.scalar(select(ShareLink.project_id).where(ShareLink.token_hash == digest))
+        if project_id is None or db.scalar(
+            select(Project.id).where(Project.id == project_id).with_for_update()
+        ) is None:
+            raise not_found("share link")
+
+    link = db.scalar(
+        select(ShareLink)
+        .where(ShareLink.token_hash == digest)
+        .execution_options(populate_existing=True)
+    )
     if (
         link is None
         or link.revoked_at is not None
@@ -88,9 +104,13 @@ def resolve_link(db: Session, token: str) -> ShareLink:
 # ---------------------------------------------------------------- 수정 요청 카운터
 def revision_counter(db: Session, project: Project) -> RevisionCounter:
     used = db.execute(
-        select(func.count())
+        select(func.count(func.distinct(RevisionRequest.round_no)))
         .select_from(RevisionRequest)
-        .where(RevisionRequest.project_id == project.id, RevisionRequest.excluded_at.is_(None))
+        .where(
+            RevisionRequest.project_id == project.id,
+            RevisionRequest.excluded_at.is_(None),
+            RevisionRequest.round_no.is_not(None),
+        )
     ).scalar_one()
     included = project.included_revisions
     return RevisionCounter(
@@ -99,10 +119,16 @@ def revision_counter(db: Session, project: Project) -> RevisionCounter:
 
 
 def add_revision_request(
-    db: Session, project_id: UUID, body: str, requester_name: str, task_id: UUID | None
+    db: Session,
+    project_id: UUID,
+    body: str,
+    requester_name: str,
+    task_id: UUID | None,
+    *,
+    confirmed_round: bool = False,
 ) -> RevisionRequest:
-    """프로젝트 행을 잠근 뒤 회차를 매겨 동시 요청에도 회차가 겹치지 않게 한다."""
-    project = db.execute(select(Project).where(Project.id == project_id).with_for_update()).scalar_one()
+    """프로젝트 행을 잠근 뒤 의견 번호를 매긴다. 합의된 검수 결정만 즉시 회차로 센다."""
+    db.execute(select(Project.id).where(Project.id == project_id).with_for_update()).scalar_one()
     if (
         task_id is not None
         and db.execute(select(Task.id).where(Task.id == task_id, Task.project_id == project_id)).first()
@@ -117,18 +143,27 @@ def add_revision_request(
         ).scalar_one()
         + 1
     )
-    counter = revision_counter(db, project)
-    over = counter.included is not None and counter.used >= counter.included
+    round_no = None
+    if confirmed_round:
+        latest_round = db.scalar(
+            select(func.max(RevisionRequest.round_no)).where(RevisionRequest.project_id == project_id)
+        )
+        round_no = (latest_round or 0) + 1
     request = RevisionRequest(
         project_id=project_id,
         task_id=task_id,
         seq=seq,
         body=body.strip(),
         requester_name=requester_name,
-        over_limit=over,
+        round_no=round_no,
+        over_limit=False,
     )
     db.add(request)
     db.flush()
+    if confirmed_round:
+        project = db.get(Project, project_id)
+        if project is not None:
+            recompute_over_limit(db, project)
     return request
 
 
@@ -141,17 +176,20 @@ def recompute_over_limit(db: Session, project: Project) -> None:
         db.execute(
             select(RevisionRequest)
             .where(RevisionRequest.project_id == project.id)
-            .order_by(RevisionRequest.seq)
+            .order_by(RevisionRequest.round_no.asc().nulls_last(), RevisionRequest.seq)
         )
         .scalars()
         .all()
     )
     counted = 0
+    last_round: int | None = None
     for r in requests:
-        if r.excluded_at is not None:
+        if r.excluded_at is not None or r.round_no is None:
             r.over_limit = False
             continue
-        counted += 1
+        if r.round_no != last_round:
+            counted += 1
+            last_round = r.round_no
         r.over_limit = project.included_revisions is not None and counted > project.included_revisions
     db.flush()
 
@@ -181,6 +219,90 @@ def revision_state(db: Session, project: Project) -> RevisionState:
 
 
 # ---------------------------------------------------------------- 공개 응답
+def advisory_obligation_ids(project_id: UUID) -> Select[tuple[UUID]]:
+    return (
+        select(ProjectObligation.id)
+        .join(ChangeProposal, ChangeProposal.applied_scope_version_id == ProjectObligation.scope_version_id)
+        .where(
+            ProjectObligation.project_id == project_id,
+            ChangeProposal.project_id == project_id,
+            ChangeProposal.source_kind == "advisory_overage",
+        )
+    )
+
+
+def shareable_task(project_id: UUID) -> ColumnElement[bool]:
+    return or_(Task.obligation_id.is_(None), Task.obligation_id.not_in(advisory_obligation_ids(project_id)))
+
+
+def _task_publication_filter(project_id: UUID, *, legacy_visible: ColumnElement[bool]) -> ColumnElement[bool]:
+    source_note = func.coalesce(Task.source_note, "")
+    ai_generated = or_(source_note.startswith("AI 초안 채택 ("), source_note == "공자 AI 등록")
+    task_publication = select(AuditEvent.id).where(
+        AuditEvent.action == TASK_PUBLICATION,
+        AuditEvent.target_type == "task",
+        AuditEvent.target_id == Task.id,
+    ).exists()
+    project_publication = select(AuditEvent.id).where(
+        AuditEvent.action == TASK_PUBLICATION,
+        AuditEvent.target_type == "project",
+        AuditEvent.target_id == project_id,
+    ).exists()
+    implicitly_visible = and_(legacy_visible, ~ai_generated, ~task_publication, ~project_publication)
+    return and_(shareable_task(project_id), or_(Task.client_visible, implicitly_visible))
+
+
+def public_task_filter(project_id: UUID) -> ColumnElement[bool]:
+    # Anonymous links and progress reports include ordinary legacy tasks even without a deadline.
+    return _task_publication_filter(project_id, legacy_visible=true())
+
+
+def client_schedule_task_filter(project_id: UUID) -> ColumnElement[bool]:
+    # The authenticated schedule includes ordinary legacy tasks only once they have a deadline.
+    return _task_publication_filter(project_id, legacy_visible=Task.due_date.is_not(None))
+
+
+def client_visible_tasks(project_id: UUID) -> Select[tuple[UUID]]:
+    return select(Task.id).where(
+        Task.project_id == project_id, Task.client_visible, shareable_task(project_id)
+    )
+
+
+def _visible_attachment_filter(project_id: UUID, visible_tasks: Select[tuple[UUID]]) -> ColumnElement[bool]:
+    visible_file = select(StoredFile.id).where(
+        StoredFile.id == Attachment.file_id,
+        StoredFile.owner_id == Attachment.owner_id,
+        StoredFile.deleted_at.is_(None),
+    ).correlate(Attachment).exists()
+    return and_(
+        Attachment.project_id == project_id,
+        or_(Attachment.task_id.is_(None), Attachment.task_id.in_(visible_tasks)),
+        or_(Attachment.file_id.is_(None), visible_file),
+    )
+
+
+def public_attachment_filter(project_id: UUID, owner_id: UUID) -> ColumnElement[bool]:
+    visible_tasks = select(Task.id).where(Task.project_id == project_id, public_task_filter(project_id))
+    return and_(Attachment.owner_id == owner_id, _visible_attachment_filter(project_id, visible_tasks))
+
+
+def client_attachment_filter(project_id: UUID) -> ColumnElement[bool]:
+    return _visible_attachment_filter(project_id, client_visible_tasks(project_id))
+
+
+def private_revision_filter() -> ColumnElement[bool]:
+    return or_(
+        select(ClientReviewEvent.id)
+        .where(ClientReviewEvent.revision_request_id == RevisionRequest.id)
+        .exists(),
+        select(AuditEvent.id).where(
+            AuditEvent.action == PRIVATE_DRAFT_PINS,
+            AuditEvent.target_type == "revision_request",
+            AuditEvent.target_id == RevisionRequest.id,
+        ).exists(),
+    )
+
+
 def build_public_project(db: Session, link: ShareLink) -> PublicProject:
     project = db.get(Project, link.project_id)
     owner = db.get(User, link.owner_id)
@@ -190,7 +312,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
     tasks = (
         db.execute(
             select(Task)
-            .where(Task.project_id == project.id)
+            .where(Task.project_id == project.id, public_task_filter(project.id))
             .order_by(
                 case({"todo": 0, "doing": 1, "done": 2}, value=Task.status), Task.position, Task.created_at
             )
@@ -199,11 +321,10 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         .all()
     )
     deliverables = db.execute(
-        select(Attachment, StoredFile.id.label("fid"))
-        .outerjoin(StoredFile, StoredFile.id == Attachment.file_id)
-        .where(Attachment.project_id == project.id, Attachment.kind == "deliverable")
+        select(Attachment)
+        .where(public_attachment_filter(project.id, owner.id), Attachment.kind == "deliverable")
         .order_by(Attachment.created_at)
-    ).all()
+    ).scalars().all()
     feedback = (
         db.execute(
             select(TaskFeedback)
@@ -221,10 +342,15 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
         .group_by(ViewEvent.task_id)
     ).all()
     acks: dict[UUID | None, datetime] = {task_id: seen for task_id, seen in ack_rows}
+    public_task_ids = [task.id for task in tasks]
     revision_requests = (
         db.execute(
             select(RevisionRequest)
-            .where(RevisionRequest.project_id == project.id)
+            .where(
+                RevisionRequest.project_id == project.id,
+                ~private_revision_filter(),
+                or_(RevisionRequest.task_id.is_(None), RevisionRequest.task_id.in_(public_task_ids)),
+            )
             .order_by(RevisionRequest.seq)
         )
         .scalars()
@@ -248,7 +374,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
                         has_file=a.file_id is not None,
                         created_at=a.created_at,
                     )
-                    for a, _fid in deliverables
+                    for a in deliverables
                     if a.task_id == t.id
                 ],
                 feedback=[FeedbackOut.model_validate(f) for f in feedback if f.task_id == t.id],
@@ -294,29 +420,52 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
             has_file=a.file_id is not None,
             created_at=a.created_at,
         )
-        for a, _fid in deliverables
+        for a in deliverables
         if a.task_id is None
     ]
 
-    board = draft_board(db, project.id, with_history=False)
+    board = draft_board(
+        db, project.id, with_history=False,
+        attachment_filter=public_attachment_filter(project.id, owner.id),
+        pin_filter=~private_revision_filter(),
+    )
+    private_amount = (
+        select(func.coalesce(func.sum(ChangeProposal.amount_delta), 0))
+        .where(
+            ChangeProposal.project_id == project.id,
+            ChangeProposal.source_kind == "advisory_overage",
+            ChangeProposal.applied_scope_version_id.is_not(None),
+        )
+        .scalar_subquery()
+    )
+    contract_amount = db.scalar(
+        select(Project.contract_amount - private_amount).where(Project.id == project.id)
+    )
+    if contract_amount is None:
+        raise not_found("share link")
+    is_archived = project.status == "archived"
     return PublicProject(
         name=project.name,
         job_type=project.job_type,  # type: ignore[arg-type]
         progress_pct=progress_pct,
         freelancer_name=owner.issuer_name or owner.name,
         contract=PublicContract(
-            contract_amount=project.contract_amount,
+            contract_amount=contract_amount,
             start_date=project.start_date,
             due_date=project.due_date,
             included_revisions=project.included_revisions,
             shoot_date=project.shoot_date,
         ),
         revision=revision_counter(db, project),
-        allow_feedback=link.allow_feedback,
+        allow_feedback=link.allow_feedback and project.status == "active" and project.work_closed_at is None,
+        is_archived=is_archived,
         tasks=public_tasks,
         deliverables=project_deliverables,
         invoices=invoices,
-        revision_requests=[RevisionRequestOut.model_validate(r) for r in revision_requests],
+        revision_requests=[
+            RevisionRequestOut.model_validate(r).model_copy(update={"excluded_reason": None})
+            for r in revision_requests
+        ],
         selection=selection_state(db, project, with_history=False) if project.job_type == PHOTO_JOB else None,
         drafts=board.drafts,
         draft_choice=board.choice,

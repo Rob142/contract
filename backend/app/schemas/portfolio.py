@@ -1,13 +1,14 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.schemas.common import JobType
 
 PortfolioStatus = Literal["draft", "ready", "archived"]
 Visibility = Literal["private", "link", "public"]
+AssetCaption = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 
 
 class AssetRef(BaseModel):
@@ -15,6 +16,8 @@ class AssetRef(BaseModel):
     title: str
     url: str | None
     has_file: bool
+    is_photo: bool
+    caption: str | None = None
 
 
 class QuoteCandidate(BaseModel):
@@ -54,6 +57,7 @@ class PortfolioCreate(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
     asset_ids: list[UUID] = Field(default_factory=list, max_length=30)
+    asset_captions: dict[UUID, AssetCaption] | None = None
     quotes: list[QuoteIn] = Field(default_factory=list, max_length=10)
     cover_attachment_id: UUID | None = None
 
@@ -78,6 +82,7 @@ class PortfolioUpdate(BaseModel):
     feedback_consent: bool | None = None
     cover_attachment_id: UUID | None = None
     asset_ids: list[UUID] | None = Field(default=None, max_length=30)
+    asset_captions: dict[UUID, AssetCaption] | None = None
     quotes: list[QuoteIn] | None = Field(default=None, max_length=10)
     # 읽은 시점의 updated_at. 그 사이 바뀌었으면 409
     version: datetime | None = None
@@ -126,6 +131,7 @@ class PublicPortfolio(BaseModel):
     period_start: date | None
     period_end: date | None
     freelancer_name: str
+    expert_profile_id: UUID | None = None
     client_name: str | None
     cover_attachment_id: UUID | None
     assets: list[AssetRef]

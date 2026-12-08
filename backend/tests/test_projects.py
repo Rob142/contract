@@ -73,6 +73,50 @@ def test_project_validation(client: TestClient) -> None:
     assert res.status_code == 422
 
 
+def test_revision_policy_is_optional_and_can_be_agreed_later(client: TestClient) -> None:
+    register(client)
+    project = make_project(client)
+    assert project["revision_policy"] == "unspecified"
+    assert project["included_revisions"] is None
+
+    agreed = client.patch(
+        f"{API}/projects/{project['id']}",
+        json={"revision_policy": "rounds", "included_revisions": 2, "version": project["version"]},
+    )
+    assert agreed.status_code == 200, agreed.text
+    assert agreed.json()["revision_policy"] == "rounds"
+    assert agreed.json()["included_revisions"] == 2
+
+    per_request = client.patch(
+        f"{API}/projects/{project['id']}",
+        json={"revision_policy": "per_request", "version": agreed.json()["version"]},
+    )
+    assert per_request.status_code == 200, per_request.text
+    assert per_request.json()["included_revisions"] is None
+    assert per_request.json()["revision_policy"] == "per_request"
+
+    invalid = client.patch(
+        f"{API}/projects/{project['id']}",
+        json={"revision_policy": None, "version": per_request.json()["version"]},
+    )
+    assert invalid.status_code == 422
+
+
+def test_recommended_tasks_are_added_once_after_project_creation(client: TestClient) -> None:
+    register(client)
+    project = make_project(client)
+    assert client.get(f"{API}/projects/{project['id']}/tasks").json() == []
+
+    first = client.post(f"{API}/projects/{project['id']}/recommended-tasks")
+    assert first.status_code == 200, first.text
+    assert first.json()
+    assert all(task["source"] == "template" for task in first.json())
+
+    duplicate = client.post(f"{API}/projects/{project['id']}/recommended-tasks")
+    assert duplicate.status_code == 409
+    assert len(client.get(f"{API}/projects/{project['id']}/tasks").json()) == len(first.json())
+
+
 def test_other_users_cannot_see_or_use_projects(client: TestClient) -> None:
     register(client, email="a@example.com")
     project = make_project(client)
@@ -313,6 +357,11 @@ def test_dashboard_todos_link_next_actions(client: TestClient) -> None:
     assert not any(t["title"] == "잔금 50% 청구하기" for t in todos)
 
     terms = term_ids(client, project["id"])
+    assert stage["payment_term_id"] == terms["선금 50%"]
+    queue = client.get(f"{API}/client-service/action-queue").json()
+    assert next(item for item in queue if item["category"] == "billing_eligible")["payment_term_id"] == (
+        stage["payment_term_id"]
+    )
     draft = stage_invoice(client, project["id"], terms["선금 50%"], "500000", "디자인 선금")
     todos = client.get(f"{API}/dashboard").json()["todos"]
     assert {"kind": "invoice_draft", "target_id": draft["id"]}.items() <= next(
@@ -364,7 +413,7 @@ def test_f16_dashboard_prioritizes_client_revision_and_feedback_todos(client: Te
     assert len(todos) == 8
     kinds = [t["kind"] for t in todos]
     assert "client_revision" in kinds and "client_feedback" in kinds
-    assert todos[0]["kind"] == "client_revision" and todos[0]["tone"] == "warning"
+    assert todos[0]["kind"] == "client_revision" and todos[0]["tone"] == "action"
 
 
 def test_p_be_06_decimal_stage_ratios_extraction_and_project_draft(client: TestClient) -> None:

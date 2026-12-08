@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -15,13 +16,21 @@ class PaymentScheduleItem(BaseModel):
     has_payment_terms: bool = False
 
 
-class MonthlyIncome(BaseModel):
+class ConfirmedInvoiceTotals(BaseModel):
+    subtotal_total: AggregatedWon = Decimal(0)
+    tax_total: AggregatedWon = Decimal(0)
+    withholding_total: AggregatedWon = Decimal(0)
+
+
+class MonthlyIncome(ConfirmedInvoiceTotals):
+    paid_total: AggregatedWon
     month: str  # YYYY-MM
     received: AggregatedWon  # 입금일 기준 입금액 = 수입 (취소된 입금 제외)
     billed: AggregatedWon  # 발행월 기준 청구액 (참고)
 
 
-class MonthlyIncomeOut(BaseModel):
+class MonthlyIncomeOut(ConfirmedInvoiceTotals):
+    paid_total: AggregatedWon
     months: list[MonthlyIncome]
     received_total: AggregatedWon
     billed_total: AggregatedWon
@@ -33,7 +42,8 @@ class MonthProject(BaseModel):
     received: AggregatedWon
 
 
-class MonthDetail(BaseModel):
+class MonthDetail(ConfirmedInvoiceTotals):
+    paid_total: AggregatedWon
     month: str
     received: AggregatedWon
     projects: list[MonthProject]

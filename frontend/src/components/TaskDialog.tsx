@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 
+import { ApiError } from '../api/client'
 import { messageOf } from '../api/messages'
 import {
   useAddChecklistItem,
@@ -12,6 +13,7 @@ import {
   useUpdateTask,
   type Task,
   type TaskStatus,
+  type TaskUpdate,
 } from '../api/projects'
 import { addDaysIso, formatFullDate, localDateOf } from '../lib/format'
 import { showToast } from '../lib/toast'
@@ -34,6 +36,9 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
   const toggleItem = useToggleChecklistItem(projectId, task.id)
   const deleteItem = useDeleteChecklistItem(projectId, task.id)
 
+  const [baseline, setBaseline] = useState(task)
+  const [reloading, setReloading] = useState(false)
+  const [reloadError, setReloadError] = useState<unknown>(null)
   const [title, setTitle] = useState(task.title)
   const [memo, setMemo] = useState(task.memo ?? '')
   const [label, setLabel] = useState(task.label ?? '')
@@ -49,46 +54,75 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
     frontier = next.map((item) => item.id).filter((id) => !descendants.has(id))
     frontier.forEach((id) => descendants.add(id))
   }
-  const dueShift = task.due_date && dueDate ? Math.round((Date.parse(dueDate) - Date.parse(task.due_date)) / 86_400_000) : 0
-  const hasShootBasedDependent = allTasks.some((item) => descendants.has(item.id) && item.shoot_offset_days !== null)
+  const hasShootBasedDependent = allTasks.some((item) => descendants.has(item.id) && item.shoot_offset_days != null)
   // 사진 프로젝트: 마감일을 촬영일 + N일로 정한다 (빈 값이면 직접 정한 마감일)
   const project = useProject(projectId)
   const isPhoto = project.data?.job_type === 'photography'
   const shootDate = project.data?.shoot_date ?? null
-  const initialOffset = task.shoot_offset_days == null ? '' : String(task.shoot_offset_days)
+  const initialOffset = baseline.shoot_offset_days == null ? '' : String(baseline.shoot_offset_days)
   const [offset, setOffset] = useState(initialOffset)
   const useShoot = offset !== '' && offset !== '-'
   const shootDue = useShoot && shootDate ? addDaysIso(shootDate, Number(offset)) : null
+  const nextDueDate = shootDue ?? dueDate
+  const scheduleEdited = offset !== initialOffset || (!useShoot && dueDate !== (baseline.due_date ?? ''))
+  const dueShift = scheduleEdited && baseline.due_date && nextDueDate
+    ? Math.round((Date.parse(nextDueDate) - Date.parse(baseline.due_date)) / 86_400_000)
+    : 0
   const [newItem, setNewItem] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  const dirty =
-    title.trim() !== task.title ||
-    memo.trim() !== (task.memo ?? '') ||
-    label.trim() !== (task.label ?? '') ||
-    dueDate !== (task.due_date ?? '') ||
-    offset !== initialOffset ||
-    predecessor !== (task.depends_on_task_id ?? '')
+  const changes: Omit<TaskUpdate, 'version' | 'shift_dependents'> = {}
+  if (title.trim() !== baseline.title) changes.title = title.trim()
+  if (memo.trim() !== (baseline.memo ?? '')) changes.memo = memo.trim() || null
+  if (label.trim() !== (baseline.label ?? '')) changes.label = label.trim() || null
+  if (predecessor !== (baseline.depends_on_task_id ?? '')) changes.depends_on_task_id = predecessor || null
+  if (useShoot && offset !== initialOffset) changes.shoot_offset_days = Number(offset)
+  if (!useShoot && dueDate !== (baseline.due_date ?? '')) changes.due_date = dueDate || null
+  if (offset === '' && initialOffset !== '') changes.shoot_offset_days = null
+  const dirty = Object.keys(changes).length > 0
+  const conflict = update.error instanceof ApiError && update.error.status === 409 && update.error.code === 'version_conflict'
+  const canSave = dirty && Boolean(title.trim()) && offset !== '-' && !update.isPending && !move.isPending && !conflict
+
+  const reloadLatest = async () => {
+    setReloading(true)
+    setReloadError(null)
+    try {
+      const result = await tasks.refetch({ throwOnError: true })
+      const latest = result.data?.find((item) => item.id === task.id)
+      if (!latest) throw new ApiError(404, 'not_found', 'task not found')
+      if (changes.title === undefined) setTitle(latest.title)
+      if (changes.memo === undefined) setMemo(latest.memo ?? '')
+      if (changes.label === undefined) setLabel(latest.label ?? '')
+      if (changes.depends_on_task_id === undefined) setPredecessor(latest.depends_on_task_id ?? '')
+      if (changes.due_date === undefined) setDueDate(latest.due_date ?? '')
+      if (changes.due_date === undefined && changes.shoot_offset_days === undefined) {
+        setOffset(latest.shoot_offset_days == null ? '' : String(latest.shoot_offset_days))
+      }
+      setShiftDependents(false)
+      setBaseline(latest)
+      update.reset()
+    } catch (err) {
+      setReloadError(err)
+    } finally {
+      setReloading(false)
+    }
+  }
   // 저장 안 한 제목·분류·마감일 또는 아직 추가하지 않은 체크리스트 입력이 있으면 닫기 전에 묻는다
   const close = () => {
-    if (update.isPending || move.isPending || remove.isPending || addItem.isPending || toggleItem.isPending || deleteItem.isPending) return
+    if (reloading || update.isPending || move.isPending || remove.isPending || addItem.isPending || toggleItem.isPending || deleteItem.isPending) return
     if (confirmDiscard(dirty || newItem.trim() !== '')) onClose()
   }
   const error = update.error ?? move.error ?? remove.error ?? addItem.error ?? toggleItem.error ?? deleteItem.error
 
   const onSave = (e: FormEvent) => {
     e.preventDefault()
-    if (!dirty || !title.trim()) return
+    if (!canSave) return
     update.mutate(
       {
         id: task.id,
-        title: title.trim(),
-        memo: memo.trim() || null,
-        label: label.trim() || null,
-        ...(useShoot ? { shoot_offset_days: Number(offset) } : { due_date: dueDate || null }),
-        depends_on_task_id: predecessor || null,
-        shift_dependents: Boolean(shiftDependents && dueShift && !hasShootBasedDependent),
-        version: task.version,
+        ...changes,
+        ...(shiftDependents && dueShift && !hasShootBasedDependent ? { shift_dependents: true } : {}),
+        version: baseline.version,
       },
       {
         onSuccess: () => {
@@ -131,15 +165,15 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
       <button type="button" className="btn btn-secondary" onClick={close}>
         닫기
       </button>
-      <button type="submit" form="task-form" className="btn btn-primary" disabled={!dirty || !title.trim() || update.isPending}>
-        저장
+      <button type="submit" form="task-form" className="btn btn-primary" disabled={!canSave}>
+        {update.isPending ? '저장 중…' : '작업 정보 저장'}
       </button>
     </>
   )
 
   return (
     <Dialog open onClose={close} title="작업 상세" variant="drawer" footer={footer}>
-      <form id="task-form" className="form-grid" onSubmit={onSave} noValidate>
+      <form id="task-form" className="form-grid" onSubmit={onSave} inert={reloading} noValidate>
         <TextField
           label="작업명"
           value={title}
@@ -149,7 +183,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
           fieldClassName="span-2"
         />
         <TextField label="분류" placeholder="디자인, 납품 등" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={20} />
-        <label className="field span-2"><span className="field-label">작업 메모</span><textarea className="input" value={memo} maxLength={5000} rows={4} onChange={(e) => setMemo(e.target.value)} placeholder="작업 범위와 확인할 내용을 적어 주세요." /></label>
+        <label className="field span-2"><span className="field-label">작업 메모</span><textarea className="input" value={memo} maxLength={5000} rows={4} onChange={(e) => setMemo(e.target.value)} /></label>
         <TextField
           label="마감일"
           type="date"
@@ -179,7 +213,6 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
           options={[{ value: '', label: '연결 안 함' }, ...allTasks
             .filter((item) => item.id !== task.id && !descendants.has(item.id))
             .map((item) => ({ value: item.id, label: item.title }))]}
-          hint="선행 작업이 밀릴 때 이 작업에 미치는 영향을 확인할 수 있어요."
           fieldClassName="span-2"
         />
         {dueShift !== 0 && descendants.size > 0 && <div className="span-2 alert" role="status">
@@ -195,12 +228,33 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
           label="상태"
           options={STATUS_OPTIONS}
           value={task.status}
-          disabled={move.isPending}
-          onChange={(e) => move.mutate({ taskId: task.id, status: e.target.value as TaskStatus, index: Number.MAX_SAFE_INTEGER })}
+          disabled={move.isPending || update.isPending}
+          onChange={(e) => {
+            const status = STATUS_OPTIONS.find((option) => option.value === e.target.value)?.value
+            if (!status) return
+            move.mutate({ taskId: task.id, status, index: Number.MAX_SAFE_INTEGER }, {
+              onSuccess: (movedTasks) => {
+                const moved = movedTasks.find((item) => item.id === task.id)
+                // A move can advance the version without changing the form's editable fields.
+                if (moved && moved.title === baseline.title && moved.memo === baseline.memo &&
+                  moved.label === baseline.label && moved.due_date === baseline.due_date &&
+                  moved.shoot_offset_days === baseline.shoot_offset_days &&
+                  moved.depends_on_task_id === baseline.depends_on_task_id) {
+                  setBaseline(moved)
+                }
+              },
+            })
+          }}
           hint={
-            task.status === 'done' && task.completed_at
-              ? `${formatFullDate(localDateOf(task.completed_at))}에 완료로 기록했어요.`
-              : '바꾸면 해당 열의 맨 아래로 이동해요.'
+            <span role="status">
+              {move.isPending
+                ? '상태를 저장하는 중…'
+                : move.isSuccess
+                  ? `‘${STATUS_LABELS[task.status]}’ 상태로 저장했어요.`
+                  : task.status === 'done' && task.completed_at
+                    ? `${formatFullDate(localDateOf(task.completed_at))}에 완료로 기록했어요. 상태 변경은 바로 저장돼요.`
+                    : '상태 변경은 바로 저장돼요.'}
+            </span>
           }
           fieldClassName="span-2"
         />
@@ -210,9 +264,11 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
         <h3 id="checklist-title">
           체크리스트 <span className="muted">{task.checklist.length > 0 && `${done} / ${task.checklist.length}`}</span>
         </h3>
-        <p className="field-hint" role="status">
-          {task.status === 'doing' ? '항목을 모두 체크하면 자동으로 완료 열로 이동해요.' : task.status === 'done' ? '완료한 작업이에요. 다시 시작하려면 상태를 진행 중으로 바꿔 주세요.' : '할 일 상태에서는 모두 체크해도 자동 완료되지 않아요.'}
-        </p>
+        {task.status === 'doing' && (
+          <p className="field-hint" role="status">
+            항목을 모두 체크하면 자동으로 완료 열로 이동해요.
+          </p>
+        )}
         {task.checklist.length > 0 && (
           <ul>
             {task.checklist.map((item) => (
@@ -228,7 +284,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
                 </label>
                 <button
                   type="button"
-                  className="icon-button"
+                  className="icon-button fh-btn-danger-trace"
                   aria-label={`${item.content} 삭제`}
                   onClick={() => deleteItem.mutate(item.id)}
                 >
@@ -241,7 +297,7 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
         <form className="inline-add" onSubmit={onAddItem}>
           <input
             className="input"
-            placeholder="체크리스트 항목 추가"
+            placeholder="새 항목"
             aria-label="체크리스트 항목"
             value={newItem}
             maxLength={200}
@@ -255,7 +311,15 @@ export function TaskDialog({ task, onClose }: { task: Task; onClose: () => void 
 
       {error && (
         <div className="alert alert-error" role="alert" style={{ marginTop: 16 }}>
-          {messageOf(error)}
+          {conflict ? '다른 화면에서 이 작업을 먼저 수정했어요. 입력한 내용은 그대로 두고 최신 내용을 불러올 수 있어요.' : messageOf(error)}
+          {conflict && (
+            <div>
+              <button type="button" className="btn btn-secondary" disabled={reloading || move.isPending} onClick={() => void reloadLatest()}>
+                {reloading ? '불러오는 중…' : '최신 내용 불러오기'}
+              </button>
+              {reloadError != null && <p>{messageOf(reloadError)}</p>}
+            </div>
+          )}
         </div>
       )}
     </Dialog>

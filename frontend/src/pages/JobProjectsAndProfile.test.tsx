@@ -71,8 +71,8 @@ describe('직군별 프로젝트 · 설정 · 통합 지급 예정일 UI', () =>
       </QueryClientProvider>,
     )
     expect(videoHtml).toContain('최종 업로드일')
-    expect(videoHtml).toContain('초안 전달 의무 없음')
-    expect(videoHtml).toContain('세부 계약 조건 · 직군 정보 입력 (선택)')
+    expect(videoHtml).toContain('초안 전달 없음')
+    expect(videoHtml).toMatch(/<details[^>]*><summary>계약 조건과 작업 세부 사항/)
     expect(videoHtml).toContain('협업 유형 (선택)')
 
     const marketingHtml = renderToStaticMarkup(
@@ -85,7 +85,7 @@ describe('직군별 프로젝트 · 설정 · 통합 지급 예정일 UI', () =>
     expect(marketingHtml).toContain('업무 종료일')
     expect(marketingHtml).toContain('마케팅 유형 (선택)')
     expect(marketingHtml).toContain('광고 집행 업무 포함')
-    expect(marketingHtml).toContain('성과 보장 의무')
+    expect(marketingHtml).toContain('성과 보장 조건')
   })
 
   it('SettingsPage는 프로필 URL, 예금주·분리 연락처, 마스킹된 주민등록번호와 전체 보기 버튼을 렌더링한다', () => {
@@ -141,6 +141,6 @@ describe('직군별 프로젝트 · 설정 · 통합 지급 예정일 UI', () =>
     expect(html).toContain('계약 대금 지급 예정일')
     expect(html).toContain('유튜브 PPL 영상')
     expect(html).toContain('브랜드 블로그 연재')
-    expect(html).toContain('계약 지급 단계 연동')
+    expect(html).toContain('지급 단계 있음')
   })
 })

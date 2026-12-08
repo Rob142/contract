@@ -10,6 +10,7 @@ from app.core.errors import conflict, not_found
 from app.db.models import AnalysisJob, ContractVersion, User
 from app.db.session import get_db
 from app.schemas.contracts import JobOut
+from app.services.ai_credits import refund_credits
 from app.services.contracts import job_out
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -52,6 +53,8 @@ def cancel_job(job_id: UUID, user: User = Depends(get_current_user), db: Session
                 version.failure_reason = "cancelled"
             elif job.kind == "analyze":
                 version.status = (job.input or {}).get("previous_status", "ready")
+        if job.kind == "analyze":
+            refund_credits(db, user.id, job.id)
     db.commit()
     db.refresh(job)
     return job_out(job)

@@ -148,6 +148,7 @@ class RevisionRequestOut(BaseModel):
     id: UUID
     task_id: UUID | None
     seq: int
+    round_no: int | None = None
     body: str
     requester_name: str
     over_limit: bool
@@ -172,6 +173,12 @@ class RevisionExcludeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str = Field(min_length=1, max_length=200)
+
+
+class RevisionGroupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_ids: list[UUID] = Field(min_length=1, max_length=100)
 
 
 class ExtraQuoteIn(BaseModel):
@@ -268,6 +275,7 @@ class PublicAttachment(BaseModel):
     url: str | None
     has_file: bool
     created_at: datetime
+    memo: str | None = None
 
 
 class PublicTask(BaseModel):
@@ -305,6 +313,7 @@ class PublicProject(BaseModel):
     contract: PublicContract
     revision: RevisionCounter
     allow_feedback: bool
+    is_archived: bool = False
     tasks: list[PublicTask]
     deliverables: list[PublicAttachment] = Field(default_factory=list)
     invoices: list[PublicInvoice] | None

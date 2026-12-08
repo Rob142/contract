@@ -2,36 +2,31 @@ import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  CalendarCheck,
   Check,
   CheckCheck,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Copy,
   Eraser,
-  FolderPlus,
-  ListChecks,
-  Paperclip,
-  Sparkles,
   Square,
   X,
 } from 'lucide-react'
 
-import { useAnalysis, useRevisionPrompt, type AnalysisResult } from '../api/analysis'
+import { CustomSelect } from '@/components/ui/custom-select'
+import { useAnalysis, type AnalysisResult } from '../api/analysis'
 import type { ContractDetail } from '../api/contracts'
-import { useApplyAiDraft, useExtractBrief, type AiDraft } from '../api/dealEngine'
+import { useAiDrafts, useApplyAiDraft, useExtractBrief, type AiDraft } from '../api/dealEngine'
 import { messageOf } from '../api/messages'
 import { useProjects } from '../api/projects'
+import { copyTextToClipboard } from '../lib/clipboard'
 import { showToast } from '../lib/toast'
 import { AnalysisCard } from './AnalysisCard'
 import { Dialog } from './Dialog'
 
 type ClauseFilter = 'all' | 'caution' | 'needs_check' | 'confirmed'
 type WorkspaceTab = 'clauses' | 'brief'
-type DraftMode = 'client' | 'ai'
 
 const PAGE_SIZE = 2
 const LEVEL_ORDER: Record<AnalysisResult['review_level'], number> = {
@@ -67,20 +62,11 @@ function buildClientCombinedDraft(contractTitle: string, picked: AnalysisResult[
     const loc = validEv ? ` (원문 ${validEv.page_no}쪽)` : ''
     const detail = r.suggestion?.trim() || r.user_action?.trim() || r.explanation
     lines.push(`${i + 1}. [${shortTopicOf(r)}] ${r.title}${loc}`)
-    if (detail) lines.push(`   - 요청 방향: ${detail}`)
+    if (detail) lines.push(`   - 수정 요청: ${detail}`)
   })
   lines.push('')
   lines.push('검토 후 편하신 방향으로 회신 주시면 확인하고 바로 진행하겠습니다.')
   return lines.join('\n')
-}
-
-async function copyTextSafe(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    return false
-  }
 }
 
 /** Tab 2: 요구서(PDF·DOCX·TXT 또는 카톡/메일 텍스트) → 할 일 추출 → 칸반·달력 일괄 등록 */
@@ -89,9 +75,12 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
   const projectList = activeProjects.data?.items ?? []
   const [chosenProjectId, setChosenProjectId] = useState<string>(contract.project_id ?? '')
   const effectiveProjectId = chosenProjectId || contract.project_id || projectList[0]?.id || ''
+  const usingLinkedProject = Boolean(contract.project_id && effectiveProjectId === contract.project_id)
 
+  const savedDrafts = useAiDrafts(effectiveProjectId, usingLinkedProject)
   const extract = useExtractBrief(effectiveProjectId)
   const apply = useApplyAiDraft(effectiveProjectId)
+  const busy = extract.isPending || apply.isPending
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [dragOver, setDragOver] = useState(false)
@@ -103,25 +92,34 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
 
   const BRIEF_PAGE_SIZE = 5
   const items = draft?.items ?? []
+  const fromLinkedContract = draft?.citations.some((source) => source.source_type === 'contract_text_version')
   const briefTotalPages = Math.max(1, Math.ceil(items.length / BRIEF_PAGE_SIZE))
   const safeBriefPage = Math.min(briefPage, briefTotalPages)
   const pagedBriefItems = items.slice((safeBriefPage - 1) * BRIEF_PAGE_SIZE, safeBriefPage * BRIEF_PAGE_SIZE)
   const allSelected = items.length > 0 && items.every((item) => selectedIds.has(item.id))
+  const pendingBrief = savedDrafts.data?.drafts?.find((saved) =>
+    saved.event_kind === 'requirements_to_tasks' && saved.items.length > 0
+    && (saved.status === 'suggested' || saved.status === 'edited'),
+  )
 
-  const handleExtract = () => {
-    if (!effectiveProjectId) return
-    if (!attachedFile && !sourceText.trim()) {
+  const showDraft = (next: AiDraft) => {
+    setDraft(next)
+    setBriefPage(1)
+    setSelectedIds(new Set(next.items.map((item) => item.id)))
+  }
+
+  const handleExtract = (fromContract = false) => {
+    if (!effectiveProjectId || busy) return
+    if (!fromContract && !attachedFile && !sourceText.trim()) {
       showToast('요구서 파일을 올리거나 내용을 입력해 주세요.', { tone: 'warning' })
       return
     }
     extract.mutate(
-      { file: attachedFile, sourceText },
+      fromContract ? { fromContract: true } : { file: attachedFile, sourceText },
       {
         onSuccess: (res) => {
-          setDraft(res)
-          setBriefPage(1)
-          setSelectedIds(new Set(res.items.map((it) => it.id)))
-          showToast(`요구서에서 ${res.items.length}건의 할 일을 추렸어요.`)
+          showDraft(res)
+          showToast(fromContract ? res.summary : `요구서에서 ${res.items.length}건의 할 일을 추렸어요.`)
         },
         onError: (err) => {
           showToast(messageOf(err), { tone: 'warning' })
@@ -145,19 +143,27 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
   }
 
   const handleApply = () => {
-    if (!draft || !effectiveProjectId || selectedIds.size === 0) return
+    if (!draft || selectedIds.size === 0 || busy) return
+    const projectId = draft.project_id
     const ids = [...selectedIds]
     apply.mutate(
-      { draftId: draft.id, selected_item_ids: ids },
+      { projectId, draftId: draft.id, selected_item_ids: ids },
       {
-        onSuccess: () => {
-          showToast(`선택한 ${ids.length}건을 프로젝트 보드와 달력에 등록했어요.`, {
-            link: `/projects/${effectiveProjectId}?tab=schedule`,
+        onSuccess: (result) => {
+          const message = fromLinkedContract
+            ? result.created_task_ids.length > 0
+              ? `계약서 작업 ${result.created_task_ids.length}건을 작업 보드에 등록했어요.`
+              : '선택한 작업은 이미 보드에 있어요.'
+            : `선택한 ${ids.length}건을 프로젝트 보드와 달력에 등록했어요.`
+          showToast(message, {
+            link: fromLinkedContract ? `/projects/${projectId}` : `/projects/${projectId}?tab=schedule`,
             linkLabel: '보드 보기',
           })
           setDraft(null)
-          setAttachedFile(null)
-          setSourceText('')
+          if (!fromLinkedContract) {
+            setAttachedFile(null)
+            setSourceText('')
+          }
           setSelectedIds(new Set())
         },
         onError: (err) => {
@@ -172,11 +178,10 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
       <div className="ai-brief-empty-box">
         <p className="ai-brief-empty-title">먼저 연결할 프로젝트를 만들어 주세요</p>
         <p className="muted small" style={{ margin: 0 }}>
-          요구서에서 추출한 할 일과 마감일을 바로 칸반 보드와 달력에 등록하려면 대상 프로젝트가 필요해요.
+          요구서에서 추출한 할 일과 마감일을 바로 작업 보드와 달력에 등록하려면 대상 프로젝트가 필요해요.
         </p>
         <Link to={`/contracts/${contract.id}/project`} className="btn btn-primary btn-sm">
-          <FolderPlus size={14} strokeWidth={1.9} aria-hidden="true" />
-          <span>이 계약서로 프로젝트 만들기</span>
+          이 계약서로 프로젝트 만들기
         </Link>
       </div>
     )
@@ -188,10 +193,11 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
         <label className="ai-brief-target-label" htmlFor="contract-brief-project">
           등록할 프로젝트
         </label>
-        <select
+        <CustomSelect
           id="contract-brief-project"
-          className="input ai-brief-select"
+          size="sm"
           value={effectiveProjectId}
+          disabled={busy}
           onChange={(e) => {
             setChosenProjectId(e.target.value)
             setDraft(null)
@@ -205,8 +211,31 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
               {p.name} ({p.client.name})
             </option>
           ))}
-        </select>
+        </CustomSelect>
       </div>
+
+      {usingLinkedProject && (
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={busy}
+            onClick={() => handleExtract(true)}
+          >
+            연결된 계약서에서 가져오기
+          </button>
+          {pendingBrief && pendingBrief.id !== draft?.id && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy}
+              onClick={() => showDraft(pendingBrief)}
+            >
+              프로젝트 작업 초안 열기
+            </button>
+          )}
+        </div>
+      )}
 
       <input
         ref={fileInputRef}
@@ -244,9 +273,6 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
             if (f) setAttachedFile(f)
           }}
         >
-          <span className="ai-brief-drop-icon" aria-hidden="true">
-            <Paperclip size={15} strokeWidth={1.9} />
-          </span>
           <div className="ai-brief-drop-copy">
             <strong>{attachedFile ? attachedFile.name : '요구서 파일 끌어다 놓기 또는 선택'}</strong>
             <span className="muted small">PDF · DOCX · TXT · MD 지원</span>
@@ -298,11 +324,10 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
         <button
           type="button"
           className="btn btn-primary btn-block"
-          disabled={extract.isPending || (!attachedFile && !sourceText.trim())}
-          onClick={handleExtract}
+          disabled={busy || (!attachedFile && !sourceText.trim())}
+          onClick={() => handleExtract()}
         >
-          <Sparkles size={15} strokeWidth={1.9} aria-hidden="true" />
-          <span>{extract.isPending ? '요구서에서 할 일 추출 중…' : '할 일 · 마감일 추출하기'}</span>
+          {extract.isPending ? '요구서에서 할 일 추출 중…' : '할 일 · 마감일 추출하기'}
         </button>
       </div>
 
@@ -310,7 +335,7 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
         <div className="ai-brief-result">
           <div className="ai-brief-result-head">
             <strong className="ai-brief-result-title">
-              추출된 항목 <span className="mono-num">({items.length}건)</span>
+              추출된 항목 ({items.length}건)
             </strong>
             <div className="ai-brief-result-tools">
               {items.length > BRIEF_PAGE_SIZE && (
@@ -393,15 +418,14 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
           <button
             type="button"
             className="btn btn-primary btn-block"
-            disabled={selectedIds.size === 0 || apply.isPending}
+            disabled={selectedIds.size === 0 || busy}
             onClick={handleApply}
           >
-            <CalendarCheck size={15} strokeWidth={1.9} aria-hidden="true" />
-            <span>
-              {apply.isPending
-                ? '보드와 달력에 등록 중…'
+            {apply.isPending
+              ? '보드와 달력에 등록 중…'
+              : fromLinkedContract
+                ? `선택한 ${selectedIds.size}건 작업 보드에 등록`
                 : `선택한 ${selectedIds.size}건 보드·달력에 등록`}
-            </span>
           </button>
         </div>
       )}
@@ -409,7 +433,7 @@ function BriefExtractorTab({ contract }: { contract: ContractDetail }) {
   )
 }
 
-/** Stitch ai_1 다이어트 버전: 컴팩트 1줄 추천 방향 카드 + rule_title 짧은 태그 + 종합 문구 슬라이드 드로어 */
+/** Stitch ai_1 다이어트 버전: 컴팩트 1줄 이렇게 요청해 보세요 카드 + rule_title 짧은 태그 + 종합 문구 슬라이드 드로어 */
 export function ContractAiWorkspace({
   contract,
   confirmed,
@@ -422,14 +446,12 @@ export function ContractAiWorkspace({
   onShowBlock: (pageNo: number, blockKey: string) => void
 }) {
   const view = useAnalysis(contract.id)
-  const prompt = useRevisionPrompt(contract.id)
 
   const [wsTab, setWsTab] = useState<WorkspaceTab>('clauses')
   const [clauseFilter, setClauseFilter] = useState<ClauseFilter>('all')
   const [clausePage, setClausePage] = useState(1)
   const [passedOpen, setPassedOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [draftMode, setDraftMode] = useState<DraftMode>('client')
   const [selectedIds, setSelectedIds] = useState<Set<string> | null>(null)
   const [showReanalyze, setShowReanalyze] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -482,11 +504,10 @@ export function ContractAiWorkspace({
     if (next.has(id)) next.delete(id)
     else next.add(id)
     setSelectedIds(next)
-    prompt.reset()
   }
 
   const handleCopy = async (id: string, text: string, label: string) => {
-    const ok = await copyTextSafe(text)
+    const ok = await copyTextToClipboard(text)
     if (ok) {
       setCopiedId(id)
       showToast(label, { tone: 'info' })
@@ -496,16 +517,7 @@ export function ContractAiWorkspace({
     }
   }
 
-  const issueCount = analysis ? analysis.counts.caution + analysis.counts.needs_check : 0
   const clientCombined = buildClientCombinedDraft(contract.title, pickedResults)
-
-  const openDraftDrawer = () => {
-    if (picked.size === 0) {
-      showToast('포함할 조항을 1개 이상 선택해 주세요.', { tone: 'warning' })
-      return
-    }
-    setDrawerOpen(true)
-  }
 
   return (
     <div className="ai-ws-shell">
@@ -521,11 +533,11 @@ export function ContractAiWorkspace({
             <motion.span
               layoutId="contract-ws-top-bg"
               className="focus-seg-bg"
-              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+              transition={{ duration: 0.15, ease: 'easeOut' }}
             />
           )}
           <span className="focus-seg-label">
-            계약 조건 · 독소조항{analysis ? ` (${analysis.counts.total})` : ''}
+            계약 조건 확인{analysis ? ` (${analysis.counts.total})` : ''}
           </span>
         </button>
         <button
@@ -539,13 +551,10 @@ export function ContractAiWorkspace({
             <motion.span
               layoutId="contract-ws-top-bg"
               className="focus-seg-bg"
-              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+              transition={{ duration: 0.15, ease: 'easeOut' }}
             />
           )}
-          <span className="focus-seg-label contract-tab-icon-label">
-            <ListChecks size={14} strokeWidth={1.9} aria-hidden="true" />
-            <span>요구서 → 할 일 추출</span>
-          </span>
+          <span className="focus-seg-label">작업 초안</span>
         </button>
       </div>
 
@@ -569,7 +578,7 @@ export function ContractAiWorkspace({
               <div className="ai-ws-analyzer-wrap">
                 {showReanalyze && analysis && !isAnalyzing && (
                   <div className="ai-ws-reanalyze-head">
-                    <span className="muted small">다른 모델이나 기준으로 다시 분석할 수 있어요.</span>
+                    <span className="muted small">직업군을 바꾸거나 다시 분석할 수 있어요.</span>
                     <button
                       type="button"
                       className="link-button small"
@@ -587,7 +596,7 @@ export function ContractAiWorkspace({
             {analysis && !isAnalyzing && (
               <>
                 <div className="ai-ws-toolbar-line">
-                  <div className="ai-ws-compact-pills" role="tablist" aria-label="조항 위험도 필터">
+                  <div className="ai-ws-compact-pills" role="tablist" aria-label="조항 보기">
                     {(
                       [
                         { id: 'all', label: `전체 ${analysis.counts.total}` },
@@ -610,7 +619,7 @@ export function ContractAiWorkspace({
                             <motion.span
                               layoutId="ws-clause-filter-bg"
                               className="weekly-filter-bg"
-                              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                              transition={{ duration: 0.15, ease: 'easeOut' }}
                             />
                           )}
                           <span className="weekly-filter-label">{pill.label}</span>
@@ -646,7 +655,7 @@ export function ContractAiWorkspace({
                   )}
                 </div>
 
-                {/* 다이어트된 조항 카드 (7줄 인사말 제거 -> 주제 태그 + 1줄 추천 방향 + 원형 체크) */}
+                {/* 다이어트된 조항 카드 (7줄 인사말 제거 -> 주제 태그 + 1줄 이렇게 요청해 보세요 + 원형 체크) */}
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={`${clauseFilter}:${safePage}`}
@@ -689,7 +698,7 @@ export function ContractAiWorkspace({
                                   type="button"
                                   className={`ai-ws-card-check${isPicked ? ' is-checked' : ''}`}
                                   aria-pressed={isPicked}
-                                  aria-label={`${topic} 종합 문구에 포함`}
+                                  aria-label={`${topic} 수정 요청에 포함`}
                                   onClick={() => toggleClause(r.id)}
                                 >
                                   {isPicked && <Check size={11} strokeWidth={2.6} aria-hidden="true" />}
@@ -705,7 +714,7 @@ export function ContractAiWorkspace({
 
                           {isRisk && fixHint && (
                             <p className="ai-ws-fix-line">
-                              <strong>추천 방향</strong>
+                              <strong>이렇게 요청해 보세요</strong>
                               <span>{fixHint}</span>
                             </p>
                           )}
@@ -721,7 +730,7 @@ export function ContractAiWorkspace({
                               </button>
                             ) : (
                               <span className="muted small">
-                                {r.status === 'not_found' ? '문서 전체 기준 미발견' : '원문 직접 확인'}
+                                {r.status === 'not_found' ? '계약서에서 찾지 못했어요' : '원문에서 확인해 주세요'}
                               </span>
                             )}
 
@@ -768,8 +777,7 @@ export function ContractAiWorkspace({
                       onClick={() => setPassedOpen((v) => !v)}
                     >
                       <span className="ai-ws-passed-label">
-                        <CheckCircle2 size={14} strokeWidth={2} aria-hidden="true" />
-                        <span>문제 없는 조항 {passedItems.length}건</span>
+                        문제 없는 조항 {passedItems.length}건
                       </span>
                       <span className="ai-ws-passed-action">
                         <span>{passedOpen ? '접기' : '펼쳐보기'}</span>
@@ -815,43 +823,31 @@ export function ContractAiWorkspace({
                   </div>
                 )}
 
-                {/* 하단 컴팩트 종합 문구 바 (잘리지 않는 짧은 rule_title 태그 + 슬라이드 드로어 열기) */}
-                {issueCount > 0 && (
+                {reviewable.length > 0 && (
                   <section className="card ai-ws-draft-bar" aria-labelledby="ws-combined-title">
                     <div className="ai-ws-draft-bar-head">
-                      <h3 id="ws-combined-title" className="ai-ws-combined-title">
-                        <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-                        <span>종합 수정 요청 문구 ({picked.size}개 선택됨)</span>
-                      </h3>
+                      <h3 id="ws-combined-title" className="ai-ws-combined-title">보낼 수정 요청</h3>
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        disabled={picked.size === 0}
-                        onClick={openDraftDrawer}
+                        disabled={pickedResults.length === 0}
+                        onClick={() => setDrawerOpen(true)}
                       >
-                        <span>문구 보기 · 복사</span>
+                        수정 요청 보기
                       </button>
                     </div>
 
-                    <div className="ai-ws-short-tags" role="group" aria-label="포함할 조항 선택">
-                      {reviewable.map((r) => {
-                        const checked = picked.has(r.id)
-                        const topic = shortTopicOf(r)
-                        return (
-                          <button
-                            key={r.id}
-                            type="button"
-                            className={`ai-ws-short-tag${checked ? ' is-checked' : ''}`}
-                            aria-pressed={checked}
-                            title={r.title}
-                            onClick={() => toggleClause(r.id)}
-                          >
-                            {checked ? '✓ ' : '+ '}
-                            {topic}
-                          </button>
-                        )
-                      })}
-                    </div>
+                    {pickedResults.length > 0 ? (
+                      <ul className="ai-ws-short-tags" aria-label={`선택한 조항 ${pickedResults.length}개`}>
+                        {pickedResults.map((result) => (
+                          <li key={result.id} className="ai-ws-short-tag">
+                            {shortTopicOf(result)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted small">보낼 조항을 카드에서 선택해 주세요.</p>
+                    )}
                   </section>
                 )}
               </>
@@ -871,152 +867,43 @@ export function ContractAiWorkspace({
         )}
       </AnimatePresence>
 
-      {/* 종합 수정 요청 문구 슬라이드 드로어 */}
       {drawerOpen && (
         <Dialog
           open
           variant="drawer"
-          title={`종합 수정 요청 문구 (${picked.size}개 조항)`}
+          title="보낼 수정 요청"
           onClose={() => setDrawerOpen(false)}
         >
           <div className="ai-ws-drawer-body">
-            <div className="focus-segmented analysis-mode-tabs" role="tablist" aria-label="종합 문구 형식">
+            <textarea
+              className="input analysis-prompt-box ai-ws-drawer-textarea"
+              aria-label="보낼 수정 요청 문구"
+              rows={16}
+              readOnly
+              value={clientCombined}
+            />
+            <div className="ai-ws-combined-foot">
               <button
                 type="button"
-                role="tab"
-                aria-selected={draftMode === 'client'}
-                className={`focus-seg-btn${draftMode === 'client' ? ' is-active' : ''}`}
-                onClick={() => setDraftMode('client')}
+                className="btn btn-primary"
+                disabled={pickedResults.length === 0}
+                onClick={() =>
+                  void handleCopy('drawer-client', clientCombined, '수정 요청을 복사했어요.')
+                }
               >
-                {draftMode === 'client' && (
-                  <motion.span
-                    layoutId="ws-drawer-mode-bg"
-                    className="focus-seg-bg"
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                  />
-                )}
-                <span className="focus-seg-label">클라이언트 전달용</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={draftMode === 'ai'}
-                className={`focus-seg-btn${draftMode === 'ai' ? ' is-active' : ''}`}
-                onClick={() => setDraftMode('ai')}
-              >
-                {draftMode === 'ai' && (
-                  <motion.span
-                    layoutId="ws-drawer-mode-bg"
-                    className="focus-seg-bg"
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                  />
-                )}
-                <span className="focus-seg-label">AI 재작성용</span>
-              </button>
-            </div>
-
-            <div className="ai-ws-short-tags">
-              {reviewable.map((r) => {
-                const checked = picked.has(r.id)
-                const topic = shortTopicOf(r)
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    className={`ai-ws-short-tag${checked ? ' is-checked' : ''}`}
-                    aria-pressed={checked}
-                    onClick={() => toggleClause(r.id)}
-                  >
-                    {checked ? '✓ ' : '+ '}
-                    {topic}
-                  </button>
-                )
-              })}
-            </div>
-
-            {draftMode === 'client' ? (
-              <>
-                <textarea
-                  className="input analysis-prompt-box ai-ws-drawer-textarea"
-                  rows={16}
-                  readOnly
-                  value={clientCombined}
-                />
-                <div className="ai-ws-combined-foot">
-                  <span className="muted small">원본 계약서는 변경되지 않아요.</span>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={picked.size === 0}
-                    onClick={() =>
-                      void handleCopy('drawer-client', clientCombined, '종합 전달 문구를 복사했어요.')
-                    }
-                  >
-                    {copiedId === 'drawer-client' ? (
-                      <>
-                        <Check size={14} strokeWidth={2.2} aria-hidden="true" />
-                        <span>복사됨</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
-                        <span>전체 복사</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                {prompt.data ? (
-                  <textarea
-                    className="input analysis-prompt-box ai-ws-drawer-textarea"
-                    rows={16}
-                    readOnly
-                    value={prompt.data.prompt}
-                  />
+                {copiedId === 'drawer-client' ? (
+                  <>
+                    <Check size={14} strokeWidth={2.2} aria-hidden="true" />
+                    <span>복사됨</span>
+                  </>
                 ) : (
-                  <div className="ai-ws-ai-placeholder">
-                    원문 인용과 수정 방향을 묶어 계약서 재작성에 바로 쓸 수 있는 AI용 종합 문구를 생성해요.
-                  </div>
+                  <>
+                    <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
+                    <span>수정 요청 복사</span>
+                  </>
                 )}
-                {prompt.isError && <p className="field-error small">{messageOf(prompt.error)}</p>}
-                <div className="ai-ws-combined-foot">
-                  <span className="muted small">선택한 {picked.size}개 조항 기준</span>
-                  {prompt.data ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() =>
-                        void handleCopy('drawer-ai', prompt.data.prompt, 'AI 재작성 문구를 복사했어요.')
-                      }
-                    >
-                      {copiedId === 'drawer-ai' ? (
-                        <>
-                          <Check size={14} strokeWidth={2.2} aria-hidden="true" />
-                          <span>복사됨</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
-                          <span>전체 복사</span>
-                        </>
-                      )}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={picked.size === 0 || prompt.isPending}
-                      onClick={() => prompt.mutate([...picked])}
-                    >
-                      <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-                      <span>{prompt.isPending ? '생성 중…' : 'AI 재작성 문구 만들기'}</span>
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
+              </button>
+            </div>
           </div>
         </Dialog>
       )}

@@ -5,6 +5,7 @@
 API 키는 서버 설정 또는 사용자 설정에서만 읽고 작업 테이블·로그·응답에 남기지 않는다.
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -13,7 +14,7 @@ from typing import Any, Literal, Protocol
 
 from app.core.config import get_settings
 from app.core.security import decrypt_secret
-from app.core.url_safety import UnsafeApiBaseError, validate_api_base
+from app.core.url_safety import UnsafeApiBaseError, is_loopback_destination, validate_api_base
 
 logger = logging.getLogger(__name__)
 
@@ -216,6 +217,7 @@ class GeminiProvider:
     """Google Gen AI SDK (google-genai)로 Gemini를 부른다. JSON 스키마로 출력 형식을 고정한다."""
 
     provider = "gemini"
+    mode: Mode = "commercial"
 
     def __init__(self, api_key: str, model_id: str, timeout_seconds: int) -> None:
         from google import genai
@@ -390,43 +392,124 @@ def _active_entry(user: Any | None, mode: Mode) -> tuple[str | None, str | None,
     )
 
 
+def _clean(val: str | None) -> str | None:
+    if not val:
+        return None
+    stripped = val.strip()
+    return stripped or None
+
+
+def _server_commercial_config(s: Any) -> tuple[str, str | None, str | None, str | None]:
+    """운영자 .env 공용 AI 설정을 (provider, model, api_key, api_base)로 해석한다.
+
+    우선순위:
+    1) AI_API_KEY (+ AI_MODEL) 통합 설정 -> Gemini / OpenAI / Claude / 커스텀 게이트웨이 자동 분기
+    2) llm_commercial_provider == 'fake' (테스트용)
+    3) 공급자별 키 (GEMINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY)
+    """
+    ai_key = _clean(s.ai_api_key)
+    ai_model = _clean(s.ai_model)
+    ai_base = _clean(s.ai_api_base)
+    gemini_key = _clean(s.gemini_api_key)
+    gemini_model = _clean(s.gemini_model) or "gemini-2.5-flash"
+    openai_key = _clean(s.openai_api_key)
+    openai_model = _clean(s.openai_model) or "gpt-4o-mini"
+    anthropic_key = _clean(s.anthropic_api_key)
+    anthropic_model = _clean(s.anthropic_model) or "claude-sonnet-4-5"
+
+    if s.llm_commercial_provider == "fake":
+        return "fake", FakeProvider.model_id, None, None
+
+    if ai_key:
+        raw_model = ai_model or gemini_model
+        _, prov = _normalize_commercial_model(raw_model, ai_base)
+        return prov, raw_model, ai_key, ai_base
+
+    if s.llm_commercial_provider == "openai" or (openai_key and not gemini_key):
+        return "openai", openai_model, openai_key, ai_base
+
+    if s.llm_commercial_provider == "anthropic" or (anthropic_key and not gemini_key):
+        return "anthropic", anthropic_model, anthropic_key, ai_base
+
+    return s.llm_commercial_provider, gemini_model, gemini_key, ai_base
+
+
+def commercial_api_key(
+    provider: str, user_key: str | None, user_base: str | None
+) -> str | None:
+    if user_base:
+        # An explicit placeholder also prevents LiteLLM from loading provider credentials.
+        return _clean(user_key) or "custom"
+    if key := _clean(user_key):
+        return key
+    s = get_settings()
+    server_provider, _, server_key, server_base = _server_commercial_config(s)
+    if provider == server_provider and not server_base and server_key:
+        return server_key
+    vendor_keys = {
+        "gemini": s.gemini_api_key,
+        "openai": s.openai_api_key,
+        "anthropic": s.anthropic_api_key,
+    }
+    return _clean(vendor_keys.get(provider))
+
+
+def provider_sends_externally(provider: LlmProvider) -> bool:
+    if provider.provider == "fake":
+        return False
+    api_base = getattr(provider, "api_base", None)
+    if getattr(provider, "mode", None) != "local" or not api_base:
+        return True
+    return not is_loopback_destination(api_base)
+
+
+def provider_destination(provider: LlmProvider) -> dict[str, str | None]:
+    api_base = getattr(provider, "api_base", None)
+    return {
+        "provider": provider.provider,
+        "model_id": provider.model_id,
+        "api_base_sha256": hashlib.sha256(api_base.encode()).hexdigest() if api_base else None,
+        "mode": getattr(provider, "mode", "commercial"),
+    }
+
+
 def provider_status(user: Any | None = None) -> dict[str, dict[str, Any]]:
     """화면에 보여줄 실행 방식별 사용 가능 여부 (키 값은 절대 내보내지 않는다)."""
     s = get_settings()
 
     # 1. 상용(commercial) 상태 계산
     user_c_model, user_c_key, user_c_base = _active_entry(user, "commercial")
+    user_c_base = _clean(user_c_base)
 
     if user_c_model == "fake":
         commercial_status = {"available": True, "provider": "fake", "model": FakeProvider.model_id}
     elif user_c_model or user_c_key or user_c_base:
         raw_model = user_c_model or s.gemini_model
         _, prov = _normalize_commercial_model(raw_model, user_c_base)
-        effective_key = (
-            user_c_key
-            or (s.gemini_api_key if prov == "gemini" else None)
-            or ("custom" if user_c_base else None)
-        )
+        effective_key = commercial_api_key(prov, user_c_key, user_c_base)
         commercial_status = {
             "available": bool(effective_key and raw_model),
             "provider": prov,
             "model": raw_model,
         }
     else:
-        commercial_ready = s.llm_commercial_provider == "fake" or bool(s.gemini_api_key)
+        srv_prov, srv_model, srv_key, _srv_base = _server_commercial_config(s)
+        commercial_ready = srv_prov == "fake" or bool(srv_key and srv_model)
         commercial_status = {
             "available": commercial_ready,
-            "provider": s.llm_commercial_provider,
-            "model": FakeProvider.model_id if s.llm_commercial_provider == "fake" else s.gemini_model,
+            "provider": srv_prov,
+            "model": srv_model,
         }
 
     # 2. 로컬(local) 상태 계산
     user_l_model, _, user_l_base = _active_entry(user, "local")
     local_model = user_l_model or s.local_llm_model
-    local_base = user_l_base or s.local_llm_api_base
-    if local_model:
+    local_base = _clean(user_l_base) or _clean(s.local_llm_api_base)
+    if local_model == "fake":
+        local_status: dict[str, Any] = {"available": True, "provider": "fake", "model": FakeProvider.model_id}
+    elif local_model:
         _, local_prov = _normalize_local_model(local_model, local_base)
-        local_status: dict[str, Any] = {
+        local_status = {
             "available": True,
             "provider": local_prov,
             "model": local_model,
@@ -445,8 +528,8 @@ def get_provider(mode: Mode, user: Any | None = None) -> LlmProvider:
     if mode == "local":
         user_l_model, user_l_key, user_l_base = _active_entry(user, "local")
         local_model = user_l_model or s.local_llm_model
-        local_base = user_l_base or s.local_llm_api_base
-        local_key = user_l_key or s.local_llm_api_key
+        local_base = _clean(user_l_base) or _clean(s.local_llm_api_base)
+        local_key = _clean(user_l_key) or (s.local_llm_api_key if not _clean(user_l_base) else None)
         if not local_model:
             # 로컬 추론 서버는 아직 연결 전. 외부 API로 대신 보내지 않는다.
             raise LlmUnavailableError("local_llm_not_configured", "no local inference server is configured")
@@ -464,17 +547,14 @@ def get_provider(mode: Mode, user: Any | None = None) -> LlmProvider:
 
     # commercial 모드
     user_c_model, user_c_key, user_c_base = _active_entry(user, "commercial")
+    user_c_base = _clean(user_c_base)
 
     if user_c_model == "fake":
         return FakeProvider()
     if user_c_model or user_c_key or user_c_base:
         raw_model = user_c_model or s.gemini_model
         norm_model, prov = _normalize_commercial_model(raw_model, user_c_base)
-        effective_key = (
-            user_c_key
-            or (s.gemini_api_key if prov == "gemini" else None)
-            or ("custom" if user_c_base else None)
-        )
+        effective_key = commercial_api_key(prov, user_c_key, user_c_base)
         if not effective_key:
             raise LlmUnavailableError("llm_not_configured", "the commercial LLM API key is not set")
         return LiteLlmProvider(
@@ -486,20 +566,23 @@ def get_provider(mode: Mode, user: Any | None = None) -> LlmProvider:
             mode="commercial",
         )
 
-    if s.llm_commercial_provider == "fake":
+    srv_prov, srv_model, srv_key, srv_base = _server_commercial_config(s)
+    if srv_prov == "fake":
         return FakeProvider()
-    if s.llm_commercial_provider == "gemini":
-        if not s.gemini_api_key:
+    if srv_prov == "gemini" and not srv_base and s.llm_commercial_provider != "litellm":
+        if not srv_key:
             raise LlmUnavailableError("llm_not_configured", "the Gemini API key is not set")
-        return GeminiProvider(s.gemini_api_key, s.gemini_model, s.llm_timeout_seconds)
-    if s.llm_commercial_provider == "litellm":
-        if not s.gemini_api_key:
-            raise LlmUnavailableError("llm_not_configured", "the API key is not set")
-        norm_model, prov = _normalize_commercial_model(s.gemini_model)
+        return GeminiProvider(srv_key, srv_model or s.gemini_model, s.llm_timeout_seconds)
+    if srv_prov in ("gemini", "openai", "anthropic", "litellm") or srv_base:
+        if not srv_key:
+            raise LlmUnavailableError("llm_not_configured", "the commercial AI API key is not set")
+        norm_model, prov = _normalize_commercial_model(srv_model or s.gemini_model, srv_base)
         return LiteLlmProvider(
             model_id=norm_model,
-            api_key=s.gemini_api_key,
+            api_key=srv_key,
+            api_base=srv_base,
             timeout_seconds=s.llm_timeout_seconds,
             provider_name=prov,
+            mode="commercial",
         )
-    raise LlmUnavailableError("llm_not_configured", f"unknown provider {s.llm_commercial_provider}")
+    raise LlmUnavailableError("llm_not_configured", f"unknown provider {srv_prov}")

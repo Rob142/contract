@@ -1,0 +1,80 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@property --fh-btn-sweep {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@theme {
+  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+}
+
+/* 기존 app.css 화면과의 충돌을 막기 위해 Preflight 리셋은 .cb 및 [data-shadcn] 범위로만 제한 */
+@layer base {
+  .cb,
+  [data-shadcn] {
+    border-color: var(--border);
+  }
+
+  .cb *,
+  .cb *::before,
+  .cb *::after,
+  [data-shadcn] *,
+  [data-shadcn] *::before,
+  [data-shadcn] *::after {
+    border-style: solid;
+    border-width: 0;
+  }
+
+  .cb h1,
+  .cb h2,
+  .cb h3,
+  .cb h4,
+  .cb p,
+  .cb dl,
+  .cb dd,
+  .cb ul,
+  .cb ol,
+  .cb fieldset,
+  [data-shadcn] h1,
+  [data-shadcn] h2,
+  [data-shadcn] h3,
+  [data-shadcn] p {
+    margin: 0;
+  }
+
+  .cb ul,
+  .cb ol,
+  .cb fieldset,
+  [data-shadcn] ul,
+  [data-shadcn] ol,
+  [data-shadcn] fieldset {
+    padding: 0;
+  }
+
+  .cb button,
+  .cb input,
+  .cb select,
+  .cb textarea,
+  [data-shadcn] button,
+  [data-shadcn] input,
+  [data-shadcn] select,
+  [data-shadcn] textarea {
+    background-color: transparent;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+  }
+
+  .cb img,
+  .cb svg,
+  [data-shadcn] img,
+  [data-shadcn] svg {
+    display: block;
+    vertical-align: middle;
+  }
+}

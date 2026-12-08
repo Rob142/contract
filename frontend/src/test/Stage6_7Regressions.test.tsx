@@ -1,0 +1,624 @@
+// @vitest-environment jsdom
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import type { Inquiry } from '../api/clientService'
+import { GuestOnly, RequireAuth } from '../components/RouteGuards'
+import { LoginPage } from '../pages/LoginPage'
+import { ClientDraftBoard } from '../components/ClientDraftBoard'
+import { ClientInvitePage, ClientServicePage } from '../pages/ClientServicePage'
+import { ClientProjectView } from '../pages/ClientProjectView'
+import { ExpertsView, ProfileEditor } from '../pages/ExpertsView'
+import { PortfolioPage } from '../pages/PortfolioPage'
+import { ClientSharePage } from '../pages/ClientSharePage'
+import { InquiriesView } from '../pages/InquiriesView'
+import { PublicPortfolioPage } from '../pages/PublicPortfolioPage'
+
+const user = { id: 'client', name: '고객', email: 'client@example.com', email_verified: true, preferred_mode: 'client' }
+const workspace = { id: 'ws', name: '작업 공간 A', role: 'owner' }
+const date = '2026-12-08T00:00:00Z'
+const publicProject = {
+  name: '공유 프로젝트', freelancer_name: '작업자', allow_feedback: true, is_archived: false, progress_pct: 0,
+  contract: { contract_amount: '0', included_revisions: 2 }, revision: { included: 2, used: 0, remaining: 2 },
+  tasks: [{ id: 'task', title: '작업', status: 'todo', deliverables: [], feedback: [] }],
+  drafts: [{ id: 'draft', title: '시안', is_image: true, pins: [] }], revision_requests: [],
+}
+const expert = {
+  id: 'expert', name: '전문가 김작업', job_type: 'design', headline: '브랜드 디자인', services: ['로고 디자인'],
+  price_type: 'quote', portfolio: [],
+}
+const inquiry = {
+  id: 'inquiry', status: 'draft', freelancer_id: 'expert', freelancer_name: '전문가', workspace_id: 'ws',
+  payload: { title: '기존 초안', purpose: '목적', scope: '범위', deliverables: '결과물', budget: null, due_date: null, references: '' },
+  reference_files: [], messages: [], quotes: [],
+}
+const fetchMock = vi.fn<typeof fetch>()
+let root: Root
+let host: HTMLDivElement
+let qc: QueryClient
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false } },
+  })
+  notifyManager.setScheduler(queueMicrotask)
+  host = document.body.appendChild(document.createElement('div'))
+  root = createRoot(host)
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  fetchMock.mockResolvedValue(Response.json({}, { status: 404 }))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+  qc.clear()
+  localStorage.clear()
+  sessionStorage.clear()
+  fetchMock.mockReset()
+  notifyManager.setScheduler((callback) => setTimeout(callback, 0))
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+  Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+function respond(handler: (url: URL, options?: RequestInit) => Response | Promise<Response>) {
+  fetchMock.mockImplementation(async (path, options) => handler(new URL(String(path), 'http://localhost'), options))
+}
+const json = (data: unknown, status = 200) => Response.json(data, { status })
+const failure = (status: number, code = 'error', message = '요청 실패') => json({ error: { code, message } }, status)
+function deferredResponse() {
+  let resolve: (response: Response) => void = () => {}
+  const response = new Promise<Response>((done) => { resolve = done })
+  return { response, finish: (result: Response) => act(async () => resolve(result)) }
+}
+async function render(path: string, pattern: string, element: ReactNode) {
+  await act(async () => root.render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[path]}><Routes><Route path={pattern} element={element} /></Routes></MemoryRouter>
+    </QueryClientProvider>,
+  ))
+}
+function button(label: string) {
+  return [...host.querySelectorAll('button')].find((item) => item.textContent?.trim() === label)
+}
+async function click(label: string) {
+  const target = button(label)
+  expect(target?.disabled, label).toBe(false)
+  await act(async () => target?.click())
+}
+async function change(selector: string, value: string) {
+  const input = host.querySelector(selector)
+  if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement)) {
+    throw new Error(`입력란 없음: ${selector}`)
+  }
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')?.set?.call(input, value)
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+  })
+  return input
+}
+function LocationText() {
+  const { pathname, search } = useLocation()
+  return <output aria-label="현재 경로">{pathname}{search}</output>
+}
+function pickPin() {
+  const image = host.querySelector('[aria-label="시안에 핀 추가"]')
+  expect(image).toBeInstanceOf(HTMLElement)
+  image?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+}
+function submit(form: HTMLFormElement | null | undefined) {
+  expect(form).toBeInstanceOf(HTMLFormElement)
+  form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+}
+function writes(path: string) {
+  return fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith(path) && options?.method !== 'GET')
+}
+
+it('S6-01/02 같은 시점의 수정 요청은 한 번만 전송하고 뒤에 고친 내용은 유지한다', async () => {
+  const pending = deferredResponse()
+  respond((_url, options) => options?.method === 'POST' ? pending.response : json(publicProject))
+  await render('/share/token', '/share/:token', <ClientSharePage />)
+  const field = await change('[aria-label="수정 요청 내용"]', '첫 수정')
+  await act(async () => {
+    submit(field.form)
+    submit(field.form)
+  })
+  expect(writes('/revision-requests')).toHaveLength(1)
+  await change('[aria-label="수정 요청 내용"]', '두 번째 수정')
+  await pending.finish(json({ id: 'request', created_at: date }, 201))
+  expect(field.value).toBe('두 번째 수정')
+})
+
+it('S6-10 포트폴리오 503은 다시 시도할 수 있고 404는 주소 안내를 표시한다', async () => {
+  let status = 503
+  respond(() => failure(status))
+  await render('/p/sample', '/p/:slug', <PublicPortfolioPage />)
+  expect(host.textContent).not.toContain('비공개로 바뀌었거나')
+  status = 404
+  await click('다시 시도')
+  expect(host.textContent).toContain('비공개로 바뀌었거나 주소가 올바르지 않아요')
+  expect(button('다시 시도')).toBeUndefined()
+})
+
+it('S7-QA-01 수정하는 중에는 저장된 이전 초안을 전송할 수 없다', async () => {
+  const saving = deferredResponse()
+  const upload = deferredResponse()
+  let row = inquiry
+  respond((url, options) => {
+    if (options?.method === 'PUT') return saving.response
+    if (url.pathname.endsWith('/files')) return upload.response
+    if (options?.method === 'POST') return json(row)
+    return json(url.pathname.endsWith('/inquiry') ? row : [row])
+  })
+  await render('/inquiries?inquiry=inquiry', '/inquiries', <InquiriesView wid="ws" />)
+  await change('input[name=title]', '새 초안')
+  await selectFiles([new File(['내용'], 'brief.txt')])
+  expect(button('전문가에게 전송')?.disabled).toBe(true)
+  await click('초안 저장')
+  await act(async () => submit(button('전문가에게 전송')?.form))
+  expect(writes('/inquiry/send')).toHaveLength(0)
+  const savedBody = writes('/inquiry')[0]?.[1]?.body
+  expect(savedBody).toContain('"title":"새 초안"')
+  row = { ...row, payload: { ...row.payload, title: '새 초안' } }
+  await saving.finish(json(row))
+  expect(writes('/inquiry/files')).toHaveLength(1)
+  expect(button('전문가에게 전송')?.disabled).toBe(true)
+  await act(async () => submit(button('전문가에게 전송')?.form))
+  expect(writes('/inquiry/send')).toHaveLength(0)
+  await upload.finish(json({}))
+  await click('전문가에게 전송')
+  expect(writes('/inquiry/send')).toHaveLength(1)
+})
+
+async function selectFiles(files: File[]) {
+  const input = host.querySelector('input[type=file]')
+  if (!(input instanceof HTMLInputElement)) throw new Error('참고 파일 입력란이 없어요.')
+  Object.defineProperty(input, 'files', { value: files, configurable: true })
+  await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+}
+
+it.each(['다시 저장', '선택 비우기', '본문 수정 후 선택 비우기'])('의뢰 첨부 부분 실패 후 %s', async (next) => {
+  const uploads: string[] = []
+  const referenceFiles: Inquiry['reference_files'] = []
+  let row = { ...inquiry, reference_files: referenceFiles }
+  respond((url, options) => {
+    if (options?.method === 'PUT') {
+      row = { ...row, payload: JSON.parse(String(options.body)) }
+      return json(row)
+    }
+    if (url.pathname.endsWith('/files') && options?.method === 'POST' && options.body instanceof FormData) {
+      const file = options.body.get('file')
+      if (!(file instanceof File)) return failure(422)
+      uploads.push(file.name)
+      if (uploads.length === 2) return failure(503, 'unavailable', '파일을 올리지 못했어요.')
+      row = { ...row, reference_files: [...row.reference_files, { id: String(uploads.length), name: file.name, size: file.size, url: '/file' }] }
+      return json({}, 201)
+    }
+    if (options?.method === 'POST') return json(row)
+    return json(url.pathname.endsWith('/inquiry') ? row : [row])
+  })
+  await render('/inquiries?inquiry=inquiry', '/inquiries', <InquiriesView wid="ws" />)
+  await change('input[name=title]', '저장할 제목')
+  const files = [new File(['one'], 'first.txt'), new File(['two'], 'second.txt')]
+  await selectFiles(files)
+  await click('초안 저장')
+  expect(uploads).toEqual(['first.txt', 'second.txt'])
+  expect(host.querySelector('a[download]')?.textContent).toBe('first.txt')
+  const selection = host.querySelector('form[aria-label="의뢰 초안 수정"] ul')
+  expect(selection?.textContent).toBe('second.txt')
+  expect(button('전문가에게 전송')?.disabled).toBe(true)
+  if (next === '다시 저장') {
+    await click('초안 저장')
+    expect(uploads).toEqual(['first.txt', 'second.txt', 'second.txt'])
+  } else {
+    if (next === '본문 수정 후 선택 비우기') await change('input[name=title]', '아직 저장하지 않은 제목')
+    await click('선택 비우기')
+    expect(uploads).toEqual(['first.txt', 'second.txt'])
+  }
+  expect(host.querySelector('a[download]')?.textContent).toBe('first.txt')
+  if (next === '본문 수정 후 선택 비우기') {
+    expect(button('전문가에게 전송')?.disabled).toBe(true)
+    expect(writes('/inquiry/send')).toHaveLength(0)
+  } else {
+    await click('전문가에게 전송')
+    expect(writes('/inquiry/send')).toHaveLength(1)
+  }
+})
+
+it('S6-01 실패한 수정 요청을 다시 보내면 같은 키를 사용한다', async () => {
+  let attempts = 0
+  respond((_url, options) => options?.method !== 'POST' ? json(publicProject)
+    : ++attempts < 3 ? failure(503) : json({}, 201))
+  await render('/share/token', '/share/:token', <ClientSharePage />)
+  await change('[aria-label="수정 요청 내용"]', '같은 의견')
+  await click('의견 보내기')
+  await click('의견 보내기')
+  await change('[aria-label="수정 요청 내용"]', '다른 의견')
+  await click('의견 보내기')
+  const keys = writes('/revision-requests').map(([, options]) => new Headers(options?.headers).get('Idempotency-Key'))
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).not.toBe(keys[0])
+})
+
+it('S6-02 늦게 돌아온 응답이 작업 피드백의 새 입력을 지우지 않는다', async () => {
+  const feedback = deferredResponse()
+  respond((_url, options) => options?.method === 'POST' ? feedback.response : json(publicProject))
+  await render('/share/token', '/share/:token', <ClientSharePage />)
+  const feedbackInput = await change('[aria-label="작업 피드백"]', '첫 피드백')
+  await click('남기기')
+  await change('[aria-label="작업 피드백"]', '다음 피드백')
+  await feedback.finish(json({}, 201))
+  expect(feedbackInput.value).toBe('다음 피드백')
+})
+
+it.each([true, false])('공개 핀은 전송 중 편집을 잠그고 성공한 경우에만 삭제한다 (%s)', async (success) => {
+  const pins = deferredResponse()
+  respond((_url, options) => options?.method === 'POST' ? pins.response : json(publicProject))
+  await render('/share/token', '/share/:token', <ClientSharePage />)
+  await click('핀으로 의견 남기기')
+  await act(async () => pickPin())
+  const pin = await change('[aria-label="1번 핀 내용"]', '첫 핀')
+  await act(async () => {
+    submit(pin.form)
+    submit(pin.form)
+  })
+  expect(writes('/drafts/draft/pins')).toHaveLength(1)
+  expect(pin.disabled).toBe(true)
+  expect(host.querySelector<HTMLButtonElement>('[aria-label="1번 핀 빼기"]')?.disabled).toBe(true)
+  expect(button('취소')?.disabled).toBe(true)
+  expect(host.querySelector('[aria-label="시안에 핀 추가"]')).toBeNull()
+  await pins.finish(success ? json({}, 201) : failure(503))
+  if (success) {
+    expect(host.querySelector('[aria-label="1번 핀 내용"]')).toBeNull()
+    expect(localStorage.getItem('fh-pins:draft:token')).toBeNull()
+  } else {
+    expect(pin.disabled).toBe(false)
+    expect(pin.value).toBe('첫 핀')
+    expect(button('핀 1개 수정 요청으로 보내기')?.disabled).toBe(false)
+  }
+})
+
+it.each([
+  { allow_feedback: false, is_archived: false },
+  { allow_feedback: true, is_archived: true },
+])('S6-08/09 공유 쓰기를 차단하고 저장된 핀을 보존한다 %o', async (permissions) => {
+  const key = 'fh-pins:draft:token'
+  const draft = JSON.stringify([{ key: 'saved', x: 10, y: 40, body: '작성 중인 핀' }])
+  localStorage.setItem(key, draft)
+  respond(() => json({ ...publicProject, ...permissions, selection: { included: 1 } }))
+  await render('/share/token', '/share/:token', <ClientSharePage />)
+  expect(host.querySelector('[aria-label="시안에 핀 추가"]')).toBeNull()
+  expect(host.querySelector('[aria-label="1번 핀 내용"]')).toBeNull()
+  expect(host.querySelector('[aria-label="수정 요청 내용"]')).toBeNull()
+  expect(button('이 시안으로 진행')).toBeUndefined()
+  expect(button('핀 1개 수정 요청으로 보내기')).toBeUndefined()
+  expect(host.textContent).not.toContain('사진 셀렉')
+  expect(host.textContent?.includes('보관된 프로젝트예요')).toBe(permissions.is_archived)
+  expect(localStorage.getItem(key)).toBe(draft)
+  expect(fetchMock.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+})
+
+it('S6-10 공유 링크의 일시 장애 뒤 다시 시도하면 공유 내용을 볼 수 있다', async () => {
+  let available = false
+  respond(() => available ? json(publicProject) : failure(503))
+  await render('/share/token', '/share/:token', <ClientSharePage />)
+  expect(host.textContent).toContain('공유 내용을 잠시 불러올 수 없어요.')
+  available = true
+  await click('다시 시도')
+  expect(host.textContent).toContain(publicProject.name)
+})
+
+it('S6-04 로그인 뒤 공개 카드의 전문가 쿼리로 돌아와 의뢰를 연다', async () => {
+  let loggedIn = false
+  respond((url) => {
+    if (url.pathname.endsWith('/auth/login')) {
+      loggedIn = true
+      return json(user)
+    }
+    if (url.pathname.endsWith('/users/me')) return loggedIn ? json(user) : failure(401)
+    if (url.pathname.endsWith('/public/portfolio/sample')) {
+      return json({ title: '공개 카드', freelancer_name: expert.name, assets: [], quotes: [], expert_profile_id: expert.id })
+    }
+    if (url.pathname.endsWith('/workspaces')) return json([workspace])
+    if (url.pathname.endsWith('/experts')) return json([expert])
+    return failure(404)
+  })
+  await act(async () => root.render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/p/sample']}>
+        <LocationText />
+        <Routes>
+          <Route path="/p/:slug" element={<PublicPortfolioPage />} />
+          <Route element={<GuestOnly />}><Route path="/login" element={<LoginPage />} /></Route>
+          <Route element={<RequireAuth />}><Route path="/client/:section" element={<ClientServicePage />} /></Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  ))
+  await vi.waitFor(() => expect(host.textContent).toContain('공개 카드'))
+  const link = host.querySelector<HTMLAnchorElement>('a[href="/client/experts?expert=expert"]')
+  expect(link?.textContent).toBe('이 전문가에게 의뢰하기')
+  await act(async () => link?.click())
+  await vi.waitFor(() => expect(host.querySelector('form.auth-form')).toBeTruthy())
+  expect(host.querySelector('output')?.textContent).toBe('/login?next=%2Fclient%2Fexperts%3Fexpert%3Dexpert')
+  await change('input[type=email]', user.email)
+  await change('input[type=password]', 'password')
+  await click('로그인')
+  await vi.waitFor(() => {
+    expect(host.querySelector('output')?.textContent).toBe('/client/experts?expert=expert')
+    expect(host.querySelector('dialog[open] h2')?.textContent).toBe(expert.name)
+    expect(host.querySelector('form[aria-label="이 전문가에게 의뢰하기"]')?.closest('[hidden]')).toBeNull()
+    expect(host.querySelector('form[aria-label="이 전문가에게 의뢰하기"]')).toBeTruthy()
+  })
+})
+
+it('S6-04 여러 작업 공간이 있으면 전문가 패널에서 공간을 고른 뒤 의뢰를 계속한다', async () => {
+  respond((url) => {
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    if (url.pathname.endsWith('/workspaces')) {
+      return json([workspace, { ...workspace, id: 'other', name: '작업 공간 B' }])
+    }
+    return json([expert])
+  })
+  await render('/client/experts?expert=expert', '/client/:section', <><LocationText /><ClientServicePage /></>)
+  expect(host.querySelector('dialog[open] h2')?.textContent).toBe(expert.name)
+  const choice = host.querySelector<HTMLAnchorElement>('dialog a[href="/client/experts?workspace=other&expert=expert"]')
+  expect(choice?.textContent).toBe('작업 공간 B')
+  await act(async () => choice?.click())
+  expect(host.querySelector('output')?.textContent).toBe('/client/experts?workspace=other&expert=expert')
+  const inquiryForm = host.querySelector('form[aria-label="이 전문가에게 의뢰하기"]')
+  expect(inquiryForm).toBeTruthy()
+  expect(inquiryForm?.closest('[hidden]')).toBeNull()
+})
+
+it('S6-05/06 101번째 프로젝트로 카드를 만들고 저장을 연타해도 한 번만 생성한다', async () => {
+  const creation = deferredResponse()
+  respond((url, options) => {
+    if (url.pathname.endsWith('/portfolio-draft')) return json({
+      project_id: 'project-101', title: '카드 초안', assets: [], quote_candidates: [], project_completed: true,
+    })
+    if (url.pathname.endsWith('/portfolio')) return options?.method === 'POST' ? creation.response : json({ items: [] })
+    if (url.searchParams.get('cursor') === 'next') return json({ items: [{ id: 'project-101', name: '101번째 프로젝트' }], next_cursor: null })
+    return json({
+      items: Array.from({ length: 100 }, (_, index) => ({ id: `project-${index + 1}`, name: `프로젝트 ${index + 1}` })),
+      next_cursor: 'next',
+    })
+  })
+  await render('/portfolio', '/portfolio', <PortfolioPage />)
+  expect(host.textContent).not.toContain('101번째 프로젝트')
+  await click('프로젝트 더 불러오기')
+  await change('select[aria-label="카드로 만들 프로젝트"]', 'project-101')
+  await click('카드 초안 만들기')
+  const save = button('초안 저장')
+  expect(save?.disabled).toBe(false)
+  await act(async () => { save?.click(); save?.click() })
+  expect(writes('/portfolio')).toHaveLength(1)
+  expect(writes('/portfolio')[0]?.[1]?.body).toContain('"project_id":"project-101"')
+  await creation.finish(json({}, 201))
+  expect(host.querySelector('dialog[open]')).toBeNull()
+})
+
+it('S6-07 외부 작업은 제한을 확인하고 목록에 넣은 뒤 편집할 수 있다', async () => {
+  respond((url) => {
+    if (url.pathname.endsWith('/profile')) return json(expert)
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  const workForm = 'form[aria-label="작업 추가"]'
+  await change(`${workForm} input[name=title]`, '가'.repeat(101))
+  await change(`${workForm} textarea[name=description]`, '작업 설명')
+  await change(`${workForm} textarea[name=contribution]`, '맡은 역할')
+  await change(`${workForm} input[name=url]`, 'https://example.com')
+  const consent = host.querySelector<HTMLInputElement>(`${workForm} input[name=assets_consent]`)
+  await act(async () => consent?.click())
+  await click('목록에 추가')
+  expect(host.querySelector(`${workForm} [role=alert]`)?.textContent).toContain('100자')
+  expect(button('작업 수정')).toBeUndefined()
+  await change(`${workForm} input[name=title]`, '첫 작업')
+  await click('목록에 추가')
+  await click('작업 수정')
+  const form = 'form[aria-label="작업 수정"]'
+  const title = host.querySelector<HTMLInputElement>(`${form} input[name=title]`)
+  expect(title?.value).toBe('첫 작업')
+  expect(host.querySelector<HTMLInputElement>(`${form} input[name=assets_consent]`)?.checked).toBe(true)
+  await change(`${form} input[name=title]`, '바꾼 작업')
+  await click('목록에 수정 반영')
+  expect(host.querySelector('.cs-member h3')?.textContent).toBe('바꾼 작업')
+})
+
+it('URL.parse가 없는 브라우저에서 외부 작업 주소를 검증하고 추가한다', async () => {
+  vi.stubGlobal('URL', class extends URL {})
+  Object.defineProperty(URL, 'parse', { value: undefined })
+  respond((url) => {
+    if (url.pathname.endsWith('/profile')) return json(expert)
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  const form = 'form[aria-label="작업 추가"]'
+  await change(`${form} input[name=title]`, '외부 작업')
+  await change(`${form} textarea[name=description]`, '작업 설명')
+  await change(`${form} textarea[name=contribution]`, '맡은 역할')
+  await change(`${form} input[name=url]`, 'ftp://example.com')
+  await act(async () => host.querySelector<HTMLInputElement>(`${form} input[name=assets_consent]`)?.click())
+  await click('목록에 추가')
+  expect(host.querySelector(`${form} [role=alert]`)?.textContent).toContain('주소를 확인해 주세요.')
+  expect(host.querySelector('.cs-member h3')).toBeNull()
+  await change(`${form} input[name=url]`, 'https://example.com')
+  await change(`${form} input[name=image_url]`, 'ftp://example.com/photo.png')
+  await click('목록에 추가')
+  expect(host.querySelector(`${form} [role=alert]`)?.textContent).toContain('주소를 확인해 주세요.')
+  expect(host.querySelector('.cs-member h3')).toBeNull()
+  await change(`${form} input[name=image_url]`, 'https://example.com/photo.png')
+  await click('목록에 추가')
+  expect(host.querySelector('.cs-member h3')?.textContent).toBe('외부 작업')
+})
+
+it('S7-QA-02 작업 공간을 바꾸면 이전 초대 링크와 양식이 사라진다', async () => {
+  respond((url, options) => {
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    if (url.pathname.endsWith('/workspaces')) return json([workspace, { ...workspace, id: 'other', name: '작업 공간 B' }])
+    if (options?.method === 'POST' && url.pathname.endsWith('/invitations')) return json({ token: 'first-link' }, 201)
+    return json([])
+  })
+  await render('/client/team?workspace=ws', '/client/:section', <ClientServicePage />)
+  const form = 'form[aria-label="팀원 초대"]'
+  await change(`${form} input[name=email]`, 'a@example.com')
+  await change(`${form} select[name=role]`, 'viewer')
+  await click('초대 링크 만들기')
+  expect(host.querySelector<HTMLInputElement>('input[readonly]')?.value).toContain('first-link')
+  await change('.cs-workspace select', 'other')
+  expect(host.querySelector('input[readonly]')).toBeNull()
+  expect(host.querySelector<HTMLInputElement>(`${form} input[name=email]`)?.value).toBe('')
+  expect(host.querySelector<HTMLSelectElement>(`${form} select[name=role]`)?.value).not.toBe('viewer')
+})
+
+it.each(['quote_superseded', 'quote_recheck_required'])('S7-QA-03 %s 응답 직후 이전 견적 수락을 차단한다', async (code) => {
+  const refreshed = deferredResponse()
+  let conflict = false
+  const quote = {
+    id: 'quote', seq: 1, accepted_at: null, preparation: { state: 'ready', readiness_revision: 'old' },
+    payload: { amount: '10000', vat: 'excluded', scope: '범위', deliverables: '결과물', revisions: 2 },
+  }
+  const quoted = { ...inquiry, status: 'quoted', latest_quote_id: 'quote', quotes: [quote] }
+  respond((url, options) => {
+    if (options?.method === 'POST') {
+      conflict = true
+      return failure(409, code)
+    }
+    if (url.pathname.endsWith('/inquiry')) return json(quoted)
+    return conflict ? refreshed.response : json([quoted])
+  })
+  await render('/inquiries?inquiry=inquiry', '/inquiries', <InquiriesView wid="ws" canAccept />)
+  const buttonText = '이 견적으로 계약 확정·프로젝트 만들기'
+  await act(async () => host.querySelector<HTMLInputElement>('input[name=confirm]')?.click())
+  await click(buttonText)
+  expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/inquiries?wid=ws'))).toHaveLength(2)
+  expect(button(buttonText)?.disabled).toBe(true)
+  expect(host.querySelector<HTMLInputElement>('input[name=confirm]')?.checked).toBe(false)
+  await act(async () => submit(button(buttonText)?.form))
+  expect(writes('/quotes/quote/accept')).toHaveLength(1)
+  const newQuote = code === 'quote_superseded'
+    ? { ...quote, id: 'quote-new', seq: 2 }
+    : { ...quote, preparation: { ...quote.preparation, readiness_revision: 'new' } }
+  await refreshed.finish(json([{ ...quoted, latest_quote_id: newQuote.id, quotes: [newQuote] }]))
+  expect(button(buttonText)?.disabled).toBe(false)
+  expect(host.querySelector<HTMLInputElement>('input[name=confirm]')?.checked).toBe(false)
+})
+
+it('클라이언트 프로젝트에는 발행된 청구서의 PDF 링크만 표시한다', async () => {
+  const project = {
+    id: 'project', name: '프로젝트', can_finance: true, tasks: [], deliveries: [], extra_quotes: [], revisions: {},
+    invoices: [
+      { id: 'valid', status: 'issued', number: 'INV-1', title: '발행본', total: '1000', paid_amount: '0', balance: '1000' },
+      { id: 'cancelled', status: 'cancelled', number: 'INV-2', title: '취소본' },
+    ],
+  }
+  respond((url) => url.pathname.endsWith('/client-service/projects/project') ? json(project) : failure(404))
+  await render('/project', '/project', <ClientProjectView id="project" section="finance" />)
+  expect(host.textContent).toContain('취소본')
+  expect(host.querySelector('a[href$="/invoices/valid/pdf"]')?.textContent).toContain('청구서 PDF 보기')
+  expect(host.querySelector('a[href$="/invoices/cancelled/pdf"]')).toBeNull()
+})
+
+it('S7-QA-04 추가 견적의 409 오류를 확인 창에 표시하고 프로젝트를 다시 조회한다', async () => {
+  const refresh = deferredResponse()
+  let conflict = false
+  const project = {
+    id: 'project', name: '프로젝트', can_terms: true, can_finance: true,
+    tasks: [], deliveries: [], invoices: [], revisions: {},
+    extra_quotes: [{ id: 'extra', title: '추가 작업', amount: '30000', accepted: false }],
+  }
+  respond((url, options) => {
+    if (url.pathname.endsWith('/extra/accept') && options?.method === 'POST') {
+      conflict = true
+      return failure(409, 'billing_closed', '정산이 마감됐어요.')
+    }
+    if (url.pathname.endsWith('/client-service/projects/project')) return conflict ? refresh.response : json(project)
+    return failure(404)
+  })
+  await render('/project', '/project', <ClientProjectView id="project" section="finance" />)
+  await click('추가 견적 수락')
+  await click('수락하기')
+  expect(host.querySelector('dialog [role=alert]')?.textContent).toBe('정산이 마감됐어요.')
+  expect(fetchMock.mock.calls.slice(fetchMock.mock.calls.findIndex(([url]) => String(url).endsWith('/extra/accept')) + 1)
+    .some(([url]) => String(url).endsWith('/client-service/projects/project'))).toBe(true)
+  await refresh.finish(json({ ...project, extra_quotes: [{ ...project.extra_quotes[0], accepted: true }] }))
+  expect(button('수락하기')?.disabled).toBe(true)
+  expect(button('추가 견적 수락')).toBeUndefined()
+})
+
+it('S7-QA-06 핀을 제출하는 동안 추가·수정·삭제를 잠그고 실패하면 초안을 남긴다', async () => {
+  const pending = deferredResponse()
+  respond((url, options) => {
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    if (options?.method === 'POST') return pending.response
+    return json({ drafts: publicProject.drafts, choice: null })
+  })
+  await render('/project', '/project', <ClientDraftBoard projectId="project" canApprove />)
+  await act(async () => pickPin())
+  await change('[aria-label="1번 핀 의견"]', '제출할 핀')
+  await click('1개를 수정 요청 1회로 제출')
+  expect(host.querySelector<HTMLInputElement>('[aria-label="1번 핀 의견"]')?.disabled).toBe(true)
+  expect(host.querySelector('[aria-label="시안에 핀 추가"]')).toBeNull()
+  expect(button('삭제')?.disabled).toBe(true)
+  await pending.finish(failure(503))
+  expect(host.querySelector<HTMLInputElement>('[aria-label="1번 핀 의견"]')?.value).toBe('제출할 핀')
+  expect(button('삭제')?.disabled).toBe(false)
+})
+
+it('S7-QA-08 열람자 화면에 협의·초안 쓰기 양식이 없다', async () => {
+  respond((url) => {
+    if (url.pathname.endsWith('/workspaces')) return json([{ ...workspace, role: 'viewer' }])
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    const sent = { ...inquiry, status: 'sent', messages: [{ id: 'msg', actor_name: '전문가', body: '읽을 수 있는 메시지', created_at: date }] }
+    if (url.pathname.endsWith('/inquiry')) return json(sent)
+    return json([sent, { ...inquiry, id: 'draft-inquiry', payload: { ...inquiry.payload, title: '읽을 수 있는 초안' } }])
+  })
+  await render('/client/inquiries?inquiry=inquiry', '/client/:section', <ClientServicePage />)
+  expect(host.textContent).toContain('읽을 수 있는 메시지')
+  expect(button('메시지 전송')).toBeUndefined()
+  await click('의뢰·견적 보기')
+  expect(button('초안 저장')).toBeUndefined()
+  expect(button('전문가에게 전송')).toBeUndefined()
+})
+
+it.each([false, true])('S7-QA-08 초대 미리보기에 의견 작성 권한을 그대로 표시한다 %s', async (canComment) => {
+  respond((url) => url.pathname.endsWith('/users/me') ? json(user) : json({
+    status: 'pending', invite_kind: 'project_review', target_project_name: '초대 프로젝트',
+    email_matches: true, requires_email_verification: false,
+    granted_permissions: { can_comment: canComment, can_review: false },
+  }))
+  await render('/client/invite?token=invite-token', '/client/invite', <ClientInvitePage />)
+  const permissions = host.querySelector('[aria-label="초대 사전 정보"]')
+  expect(permissions?.textContent).toContain('허용되는 권한')
+  expect(permissions?.textContent?.includes('의견 작성')).toBe(canComment)
+})
+
+it('S7-QA-09 같은 조건 재검색과 다시 시도 버튼으로 실패한 검색을 재요청한다', async () => {
+  let attempts = 0
+  respond((url) => {
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    if (!url.searchParams.has('q')) return json([])
+    return ++attempts < 3 ? failure(503) : json([expert])
+  })
+  await render('/client/experts', '/client/experts', <ExpertsView wid="ws" canInquire />)
+  await change('input[name=q]', '브랜드')
+  await click('조건으로 찾기')
+  expect(button('다시 시도')).toBeTruthy()
+  await click('조건으로 찾기')
+  expect(attempts).toBe(2)
+  await click('다시 시도')
+  expect(attempts).toBe(3)
+  expect(host.textContent).toContain(expert.name)
+})

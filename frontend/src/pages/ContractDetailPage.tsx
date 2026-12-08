@@ -3,15 +3,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
 import {
   AlertTriangle,
-  AlignLeft,
-  ArrowRight,
-  CheckCircle2,
   Download,
-  FileText,
   MoreHorizontal,
   Pencil,
   RotateCcw,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react'
 
@@ -43,10 +38,11 @@ import { ConfirmDialog } from '../components/Dialog'
 import { TextField } from '../components/Field'
 import { PaymentTermsField } from '../components/PaymentTermsField'
 import { PdfViewer, type Highlight } from '../components/PdfViewer'
+import { useAnalysisCreditRefresh } from '../components/useAnalysisCreditRefresh'
 import { LoadError, Loading } from '../components/ui'
-import { contractReviewKey, getContractReviewBlockers, scrollAndFocusTarget } from '../lib/contractReview'
-import { FAILURE_REASONS, failureMessage, FIELD_LABELS, JOB_STAGE_LABELS, STATUS_BADGE } from '../lib/contractStatus'
-import { formatFullDate, formatWon, groupDigits, localDateOf } from '../lib/format'
+import { contractReviewKey, getContractReviewBlockers, paymentRatioError, scrollAndFocusTarget } from '../lib/contractReview'
+import { failureMessage, FIELD_LABELS, JOB_STAGE_LABELS, STATUS_BADGE } from '../lib/contractStatus'
+import { formatFullDate, formatWon, localDateOf } from '../lib/format'
 import { clampPage, parsePageParam } from '../lib/pdfPage'
 import { showToast } from '../lib/toast'
 import { NotFoundPage } from './NotFoundPage'
@@ -93,9 +89,6 @@ function ProcessingCard({ contract }: { contract: ContractDetail }) {
           <span className="badge badge-red">실패</span>
         </div>
         <p>{failureMessage(contract.failure_reason)}</p>
-        {contract.failure_reason !== 'cancelled' && !FAILURE_REASONS[contract.failure_reason ?? ''] && (
-          <p className="muted small">오류 코드: {contract.failure_reason}</p>
-        )}
         <button type="button" className="btn btn-primary" onClick={() => retry.mutate()} disabled={retry.isPending}>
           다시 추출
         </button>
@@ -163,6 +156,8 @@ function ReviewCard({
   }
 
   const missing = (['contract_amount', 'final_due_date', 'payment_terms'] as const).filter((k) => !values[k].trim())
+  const paymentError = paymentRatioError(values.payment_terms)
+  const canConfirm = checked && missing.length === 0 && !paymentError && !update.isPending
   const payload = {
     contract_amount: values.contract_amount || null,
     final_due_date: values.final_due_date || null,
@@ -172,7 +167,7 @@ function ReviewCard({
 
   const onConfirm = (e: FormEvent) => {
     e.preventDefault()
-    if (missing.length || !checked) return
+    if (!canConfirm) return
     update.mutate(
       { values: payload, confirm: true },
       {
@@ -231,10 +226,7 @@ function ReviewCard({
           <h2 id="review-title" tabIndex={-1} className="visually-hidden">
             확인한 계약 조건
           </h2>
-          <span className="contract-summary-status">
-            <CheckCircle2 size={14} strokeWidth={2} aria-hidden="true" />
-            <span>확정된 계약 조건</span>
-          </span>
+          <span className="contract-summary-status">확정된 계약 조건</span>
           <div className="contract-summary-actions">
             {onToggleReanalyze && (
               <button
@@ -297,13 +289,12 @@ function ReviewCard({
     <section className="card" aria-labelledby="review-title">
       <div className="card-head">
         <h2 id="review-title" tabIndex={-1} className="card-title">
-          {confirmed ? '계약 조건 수정' : '① 조건 확인'}
+          {confirmed ? '계약 조건 수정' : '조건 확인'}
         </h2>
         <span className={confirmed ? 'badge badge-green' : 'badge badge-amber'}>{confirmed ? '확인 완료' : '확인 필요'}</span>
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
-        원문과 추출된 값을 비교해 주세요. 확인한 값만 프로젝트와 청구에 쓰여요.
-        {!confirmed && ' 확인을 마치면 AI 분석과 프로젝트 만들기가 열려요.'}
+        원문과 비교해 확인해 주세요. 확정한 값만 프로젝트와 청구에 반영돼요.
       </p>
 
       <form className="review-form" onSubmit={onConfirm} noValidate>
@@ -327,6 +318,7 @@ function ReviewCard({
         <PaymentTermsField
           id="review-payment-terms"
           value={values.payment_terms}
+          error={paymentError}
           maxLength={200}
           onChange={(value) => set('payment_terms', value)}
         />
@@ -336,7 +328,6 @@ function ReviewCard({
 
         <TextField
           label="수정 횟수 (선택)"
-          placeholder="원문에 없으면 비워 두세요"
           value={values.revision_count}
           maxLength={50}
           onChange={(e) => set('revision_count', e.target.value)}
@@ -359,7 +350,7 @@ function ReviewCard({
           </div>
         )}
 
-        <button type="submit" className="btn btn-primary btn-block" disabled={!checked || missing.length > 0 || update.isPending}>
+        <button type="submit" className="btn btn-primary btn-block" disabled={!canConfirm}>
           {update.isPending
             ? '저장 중…'
             : missing.length > 0
@@ -373,7 +364,6 @@ function ReviewCard({
             {missing.map((k) => FIELD_LABELS[k]).join(', ')}을(를) 입력하면 확인을 마칠 수 있어요.
           </p>
         )}
-        {missing.length === 0 && !checked && <p className="field-hint">원문과 비교했다면 위 확인란을 체크해 주세요.</p>}
         {confirmed && (
           <button type="button" className="btn btn-secondary btn-block" onClick={() => setEditing(false)}>
             취소
@@ -392,8 +382,7 @@ function ExtractedText({ text, onPick }: { text: ContractText; onPick: (page: nu
         <section key={p.page_no} className="extracted-page" aria-label={`${p.page_no}쪽`}>
           <header>
             <strong>{p.page_no}쪽</strong>
-            <span className="badge badge-gray">{p.method === 'ocr' ? 'OCR' : '텍스트'}</span>
-            {p.quality !== null && <span className="muted small">품질 {Math.round(p.quality * 100)}%</span>}
+            <span className="badge badge-gray">{p.method === 'ocr' ? '스캔 인식' : '텍스트'}</span>
             {p.needs_review && <span className="badge badge-amber">확인 필요</span>}
           </header>
           {p.blocks.length === 0 ? (
@@ -420,6 +409,7 @@ export function ContractDetailPage() {
   const { contractId = '' } = useParams()
   const navigate = useNavigate()
   const contract = useContract(contractId)
+  useAnalysisCreditRefresh(contractId)
   const [page, setPage] = useState(1)
   const [highlight, setHighlight] = useState<Highlight | null>(null)
   const status = contract.data?.status
@@ -447,15 +437,18 @@ export function ContractDetailPage() {
     if (paramTarget) rememberLinkTarget(contractId, paramTarget)
   }, [contractId, paramTarget])
   const targetProject = useProject(targetProjectId ?? '', Boolean(targetProjectId))
+  const wantedPage = searchParams.get('page')
   const wantedBlock = searchParams.get('block')
-  if (wantedBlock && text.data && linked !== wantedBlock) {
-    const rawPage = parsePageParam(searchParams.get('page'))
-    const pageNo = clampPage(rawPage, contract.data?.page_count ?? 0)
-    const block = text.data.pages.find((p) => p.page_no === pageNo)?.blocks.find((b) => b.key === wantedBlock)
-    setLinked(wantedBlock)
+  const linkTarget = wantedPage || wantedBlock ? JSON.stringify([wantedPage, wantedBlock]) : null
+  const waitingForBlock = wantedBlock && extracted && versionId && text.isPending
+  if (linkTarget && contract.data && !waitingForBlock && linked !== linkTarget) {
+    const pageNo = clampPage(parsePageParam(wantedPage), contract.data.page_count ?? 0)
+    const block = text.data?.pages.find((p) => p.page_no === pageNo)?.blocks.find((b) => b.key === wantedBlock)
+    setLinked(linkTarget)
     setPage(pageNo)
     setHighlight(block?.bbox ? { page: pageNo, bbox: block.bbox as Highlight['bbox'] } : null)
   }
+  if (!linkTarget && linked) setLinked(null)
   const remove = useDeleteContract(contractId)
   const [view, setView] = useState<'pdf' | 'text'>('pdf')
   const [moreOpen, setMoreOpen] = useState(false)
@@ -479,6 +472,7 @@ export function ContractDetailPage() {
   if (contract.isError) return <LoadError error={contract.error} onRetry={() => void contract.refetch()} />
 
   const c = contract.data
+  const canCreateProject = c.status === 'ready' || c.status === 'analyzed'
   // 이미 프로젝트가 있거나 연결할 수 없는 프로젝트면 안내하지 않는다
   const showTarget = Boolean(
     targetProjectId && !c.project_id && targetProject.data && !targetProject.data.has_contract && targetProject.data.status !== 'archived',
@@ -502,19 +496,14 @@ export function ContractDetailPage() {
       <div className="page-head contract-detail-head">
         <div>
           <p className="page-eyebrow">
-            <Link to="/contracts">계약서</Link> / 원문 · AI 검토
+            <Link to="/contracts">계약서</Link>
           </p>
           <h1 className="page-title">{c.title}</h1>
           <div className="analysis-meta-strip">
             {c.client && <span className="analysis-meta-chip">{c.client.name}</span>}
             <span className="analysis-meta-chip is-mono">v{c.version_no}</span>
-            {c.page_count !== null && <span className="analysis-meta-chip is-mono">{c.page_count}페이지</span>}
+            {c.page_count !== null && <span className="analysis-meta-chip is-mono">{c.page_count}쪽</span>}
             <span className="analysis-meta-chip is-mono">{formatFullDate(localDateOf(c.uploaded_at))}</span>
-            <span className="analysis-meta-chip is-mono">{groupDigits(Math.ceil(c.file.size_bytes / 1024))}KB</span>
-            <span className="contract-privacy-note">
-              <ShieldCheck size={13} strokeWidth={2} aria-hidden="true" />
-              <span>비공개 보관 · 외부 전송 전 개인정보 마스킹</span>
-            </span>
           </div>
         </div>
         <div className="head-actions">
@@ -536,14 +525,16 @@ export function ContractDetailPage() {
           {extracted && !extracting && <UploadVersionButton contractId={c.id} />}
           {c.project_id ? (
             <Link to={`/projects/${c.project_id}`} className="btn btn-primary">
-              <span>연결된 프로젝트</span>
-              <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
+              연결된 프로젝트
             </Link>
-          ) : isConfirmed(c.status) ? (
+          ) : canCreateProject ? (
             <Link to={`/contracts/${c.id}/project`} className="btn btn-primary">
-              <CheckCircle2 size={15} strokeWidth={2} aria-hidden="true" />
-              <span>프로젝트 생성</span>
+              프로젝트 생성
             </Link>
+          ) : c.status === 'analyzing' ? (
+            <button type="button" className="btn btn-primary" disabled>
+              분석이 끝나면 프로젝트 생성
+            </button>
           ) : null}
 
           <div className="contract-more-wrap">
@@ -599,8 +590,8 @@ export function ContractDetailPage() {
             <span key={v.id}>
               {i > 0 && ' · '}
               <strong className={v.version_no === c.version_no ? 'is-current' : undefined}>v{v.version_no}</strong>
-              {v.version_no === c.version_no ? ' (현재 화면)' : ''}
-              {v.version_no === c.project_version_no ? ' (프로젝트가 쓰는 버전)' : ''}
+              {v.version_no === c.version_no ? ' (현재)' : ''}
+              {v.version_no === c.project_version_no ? ' (적용 중)' : ''}
             </span>
           ))}
         </p>
@@ -610,7 +601,11 @@ export function ContractDetailPage() {
         <div className="notice notice-row link-target" role="status">
           <p>
             <strong>{targetProject.data?.name}</strong> 프로젝트에 연결하려고 연 계약서예요.{' '}
-            {isConfirmed(c.status) ? '상단의 프로젝트 생성 또는 연결 버튼에서 이어가세요.' : '조건 확인을 마치면 연결할 수 있어요.'}
+            {canCreateProject
+              ? '상단 버튼에서 연결을 이어가세요.'
+              : c.status === 'analyzing'
+                ? '분석이 끝나면 연결할 수 있어요.'
+                : '조건을 확정하면 연결할 수 있어요.'}
           </p>
           <button
             type="button"
@@ -641,13 +636,10 @@ export function ContractDetailPage() {
                     <motion.span
                       layoutId="contract-view-bg"
                       className="focus-seg-bg"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      transition={{ duration: 0.15, ease: 'easeOut' }}
                     />
                   )}
-                  <span className="focus-seg-label contract-tab-icon-label">
-                    <FileText size={13} strokeWidth={1.8} aria-hidden="true" />
-                    <span>원본 PDF</span>
-                  </span>
+                  <span className="focus-seg-label">원본 PDF</span>
                 </button>
                 <button
                   type="button"
@@ -660,16 +652,13 @@ export function ContractDetailPage() {
                     <motion.span
                       layoutId="contract-view-bg"
                       className="focus-seg-bg"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      transition={{ duration: 0.15, ease: 'easeOut' }}
                     />
                   )}
-                  <span className="focus-seg-label contract-tab-icon-label">
-                    <AlignLeft size={13} strokeWidth={1.8} aria-hidden="true" />
-                    <span>추출 텍스트</span>
-                  </span>
+                  <span className="focus-seg-label">추출 텍스트</span>
                 </button>
               </div>
-              {c.page_count !== null && (
+              {view === 'text' && c.page_count !== null && (
                 <span className="muted small mono-num">
                   {clampPage(page, c.page_count)} / {c.page_count}쪽
                 </span>
@@ -742,8 +731,7 @@ export function ContractDetailPage() {
                       <div>
                         <strong>{p.page_no}쪽</strong>
                         <span className="muted">
-                          {p.method === 'ocr' ? 'OCR로 읽음' : '텍스트 품질 낮음'}
-                          {p.quality !== null && ` · 인식 품질 ${Math.round(p.quality * 100)}%`}
+                          {p.method === 'ocr' ? '스캔 인식으로 읽음' : '텍스트 품질 낮음'}
                         </span>
                       </div>
                       <span className="badge badge-amber">확인 필요</span>

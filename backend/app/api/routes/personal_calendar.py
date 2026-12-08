@@ -1,10 +1,10 @@
 """Private account calendar: never joined to client-facing project responses."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,8 +22,23 @@ class EventIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=200)
     notes: str = Field(default="", max_length=3000)
-    scheduled_on: date
+    scheduled_on: date = Field(ge=date(1000, 1, 1), le=date(9999, 11, 30))
+    scheduled_time: time | None = None
     is_done: bool = False
+
+    @field_validator("title", "notes")
+    @classmethod
+    def reject_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("NUL characters are not allowed")
+        return value
+
+    @field_validator("scheduled_time")
+    @classmethod
+    def require_local_time(cls, value: time | None) -> time | None:
+        if value is not None and value.tzinfo is not None:
+            raise ValueError("scheduled_time must be a local time without a UTC offset")
+        return value
 
 
 class EventUpdate(EventIn):
@@ -70,7 +85,11 @@ def list_events(
                 PersonalCalendarEvent.scheduled_on >= start,
                 PersonalCalendarEvent.scheduled_on < end,
             )
-            .order_by(PersonalCalendarEvent.scheduled_on, PersonalCalendarEvent.created_at)
+            .order_by(
+                PersonalCalendarEvent.scheduled_on,
+                PersonalCalendarEvent.scheduled_time.asc().nulls_last(),
+                PersonalCalendarEvent.created_at,
+            )
         )
     )
 

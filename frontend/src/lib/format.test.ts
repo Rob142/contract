@@ -30,7 +30,13 @@ describe('safeNextPath', () => {
     expect(safeNextPath('https://evil.example')).toBe('/dashboard')
     expect(safeNextPath('/\\evil.example')).toBe('/dashboard')
     expect(safeNextPath(null)).toBe('/dashboard')
+    expect(safeNextPath('/settings?q=hello%20world#ai')).toBe('/settings?q=hello%20world#ai')
   })
+
+  it.each(['/\t/elsewhere.test', '/\r\n/elsewhere.test', '/settings\u0000', '/settings?value=two words', '/settings\\security'])(
+    'rejects unsafe characters in %j',
+    (next) => expect(safeNextPath(next, '/client')).toBe('/client'),
+  )
 })
 
 describe('api errors', () => {

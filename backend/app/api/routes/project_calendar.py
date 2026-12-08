@@ -16,7 +16,8 @@ from app.core.config import get_settings
 from app.core.errors import AppError, not_found
 from app.db.models import Client, Project, ProjectCalendarEvent, ProjectObligation, Task, User
 from app.db.session import get_db
-from app.services.client_service import check_approver, project_access
+from app.services.client_service import check_approver, client_can_see_task, project_access
+from app.services.sharing import advisory_obligation_ids
 
 router = APIRouter(tags=["project-calendar"])
 
@@ -73,8 +74,8 @@ def proposed_due_date(ends_at: datetime) -> date:
     return ends_at.astimezone(ZoneInfo(get_settings().timezone)).date()
 
 
-def task_visible_for_event(task: Task, visibility: str) -> bool:
-    return visibility != "shared" or task.client_visible or task.due_date is not None
+def task_visible_for_event(db: Session, task: Task, visibility: str) -> bool:
+    return visibility != "shared" or client_can_see_task(db, task)
 
 
 def serialize(db: Session, event: ProjectCalendarEvent, project: Project | None = None) -> EventOut:
@@ -84,11 +85,16 @@ def serialize(db: Session, event: ProjectCalendarEvent, project: Project | None 
     client = db.get(Client, project.client_id)
     task = db.get(Task, event.source_task_id) if event.source_task_id else None
     if task is not None and (
-        task.project_id != event.project_id or not task_visible_for_event(task, event.visibility)
+        task.project_id != event.project_id or not task_visible_for_event(db, task, event.visibility)
     ):
         task = None
     obligation = db.get(ProjectObligation, event.source_obligation_id) if event.source_obligation_id else None
-    if obligation is not None and obligation.project_id != event.project_id:
+    if obligation is not None and (
+        obligation.project_id != event.project_id
+        or (event.visibility == "shared" and db.scalar(
+            advisory_obligation_ids(event.project_id).where(ProjectObligation.id == obligation.id)
+        ))
+    ):
         obligation = None
     previous = db.get(ProjectCalendarEvent, event.supersedes_event_id) if event.supersedes_event_id else None
     if previous is not None and (
@@ -136,7 +142,7 @@ def validate_source_task(db: Session, project_id: UUID, task_id: UUID | None, vi
     task = db.get(Task, task_id)
     if task is None or task.project_id != project_id:
         raise AppError(422, "invalid_source_task", "이 프로젝트의 작업을 선택하세요")
-    if not task_visible_for_event(task, visibility):
+    if not task_visible_for_event(db, task, visibility):
         raise AppError(
             422, "private_source_task", "고객 공유 일정에는 고객에게 공개한 작업만 연결할 수 있습니다"
         )
@@ -162,7 +168,7 @@ def sync_source_deadlines(db: Session, event: ProjectCalendarEvent) -> None:
             .with_for_update(key_share=True)
         )
     # Moving descendants requires a separate shift_dependents request on the task.
-    if task is not None and task_visible_for_event(task, event.visibility):
+    if task is not None and task_visible_for_event(db, task, event.visibility):
         task.due_date = due_date
         task.shoot_offset_days = None
     obligation = db.get(ProjectObligation, event.source_obligation_id) if event.source_obligation_id else None

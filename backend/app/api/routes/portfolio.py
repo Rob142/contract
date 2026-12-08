@@ -23,6 +23,7 @@ from app.core.versioning import assert_version
 from app.db.models import (
     Attachment,
     Client,
+    FreelancerProfile,
     PortfolioAsset,
     PortfolioItem,
     PortfolioQuote,
@@ -46,6 +47,13 @@ from app.schemas.portfolio import (
     QuoteIn,
     QuoteOut,
 )
+from app.services.portfolio_publication import (
+    MIN_PORTFOLIO_PHOTOS,
+    PHOTO_TYPES,
+    photo_count,
+    public_assets,
+    public_cards,
+)
 from app.services.projects import get_owned_project
 
 router = APIRouter(tags=["portfolio"])
@@ -54,8 +62,20 @@ public_router = APIRouter(prefix="/public/portfolio", tags=["public"], dependenc
 QUOTE_PREVIEW = 200
 
 
-def _asset_ref(att: Attachment) -> AssetRef:
-    return AssetRef(attachment_id=att.id, title=att.title, url=att.url, has_file=att.file_id is not None)
+def _is_photo(db: Session, att: Attachment) -> bool:
+    stored = db.get(StoredFile, att.file_id) if att.file_id else None
+    return stored is not None and stored.deleted_at is None and stored.mime_type in PHOTO_TYPES
+
+
+def _asset_ref(db: Session, att: Attachment, caption: str | None = None) -> AssetRef:
+    return AssetRef(
+        attachment_id=att.id,
+        title=att.title,
+        url=att.url,
+        has_file=att.file_id is not None,
+        is_photo=_is_photo(db, att),
+        caption=caption or att.memo,
+    )
 
 
 def _owned_item(db: Session, owner_id: UUID, item_id: UUID, *, lock: bool = False) -> PortfolioItem:
@@ -106,12 +126,28 @@ def _check_quotes(db: Session, project_id: UUID, quotes: list[QuoteIn]) -> dict[
     return rows
 
 
-def _replace_assets(db: Session, item: PortfolioItem, assets: list[Attachment]) -> None:
-    for row in db.execute(select(PortfolioAsset).where(PortfolioAsset.item_id == item.id)).scalars():
-        db.delete(row)
+def _save_assets(
+    db: Session, item: PortfolioItem, asset_ids: list[UUID] | None, captions: dict[UUID, str] | None
+) -> None:
+    rows = {
+        row.attachment_id: row
+        for row in db.scalars(select(PortfolioAsset).where(PortfolioAsset.item_id == item.id))
+    }
+    if asset_ids is not None:
+        for attachment_id in rows.keys() - set(asset_ids):
+            db.delete(rows.pop(attachment_id))
+        for position, attachment_id in enumerate(asset_ids):
+            row = rows.get(attachment_id)
+            if row is None:
+                row = PortfolioAsset(item_id=item.id, attachment_id=attachment_id)
+                db.add(row)
+                rows[attachment_id] = row
+            row.position = position
+    for attachment_id, caption in (captions or {}).items():
+        if attachment_id in rows:
+            row = rows[attachment_id]
+            row.caption = caption or None
     db.flush()
-    for position, att in enumerate(assets):
-        db.add(PortfolioAsset(item_id=item.id, attachment_id=att.id, position=position))
 
 
 def _replace_quotes(db: Session, item: PortfolioItem, quotes: list[QuoteIn]) -> None:
@@ -126,19 +162,17 @@ def _replace_quotes(db: Session, item: PortfolioItem, quotes: list[QuoteIn]) -> 
         )
 
 
-def to_out(db: Session, item: PortfolioItem) -> PortfolioOut:
+def to_out(db: Session, item: PortfolioItem, *, public: bool = False) -> PortfolioOut:
     project = db.get(Project, item.project_id)
     client = db.get(Client, project.client_id) if project else None
-    assets = (
-        db.execute(
-            select(Attachment)
-            .join(PortfolioAsset, PortfolioAsset.attachment_id == Attachment.id)
-            .where(PortfolioAsset.item_id == item.id)
-            .order_by(PortfolioAsset.position)
-        )
-        .scalars()
-        .all()
+    assets_query = (
+        public_assets(item.id).with_only_columns(Attachment, PortfolioAsset.caption)
+        if public
+        else select(Attachment, PortfolioAsset.caption)
+        .join(PortfolioAsset, PortfolioAsset.attachment_id == Attachment.id)
+        .where(PortfolioAsset.item_id == item.id)
     )
+    assets = db.execute(assets_query.order_by(PortfolioAsset.position)).all()
     quotes = db.execute(
         select(PortfolioQuote, TaskFeedback.author_name)
         .join(TaskFeedback, TaskFeedback.id == PortfolioQuote.feedback_id)
@@ -160,7 +194,7 @@ def to_out(db: Session, item: PortfolioItem) -> PortfolioOut:
         feedback_consent_at=item.feedback_consent_at,
         cover_attachment_id=item.cover_attachment_id,
         client_name=client.name if client else "",
-        assets=[_asset_ref(a) for a in assets],
+        assets=[_asset_ref(db, attachment, caption) for attachment, caption in assets],
         quotes=[
             QuoteOut(feedback_id=q.feedback_id, quote=q.quote, anonymize=q.anonymize, author_name=name)
             for q, name in quotes
@@ -197,7 +231,7 @@ def portfolio_draft(
         job_type=project.job_type,  # type: ignore[arg-type]
         period_start=project.start_date,
         period_end=end if project.start_date is None or end is None or end >= project.start_date else None,
-        assets=[_asset_ref(a) for a in deliverables],
+        assets=[_asset_ref(db, a) for a in deliverables],
         quote_candidates=[
             QuoteCandidate(feedback_id=f.id, quote=f.body[:QUOTE_PREVIEW], author_name=f.author_name)
             for f in feedback
@@ -239,7 +273,7 @@ def create_portfolio(
     )
     db.add(item)
     db.flush()
-    _replace_assets(db, item, assets)
+    _save_assets(db, item, [a.id for a in assets], body.asset_captions)
     _replace_quotes(db, item, body.quotes)
     db.commit()
     db.refresh(item)
@@ -264,11 +298,13 @@ def update_portfolio(
     assert_version(item.updated_at, body.version)
     changes = body.model_dump(exclude_unset=True, exclude={"version"})
 
-    for key in ("title", "description"):
-        if key in changes and isinstance(changes[key], str):
-            setattr(item, key, changes[key].strip() or None)
-    if "title" in changes and not item.title:
-        raise AppError(422, "validation_error", "title cannot be empty", {"fields": ["title"]})
+    if "title" in changes:
+        title = (body.title or "").strip()
+        if not title:
+            raise AppError(422, "validation_error", "title cannot be empty", {"fields": ["title"]})
+        item.title = title
+    if "description" in changes:
+        item.description = (body.description or "").strip() or None
     for key in ("period_start", "period_end", "show_client_name", "status"):
         if key in changes:
             if changes[key] is None and key in ("status", "show_client_name"):
@@ -277,11 +313,16 @@ def update_portfolio(
     if item.period_start and item.period_end and item.period_end < item.period_start:
         raise AppError(422, "validation_error", "period_end must be on or after period_start")
 
+    selected_ids = None
     if body.asset_ids is not None:
         assets = _deliverables(db, item.project_id, user.id, body.asset_ids)
-        _replace_assets(db, item, assets)
-        if item.cover_attachment_id and item.cover_attachment_id not in {a.id for a in assets}:
+        selected_ids = [a.id for a in assets]
+        if item.cover_attachment_id and item.cover_attachment_id not in selected_ids:
             item.cover_attachment_id = None
+    if selected_ids is not None or body.asset_captions:
+        _save_assets(db, item, selected_ids, body.asset_captions)
+        if body.asset_captions:
+            item.updated_at = now_utc()
     if "cover_attachment_id" in changes:
         cover = changes["cover_attachment_id"]
         if cover is not None:
@@ -327,6 +368,11 @@ def update_portfolio(
         item.visibility = body.visibility
     if item.status != "ready" and item.visibility != "private":
         item.visibility = "private"  # 준비 상태가 아니면 공개하지 않는다
+    if item.visibility != "private" and photo_count(db, item.id) < MIN_PORTFOLIO_PHOTOS:
+        raise conflict(
+            "portfolio_photos_required",
+            "공개하려면 이 포트폴리오 카드에 사진 파일을 최소 5장 올려야 합니다.",
+        )
 
     db.commit()
     db.refresh(item)
@@ -348,7 +394,7 @@ def _public_item(db: Session, slug: str) -> PortfolioItem:
     item = db.execute(
         select(PortfolioItem).where(PortfolioItem.share_slug == slug, PortfolioItem.visibility != "private")
     ).scalar_one_or_none()
-    if item is None or item.status != "ready":
+    if item is None or item.status != "ready" or photo_count(db, item.id) < MIN_PORTFOLIO_PHOTOS:
         raise not_found("portfolio")
     return item
 
@@ -356,8 +402,9 @@ def _public_item(db: Session, slug: str) -> PortfolioItem:
 @public_router.get("/{slug}", response_model=PublicPortfolio)
 def public_portfolio(slug: str, db: Session = Depends(get_db)) -> PublicPortfolio:
     item = _public_item(db, slug)
-    full = to_out(db, item)
+    full = to_out(db, item, public=True)
     owner = db.get(User, item.owner_id)
+    profile = db.get(FreelancerProfile, item.owner_id)
     consented = item.feedback_consent_at is not None
     return PublicPortfolio(
         title=item.title,
@@ -366,8 +413,15 @@ def public_portfolio(slug: str, db: Session = Depends(get_db)) -> PublicPortfoli
         period_start=item.period_start,
         period_end=item.period_end,
         freelancer_name=(owner.issuer_name or owner.name) if owner else "",
+        expert_profile_id=(
+            profile.id if profile and profile.published and public_cards(db, item.owner_id) else None
+        ),
         client_name=full.client_name if item.show_client_name else None,
-        cover_attachment_id=item.cover_attachment_id,
+        cover_attachment_id=(
+            item.cover_attachment_id
+            if item.cover_attachment_id in {asset.attachment_id for asset in full.assets}
+            else None
+        ),
         assets=full.assets,
         # 공개 동의를 확인하기 전에는 피드백 인용을 내보내지 않는다. 이름은 기본 익명
         quotes=[
@@ -384,11 +438,9 @@ def public_asset(
 ) -> StreamingResponse:
     item = _public_item(db, slug)
     row = db.execute(
-        select(Attachment)
-        .join(PortfolioAsset, PortfolioAsset.attachment_id == Attachment.id)
-        .where(PortfolioAsset.item_id == item.id, Attachment.id == attachment_id)
-    ).scalar_one_or_none()
-    stored = db.get(StoredFile, row.file_id) if row and row.file_id else None
+        public_assets(item.id).where(Attachment.id == attachment_id)
+    ).one_or_none()
+    stored = row[1] if row is not None else None
     if stored is None:
         raise not_found("file")
     return stream_file(stored, storage, download=False)

@@ -98,8 +98,32 @@ describe('Stitch Stage 4 (Portfolio, 1:1 Experts, Photo Filename Chips, Workflow
         originals: 'Figma 원본 제공',
         rights: '상업적 사용 가능',
         available_from: '2026-12-15',
-        portfolio: [],
-      } as unknown as Profile,
+        portfolio: [
+          {
+            title: '이미지 없는 메뉴판 디자인',
+            description: '',
+            contribution: '메뉴판 수정',
+            url: 'https://example.com/menu',
+            client_name: '',
+            feedback: '',
+            assets_consent: true,
+            client_name_consent: false,
+            feedback_consent: false,
+          },
+          {
+            title: '로스터리 브랜드 사이트',
+            description: '',
+            contribution: 'PC와 모바일 5페이지 디자인',
+            url: 'https://example.com/roastery',
+            image_url: 'https://example.com/roastery.jpg',
+            client_name: '',
+            feedback: '',
+            assets_consent: true,
+            client_name_consent: false,
+            feedback_consent: false,
+          },
+        ],
+      },
     ])
 
     const html = renderToStaticMarkup(
@@ -110,9 +134,17 @@ describe('Stitch Stage 4 (Portfolio, 1:1 Experts, Photo Filename Chips, Workflow
       </QueryClientProvider>,
     )
 
-    expect(html).toContain('가상 전문가·허위 후기 없음')
+    expect(html).toContain('업무·이름·작업 사례 검색')
+    expect(html).toContain('업무 분야')
+    expect(html).toContain('최대 예산 (원)')
+    expect(html).toContain('희망 납품일')
     expect(html).toContain('김서연')
     expect(html).toContain('프로필·포트폴리오 보기')
+    expect(html).toContain('조건 비교')
+    expect(html).toContain('로스터리 브랜드 사이트')
+    expect(html).toContain('PC와 모바일 5페이지 디자인')
+    expect(html).toContain('alt="로스터리 브랜드 사이트"')
+    expect(html).not.toContain('이미지 없는 메뉴판 디자인')
     expect(html).not.toContain('공개 모집 공고')
   })
 

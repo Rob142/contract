@@ -3,16 +3,30 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.audit import record_audit
+from app.core.clock import now_utc
 from app.core.errors import AppError, conflict
 from app.core.idempotency import require_idempotency_key, run_idempotent
 from app.core.pagination import PageParams, encode_cursor, page_params
 from app.core.versioning import assert_version
-from app.db.models import Client, Project, Task, User
+from app.db.models import (
+    BillingEntitlement,
+    ChangeProposal,
+    Client,
+    ClientExtraAcceptance,
+    ClientInquiry,
+    ClientQuoteVersion,
+    ExtraQuote,
+    ProfessionalRecord,
+    Project,
+    ProjectObligation,
+    Task,
+    User,
+)
 from app.db.session import get_db
 from app.schemas.projects import (
     ProjectCounts,
@@ -27,6 +41,11 @@ from app.schemas.projects import (
 )
 from app.schemas.revision import RevisionDraft, RevisionDraftIn, RevisionIn
 from app.services.contract_revision import apply_revision, build_draft
+from app.services.deal_engine import (
+    compute_entitlement_eligibility,
+    compute_parallel_states,
+    require_work_open,
+)
 from app.services.photo import sync_shoot_schedule
 from app.services.projects import (
     count_by_status,
@@ -93,6 +112,7 @@ def create_project(
         job_details=serialize_job_details(body.job_details),
         contract_amount=body.contract_amount,
         included_revisions=body.included_revisions,
+        revision_policy=body.revision_policy,
         shoot_date=body.shoot_date,
         included_shots=body.included_shots,
     )
@@ -133,6 +153,26 @@ def update_project(
     assert_version(project.updated_at, body.version)
 
     changes = body.model_dump(exclude_unset=True, exclude={"version"})
+    if "revision_policy" in changes or "included_revisions" in changes:
+        if "revision_policy" in changes:
+            policy = changes["revision_policy"]
+            if policy is None:
+                raise AppError(
+                    422,
+                    "validation_error",
+                    "수정 요청 처리 방식을 선택해 주세요",
+                    {"fields": ["revision_policy"]},
+                )
+        else:
+            policy = "rounds" if changes["included_revisions"] is not None else "unspecified"
+        included = changes.get("included_revisions", project.included_revisions)
+        if policy != "rounds":
+            changes["included_revisions"] = None
+        elif included is None:
+            raise AppError(
+                422, "validation_error", "수정 회차를 입력해 주세요", {"fields": ["included_revisions"]}
+            )
+        changes["revision_policy"] = policy
     required = {
         "name",
         "client_id",
@@ -168,6 +208,33 @@ def update_project(
 
     if "job_details" in changes:
         changes["job_details"] = serialize_job_details(body.job_details)
+
+    new_status = changes.get("status")
+    if new_status == "completed" and project.status != "completed":
+        obligations = list(
+            db.scalars(select(ProjectObligation).where(ProjectObligation.project_id == project.id))
+        )
+        proposals = list(db.scalars(select(ChangeProposal).where(ChangeProposal.project_id == project.id)))
+        entitlements = db.scalars(
+            select(BillingEntitlement).where(BillingEntitlement.project_id == project.id)
+        )
+        states = compute_parallel_states(
+            db, project, obligations, [compute_entitlement_eligibility(db, project, e) for e in entitlements],
+            proposals,
+        )
+        readiness = states["closure_readiness"]
+        if not readiness["can_close_work"] or not readiness["can_close_settlement"]:
+            raise conflict("project_closure_blocked", "남은 작업과 정산을 마친 뒤 완료할 수 있습니다.")
+        project.work_closed_at = project.work_closed_at or now_utc()
+        project.work_closed_by = project.work_closed_by or user.id
+        project.settlement_closed_at = project.settlement_closed_at or now_utc()
+        project.closure_reason = "normal"
+    elif new_status == "active" and (project.status != "active" or len(changes) == 1):
+        project.work_closed_at = None
+        project.work_closed_by = None
+        project.settlement_closed_at = None
+        project.closure_reason = None
+        project.closure_note = None
 
     for field, value in changes.items():
         if isinstance(value, str):
@@ -208,6 +275,35 @@ def delete_project(
         raise conflict(
             "project_has_reviews", "reviewed projects must be archived to preserve approval history"
         )
+    has_acceptance = (
+        db.scalar(
+            select(ChangeProposal.id)
+            .where(ChangeProposal.project_id == project.id, ChangeProposal.status == "accepted")
+            .limit(1)
+        )
+        or db.scalar(
+            select(ClientExtraAcceptance.id)
+            .join(ExtraQuote)
+            .where(ExtraQuote.project_id == project.id)
+            .limit(1)
+        )
+        or db.scalar(
+            select(ClientQuoteVersion.id)
+            .join(ClientInquiry)
+            .where(ClientInquiry.project_id == project.id, ClientQuoteVersion.accepted_at.is_not(None))
+            .limit(1)
+        )
+        or db.scalar(
+            select(ProfessionalRecord.id)
+            .where(
+                ProfessionalRecord.project_id == project.id,
+                ProfessionalRecord.state.in_(("accepted", "received")),
+            )
+            .limit(1)
+        )
+    )
+    if has_acceptance:
+        raise conflict("project_has_acceptance", "projects with agreements must be archived")
     record_audit(
         db,
         actor_id=user.id,
@@ -294,11 +390,39 @@ def read_tasks(
     return list_tasks(db, project_id)
 
 
+@router.post("/{project_id}/recommended-tasks", response_model=list[TaskOut])
+def add_recommended_tasks(
+    project_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[TaskOut]:
+    project = get_owned_project(db, user.id, project_id, lock=True)
+    require_work_open(project)
+    already_added = db.scalar(
+        select(Task.id).where(Task.project_id == project_id, Task.source == "template").limit(1)
+    )
+    if already_added is not None:
+        raise conflict("recommended_tasks_exist", "추천 작업 단계가 이미 추가돼 있어요")
+    apply_template(
+        db,
+        project.id,
+        project.job_type,
+        project.start_date,
+        project.due_date,
+        shoot_date=project.shoot_date,
+        contract_effective_date=project.contract_effective_date,
+        draft_delivery_date=project.draft_delivery_date,
+        draft_delivery_exempt=bool(project.draft_delivery_exempt),
+        payment_expected_date=project.payment_expected_date,
+    )
+    db.commit()
+    return list_tasks(db, project_id)
+
+
 @router.post("/{project_id}/tasks", status_code=201, response_model=TaskOut)
 def create_task(
     project_id: UUID, body: TaskCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> Task:
     project = get_owned_project(db, user.id, project_id, lock=True)
+    require_work_open(project)
     task = Task(
         project_id=project.id,
         title=body.title.strip(),

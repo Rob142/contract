@@ -537,6 +537,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/recommended-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Recommended Tasks */
+        post: operations["add_recommended_tasks_api_v1_projects__project_id__recommended_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks/{task_id}": {
         parameters: {
             query?: never;
@@ -784,9 +801,7 @@ export interface paths {
         put?: never;
         /**
          * Project Draft
-         * @description 확인을 마친 계약 조건으로 프로젝트 초안을 만든다 (저장하지 않음).
-         *
-         *     작업 초안 추정은 AI 분석 단계에서 붙인다. 지금은 비워 두고 사용자가 직접 추가한다.
+         * @description 확인한 계약 조건과 원문에 명시된 작업 후보로 프로젝트 초안을 만든다.
          */
         post: operations["project_draft_api_v1_contracts__contract_id__project_draft_post"];
         delete?: never;
@@ -1328,7 +1343,7 @@ export interface paths {
         put?: never;
         /**
          * Convert Feedback To Revision
-         * @description 클라이언트가 피드백으로 남긴 내용을 수정 요청 회차로 등록한다.
+         * @description 클라이언트 피드백을 미분류 수정 의견으로 등록한다.
          */
         post: operations["convert_feedback_to_revision_api_v1_projects__project_id__feedback__feedback_id__to_revision_post"];
         delete?: never;
@@ -1500,6 +1515,26 @@ export interface paths {
          * @description 카운트에서 뺀다(사유 필수). 요청 기록 자체는 남는다.
          */
         post: operations["exclude_request_api_v1_revision_requests__request_id__exclude_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/revision-rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Group Revision Round
+         * @description Count selected pending opinions as one agreed revision round.
+         */
+        post: operations["group_revision_round_api_v1_projects__project_id__revision_rounds_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1696,7 +1731,7 @@ export interface paths {
         put?: never;
         /**
          * Send Pins
-         * @description 시안 이미지에 찍은 핀 묶음을 받는다. 묶음 하나가 수정 요청 1회로 기록된다.
+         * @description 시안 이미지에 찍은 핀 묶음을 수정 요청 하나로 기록한다.
          */
         post: operations["send_pins_api_v1_public_p__token__drafts__attachment_id__pins_post"];
         delete?: never;
@@ -2108,6 +2143,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-service/projects/{pid}/invoices/{invoice_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Project Invoice Pdf */
+        get: operations["read_project_invoice_pdf_api_v1_client_service_projects__pid__invoices__invoice_id__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/client-service/projects/{pid}/members": {
         parameters: {
             query?: never;
@@ -2394,6 +2446,40 @@ export interface paths {
         put?: never;
         /** Create Inquiry */
         post: operations["create_inquiry_api_v1_client_service_workspaces__wid__inquiries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/inquiries/{iid}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Inquiry File */
+        post: operations["upload_inquiry_file_api_v1_client_service_inquiries__iid__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-service/inquiries/{iid}/files/{reference_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Inquiry File */
+        get: operations["download_inquiry_file_api_v1_client_service_inquiries__iid__files__reference_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3331,6 +3417,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Ai Credits */
+        get: operations["read_ai_credits_api_v1_ai_credits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/project-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Project Draft */
+        post: operations["create_project_draft_api_v1_ai_project_draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/project-draft/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Project Draft */
+        post: operations["apply_project_draft_api_v1_ai_project_draft_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chat With Ai Manager */
+        post: operations["chat_with_ai_manager_api_v1_ai_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3348,6 +3502,114 @@ export interface components {
         AckIn: {
             /** Viewer Name */
             viewer_name?: string | null;
+        };
+        /** AiChatActionOut */
+        AiChatActionOut: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "create_calendar_event" | "create_task";
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Date */
+            date?: string | null;
+            /** Time */
+            time?: string | null;
+            /** Memo */
+            memo?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Href */
+            href: string;
+            /** Created */
+            created: boolean;
+        };
+        /** AiChatHistoryItem */
+        AiChatHistoryItem: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Content */
+            content: string;
+        };
+        /** AiChatIn */
+        AiChatIn: {
+            /** Message */
+            message: string;
+            /** Project Id */
+            project_id?: string | null;
+            /** History */
+            history?: components["schemas"]["AiChatHistoryItem"][];
+        };
+        /** AiChatLinkOut */
+        AiChatLinkOut: {
+            /** Label */
+            label: string;
+            /** Href */
+            href: string;
+        };
+        /** AiChatOut */
+        AiChatOut: {
+            /** Reply */
+            reply: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "llm" | "rule_fallback";
+            /** Model Id */
+            model_id: string;
+            /** Credits Used */
+            credits_used: number;
+            /** Credits Remaining */
+            credits_remaining: number;
+            /** Links */
+            links: components["schemas"]["AiChatLinkOut"][];
+            /** Executed Actions */
+            executed_actions?: components["schemas"]["AiChatActionOut"][];
+        };
+        /** AiCreditLedgerItemOut */
+        AiCreditLedgerItemOut: {
+            /** Id */
+            id: string;
+            /** Delta */
+            delta: number;
+            /** Balance After */
+            balance_after: number;
+            /** Action Kind */
+            action_kind: string;
+            /** Label */
+            label: string;
+            /** Project Id */
+            project_id?: string | null;
+            /** Note */
+            note: string;
+            /** Created At */
+            created_at: string;
+        };
+        /** AiCreditSummaryOut */
+        AiCreditSummaryOut: {
+            /** Balance */
+            balance: number;
+            /** Initial Grant */
+            initial_grant: number;
+            /** Costs */
+            costs: {
+                [key: string]: number;
+            };
+            /** Has Server Ai */
+            has_server_ai: boolean;
+            /** Active Model */
+            active_model?: string | null;
+            /** Using Personal Key */
+            using_personal_key: boolean;
+            /** Ledger */
+            ledger: components["schemas"]["AiCreditLedgerItemOut"][];
         };
         /** AiDraftApplyIn */
         AiDraftApplyIn: {
@@ -3374,6 +3636,107 @@ export interface components {
             event_kind: "inquiry_questions" | "feedback_scope_triage" | "schedule_status_report" | "billing_readiness_explain" | "material_gap_check" | "quote_draft" | "meeting_notes_summary" | "requirements_to_tasks";
             /** Source Text */
             source_text?: string | null;
+        };
+        /** AiProjectDraftApplyIn */
+        AiProjectDraftApplyIn: {
+            /** Name */
+            name: string;
+            /** Client Id */
+            client_id?: string | null;
+            /** Client Name */
+            client_name?: string | null;
+            /** Job Type */
+            job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            /** Due Date */
+            due_date?: string | null;
+            /**
+             * Contract Amount
+             * @default 0
+             */
+            contract_amount: number | string;
+            /** Tasks */
+            tasks?: components["schemas"]["AiProjectDraftApplyTaskIn"][];
+        };
+        /** AiProjectDraftApplyOut */
+        AiProjectDraftApplyOut: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Client Name */
+            client_name: string;
+            /** Created Task Ids */
+            created_task_ids: string[];
+            /** Dated Task Count */
+            dated_task_count: number;
+            /** Href */
+            href: string;
+        };
+        /** AiProjectDraftApplyTaskIn */
+        AiProjectDraftApplyTaskIn: {
+            /** Title */
+            title: string;
+            /** Due Date */
+            due_date?: string | null;
+            /** Memo */
+            memo?: string | null;
+        };
+        /** AiProjectDraftOut */
+        AiProjectDraftOut: {
+            /** Project Name */
+            project_name: string;
+            /** Client Name */
+            client_name: string;
+            /**
+             * Job Type
+             * @enum {string}
+             */
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Due Date */
+            due_date: string | null;
+            /** Contract Amount */
+            contract_amount: string;
+            /** Summary */
+            summary: string;
+            /** Tasks */
+            tasks: components["schemas"]["AiProjectDraftTaskOut"][];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "llm" | "rule_fallback";
+            /** Model Id */
+            model_id: string;
+            /** Credits Used */
+            credits_used: number;
+            /** Credits Remaining */
+            credits_remaining: number;
+            /** Source Filename */
+            source_filename?: string | null;
+        };
+        /** AiProjectDraftTaskOut */
+        AiProjectDraftTaskOut: {
+            /** Title */
+            title: string;
+            /**
+             * Classification
+             * @enum {string}
+             */
+            classification: "action_task" | "open_question" | "scope_change_candidate";
+            /** Rationale */
+            rationale: string;
+            /** Deadline */
+            deadline?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Selected
+             * @default true
+             */
+            selected: boolean;
         };
         /** AiSettingsIn */
         AiSettingsIn: {
@@ -3473,6 +3836,10 @@ export interface components {
             url: string | null;
             /** Has File */
             has_file: boolean;
+            /** Is Photo */
+            is_photo: boolean;
+            /** Caption */
+            caption?: string | null;
         };
         /** AttachmentOut */
         AttachmentOut: {
@@ -3599,12 +3966,24 @@ export interface components {
             /** Memo */
             memo?: string | null;
         };
+        /** Body_create_project_draft_api_v1_ai_project_draft_post */
+        Body_create_project_draft_api_v1_ai_project_draft_post: {
+            /** File */
+            file?: string | null;
+            /** Source Text */
+            source_text?: string | null;
+        };
         /** Body_extract_brief_to_draft_api_v1_projects__pid__ai_extract_brief_post */
         Body_extract_brief_to_draft_api_v1_projects__pid__ai_extract_brief_post: {
             /** File */
             file?: string | null;
             /** Source Text */
             source_text?: string | null;
+            /**
+             * From Contract
+             * @default false
+             */
+            from_contract: boolean;
         };
         /** Body_upload_contract_api_v1_contracts_post */
         Body_upload_contract_api_v1_contracts_post: {
@@ -3619,6 +3998,11 @@ export interface components {
         };
         /** Body_upload_contract_version_api_v1_contracts__contract_id__versions_post */
         Body_upload_contract_version_api_v1_contracts__contract_id__versions_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_upload_inquiry_file_api_v1_client_service_inquiries__iid__files_post */
+        Body_upload_inquiry_file_api_v1_client_service_inquiries__iid__files_post: {
             /** File */
             file: string;
         };
@@ -3713,6 +4097,62 @@ export interface components {
             source_id?: string | null;
             /** Base Scope Version Id */
             base_scope_version_id?: string | null;
+        };
+        /** ChangeProposalOut */
+        ChangeProposalOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Seq */
+            seq: number;
+            /** Base Scope Version Id */
+            base_scope_version_id: string | null;
+            /** Title */
+            title: string;
+            /** Reason */
+            reason: string;
+            /** Before Scope */
+            before_scope: string;
+            /** After Scope */
+            after_scope: string;
+            /** Amount Delta */
+            amount_delta: string | null;
+            /**
+             * Has Amount Change
+             * @default false
+             */
+            has_amount_change: boolean;
+            /** Due Date Delta Days */
+            due_date_delta_days: number;
+            /** Counts As Revision */
+            counts_as_revision: boolean;
+            /** Work Started Before Agreement */
+            work_started_before_agreement: boolean;
+            /** Source Kind */
+            source_kind: string;
+            /** Source Id */
+            source_id: string | null;
+            /** Extra Quote Id */
+            extra_quote_id: string | null;
+            /** Status */
+            status: string;
+            /** Proposed By */
+            proposed_by: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Applied Scope Version Id */
+            applied_scope_version_id: string | null;
+            /** Applied At */
+            applied_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** ChatActionIn */
         ChatActionIn: {
@@ -4029,6 +4469,10 @@ export interface components {
             paid_total: string;
             /** Outstanding Total */
             outstanding_total: string;
+            /** Unpaid Invoice Count */
+            unpaid_invoice_count: number;
+            /** Overdue Invoice Count */
+            overdue_invoice_count: number;
             /** Projects */
             projects: components["schemas"]["ProjectSummary"][];
             /** Upcoming */
@@ -4184,6 +4628,13 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** EngineSummaryOut */
+        EngineSummaryOut: {
+            /** Change Proposals */
+            change_proposals: components["schemas"]["ChangeProposalOut"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** EntitlementCandidate */
         EntitlementCandidate: {
             /**
@@ -4235,6 +4686,8 @@ export interface components {
              * Format: date
              */
             scheduled_on: string;
+            /** Scheduled Time */
+            scheduled_time?: string | null;
             /**
              * Is Done
              * @default false
@@ -4621,6 +5074,11 @@ export interface components {
              * Format: date-time
              */
             version: string;
+            /**
+             * Issue Version
+             * @description Draft revision token for IssueInvoiceIn.version
+             */
+            issue_version: number;
         };
         /** InvoiceIn */
         InvoiceIn: {
@@ -4688,6 +5146,11 @@ export interface components {
         };
         /** InvoiceItemOut */
         InvoiceItemOut: {
+            /**
+             * Basis Confirmation Required
+             * @default false
+             */
+            basis_confirmation_required: boolean;
             /**
              * Id
              * Format: uuid
@@ -4842,10 +5305,15 @@ export interface components {
             /** Version */
             version?: string | null;
         };
-        /** IssueIn */
-        IssueIn: {
+        /** IssueInvoiceIn */
+        IssueInvoiceIn: {
             /** Due Date */
             due_date?: string | null;
+            /**
+             * Version
+             * @description InvoiceDetail.issue_version
+             */
+            version?: number | null;
         };
         /** JobOut */
         JobOut: {
@@ -5070,6 +5538,23 @@ export interface components {
         };
         /** MonthDetail */
         MonthDetail: {
+            /**
+             * Subtotal Total
+             * @default 0
+             */
+            subtotal_total: string;
+            /**
+             * Tax Total
+             * @default 0
+             */
+            tax_total: string;
+            /**
+             * Withholding Total
+             * @default 0
+             */
+            withholding_total: string;
+            /** Paid Total */
+            paid_total: string;
             /** Month */
             month: string;
             /** Received */
@@ -5091,6 +5576,23 @@ export interface components {
         };
         /** MonthlyIncome */
         MonthlyIncome: {
+            /**
+             * Subtotal Total
+             * @default 0
+             */
+            subtotal_total: string;
+            /**
+             * Tax Total
+             * @default 0
+             */
+            tax_total: string;
+            /**
+             * Withholding Total
+             * @default 0
+             */
+            withholding_total: string;
+            /** Paid Total */
+            paid_total: string;
             /** Month */
             month: string;
             /** Received */
@@ -5100,6 +5602,23 @@ export interface components {
         };
         /** MonthlyIncomeOut */
         MonthlyIncomeOut: {
+            /**
+             * Subtotal Total
+             * @default 0
+             */
+            subtotal_total: string;
+            /**
+             * Tax Total
+             * @default 0
+             */
+            tax_total: string;
+            /**
+             * Withholding Total
+             * @default 0
+             */
+            withholding_total: string;
+            /** Paid Total */
+            paid_total: string;
             /** Months */
             months: components["schemas"]["MonthlyIncome"][];
             /** Received Total */
@@ -5570,6 +6089,10 @@ export interface components {
             period_end?: string | null;
             /** Asset Ids */
             asset_ids?: string[];
+            /** Asset Captions */
+            asset_captions?: {
+                [key: string]: string;
+            } | null;
             /** Quotes */
             quotes?: components["schemas"]["app__schemas__portfolio__QuoteIn"][];
             /** Cover Attachment Id */
@@ -5687,6 +6210,10 @@ export interface components {
             cover_attachment_id?: string | null;
             /** Asset Ids */
             asset_ids?: string[] | null;
+            /** Asset Captions */
+            asset_captions?: {
+                [key: string]: string;
+            } | null;
             /** Quotes */
             quotes?: components["schemas"]["app__schemas__portfolio__QuoteIn"][] | null;
             /** Version */
@@ -5775,11 +6302,8 @@ export interface components {
              * @default
              */
             exclusions: string;
-            /**
-             * Revisions
-             * @default 0
-             */
-            revisions: number;
+            /** Revisions */
+            revisions?: number | null;
             /** Days */
             days?: number | null;
             /** Available From */
@@ -5852,6 +6376,12 @@ export interface components {
             use_template: boolean;
             /** Included Revisions */
             included_revisions?: number | null;
+            /**
+             * Revision Policy
+             * @default unspecified
+             * @enum {string}
+             */
+            revision_policy: "unspecified" | "rounds" | "per_request";
             /** Shoot Date */
             shoot_date?: string | null;
             /** Included Shots */
@@ -5924,6 +6454,12 @@ export interface components {
             contract_id?: string | null;
             /** Included Revisions */
             included_revisions?: number | null;
+            /**
+             * Revision Policy
+             * @default unspecified
+             * @enum {string}
+             */
+            revision_policy: "unspecified" | "rounds" | "per_request";
             /** Shoot Date */
             shoot_date?: string | null;
             /** Included Shots */
@@ -6096,6 +6632,8 @@ export interface components {
              * @default false
              */
             approver: boolean;
+            /** Can Manage */
+            can_manage?: boolean | null;
         };
         /** ProjectMessageIn */
         ProjectMessageIn: {
@@ -6223,6 +6761,8 @@ export interface components {
             status?: ("active" | "completed" | "archived") | null;
             /** Included Revisions */
             included_revisions?: number | null;
+            /** Revision Policy */
+            revision_policy?: ("unspecified" | "rounds" | "per_request") | null;
             /** Shoot Date */
             shoot_date?: string | null;
             /** Included Shots */
@@ -6248,6 +6788,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Memo */
+            memo?: string | null;
         };
         /** PublicContract */
         PublicContract: {
@@ -6298,6 +6840,8 @@ export interface components {
             period_end: string | null;
             /** Freelancer Name */
             freelancer_name: string;
+            /** Expert Profile Id */
+            expert_profile_id?: string | null;
             /** Client Name */
             client_name: string | null;
             /** Cover Attachment Id */
@@ -6324,6 +6868,11 @@ export interface components {
             revision: components["schemas"]["RevisionCounter"];
             /** Allow Feedback */
             allow_feedback: boolean;
+            /**
+             * Is Archived
+             * @default false
+             */
+            is_archived: boolean;
             /** Tasks */
             tasks: components["schemas"]["PublicTask"][];
             /** Deliverables */
@@ -6666,6 +7215,11 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** RevisionGroupIn */
+        RevisionGroupIn: {
+            /** Request Ids */
+            request_ids: string[];
+        };
         /** RevisionIn */
         RevisionIn: {
             /**
@@ -6719,6 +7273,8 @@ export interface components {
             task_id: string | null;
             /** Seq */
             seq: number;
+            /** Round No */
+            round_no?: number | null;
             /** Body */
             body: string;
             /** Requester Name */
@@ -7076,6 +7632,12 @@ export interface components {
              * Format: uuid
              */
             target_id: string;
+            /** Payment Term Id */
+            payment_term_id?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Task Status */
+            task_status?: string | null;
             /** Due Date */
             due_date?: string | null;
             /**
@@ -7324,6 +7886,8 @@ export interface components {
              * Format: date
              */
             scheduled_on: string;
+            /** Scheduled Time */
+            scheduled_time?: string | null;
             /**
              * Is Done
              * @default false
@@ -7344,6 +7908,8 @@ export interface components {
              * Format: date
              */
             scheduled_on: string;
+            /** Scheduled Time */
+            scheduled_time?: string | null;
             /**
              * Is Done
              * @default false
@@ -7479,7 +8045,13 @@ export interface components {
             /** Exclusions */
             exclusions: string;
             /** Revisions */
-            revisions: number;
+            revisions?: number | null;
+            /**
+             * Revision Policy
+             * @default unspecified
+             * @enum {string}
+             */
+            revision_policy: "unspecified" | "rounds" | "per_request";
             /**
              * Due Date
              * Format: date
@@ -8623,6 +9195,37 @@ export interface operations {
             };
         };
     };
+    add_recommended_tasks_api_v1_projects__project_id__recommended_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_task_api_v1_tasks__task_id__delete: {
         parameters: {
             query?: never;
@@ -9377,7 +9980,9 @@ export interface operations {
     create_invoice_api_v1_invoices_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -9515,7 +10120,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["IssueIn"];
+                "application/json": components["schemas"]["IssueInvoiceIn"];
             };
         };
         responses: {
@@ -10672,6 +11277,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RevisionExcludeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    group_revision_round_api_v1_projects__project_id__revision_rounds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionGroupIn"];
             };
         };
         responses: {
@@ -12018,6 +12658,38 @@ export interface operations {
             };
         };
     };
+    read_project_invoice_pdf_api_v1_client_service_projects__pid__invoices__invoice_id__pdf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     project_members_api_v1_client_service_projects__pid__members_get: {
         parameters: {
             query?: never;
@@ -12679,6 +13351,73 @@ export interface operations {
                         [key: string]: unknown;
                     };
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_inquiry_file_api_v1_client_service_inquiries__iid__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_inquiry_file_api_v1_client_service_inquiries__iid__files_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_inquiry_file_api_v1_client_service_inquiries__iid__files__reference_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iid: string;
+                reference_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -13812,9 +14551,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EngineSummaryOut"];
                 };
             };
             /** @description Validation Error */
@@ -14597,6 +15334,125 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_ai_credits_api_v1_ai_credits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiCreditSummaryOut"];
+                };
+            };
+        };
+    };
+    create_project_draft_api_v1_ai_project_draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_create_project_draft_api_v1_ai_project_draft_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiProjectDraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_project_draft_api_v1_ai_project_draft_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiProjectDraftApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiProjectDraftApplyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_with_ai_manager_api_v1_ai_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiChatIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChatOut"];
                 };
             };
             /** @description Validation Error */

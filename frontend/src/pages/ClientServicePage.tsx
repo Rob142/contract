@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from 'react-router'
-import { useLogout, useMe } from '../api/auth'
+import { CustomSelect } from '@/components/ui/custom-select'
+import { getSessionRevision, useLogout, useMe } from '../api/auth'
 import { ApiError } from '../api/client'
-import { cs, useCS, type ClientProject, type Invitation, type InviteAcceptance, type Member, type Workspace } from '../api/clientService'
+import { clientServiceKey, cs, useCS, type ClientProject, type Invitation, type InviteAcceptance, type Member, type Workspace } from '../api/clientService'
 import { useInvitePreview, useWorkspaceRecovery } from '../api/dealEngine'
 import { ActionForm, ErrorNotice, Input, Select, State, money, roles, str } from '../components/ClientServiceUI'
 import { ConfirmDialog } from '../components/Dialog'
@@ -12,7 +14,6 @@ import { showToast } from '../lib/toast'
 import {
   clearInviteReceipt,
   clearInviteResume,
-  clearTabContext,
   getTabWorkspace,
   inviteDestination,
   loadInviteReceipt,
@@ -25,15 +26,36 @@ import {
 import { ExpertsView, ProfileEditor } from './ExpertsView'
 import { InquiriesView } from './InquiriesView'
 import { ClientProjectView } from './ClientProjectView'
+import { NotFoundPage } from './NotFoundPage'
+
+export const newClientWorkspacePath = '/client?new=1'
+
+const clientSections = ['experts', 'inquiries', 'dashboard', 'projects', 'team']
+
+function NewClientWorkspaceForm({ onCreate }: { onCreate: (name: string) => Promise<void> }) {
+  return (
+    <ActionForm title="새 의뢰 공간 만들기" label="만들고 전문가 찾기" onSubmit={(data) => onCreate(str(data, 'name'))}>
+      <Input label="기업·팀 또는 개인 이름" name="name" required />
+    </ActionForm>
+  )
+}
 
 export function ClientServicePage() {
+  const { section, projectId } = useParams()
+  const tab = projectId ? 'projects' : section ?? 'experts'
+  if (!clientSections.includes(tab)) return <NotFoundPage />
+  return <ClientWorkspaceSection tab={tab} projectId={projectId} />
+}
+
+function ClientWorkspaceSection({ tab, projectId }: { tab: string; projectId?: string }) {
   const location = useLocation()
-  const { projectId } = useParams()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const workspaces = useCS<Workspace[]>('/workspaces')
   const me = useMe()
   const meId = me.data?.id ?? ''
   const params = new URLSearchParams(location.search)
+  const creatingWorkspace = params.get('new') === '1'
   const urlWid = params.get('workspace') ?? ''
   const resumeKey = params.get('resume') ?? ''
   const resume = resumeKey && meId ? loadInviteResume(resumeKey, meId) : null
@@ -53,13 +75,42 @@ export function ClientServicePage() {
     ''
   const wid = invalidExplicitWorkspace ? '' : resolvedWid
   const current = wsList.find((w) => w.id === wid)
-  const tab = location.pathname.split('/')[2] ?? 'experts'
+  const isExpertSearch = tab === 'experts'
+  const expertId = params.get('expert')
+  const workspacePath = (section: string, workspaceId: string) => {
+    const search = new URLSearchParams({ workspace: workspaceId })
+    if (section === 'experts' && expertId) search.set('expert', expertId)
+    return `/client/${section}?${search}`
+  }
   const needsWorkspaceChoice =
     !projectId && !urlWid && !wid && !workspaces.isPending && !workspaces.error && wsList.length > 1
+  const canCreateWorkspace = workspaces.isSuccess && wsList.length === 0 && !invalidExplicitWorkspace && !resume
+
+  const createExpertWorkspace = async (name: string) => {
+    const revision = getSessionRevision()
+    const workspace = await cs<Workspace>('POST', '/workspaces', { name })
+    if (revision !== getSessionRevision()) return
+    void queryClient.cancelQueries({ queryKey: clientServiceKey('/workspaces') })
+    queryClient.setQueryData<Workspace[]>(clientServiceKey('/workspaces'), (existing) => [
+      ...(existing ?? []).filter((item) => item.id !== workspace.id),
+      workspace,
+    ])
+    if (meId) setTabWorkspace(meId, workspace.id)
+    navigate(workspacePath('experts', workspace.id), { replace: true })
+    void queryClient.invalidateQueries({ queryKey: clientServiceKey('/workspaces') })
+  }
 
   useEffect(() => {
-    if (meId && wid) setTabWorkspace(meId, wid)
-  }, [meId, wid])
+    if (!creatingWorkspace && meId && wid) setTabWorkspace(meId, wid)
+  }, [creatingWorkspace, meId, wid])
+
+  if (creatingWorkspace) return (
+    <div className="cs-shell">
+      <section className="cs-card cs-onboard">
+        <NewClientWorkspaceForm onCreate={createExpertWorkspace} />
+      </section>
+    </div>
+  )
 
   // Provider opening their own project via /client/projects/:id -> canonical provider route (C-T15)
   if (projectId && linkedProject.data?.owner) {
@@ -72,37 +123,37 @@ export function ClientServicePage() {
     <div className="cs-shell">
       <div className="cs-topline">
         <div>
-          <p className="cs-eyebrow">클라이언트 작업 공간</p>
-          <h1>함께 만드는 다음 프로젝트</h1>
+          <h1>{isExpertSearch ? '전문가 찾기' : '클라이언트 작업 공간'}</h1>
         </div>
-        <label className="cs-workspace">
-          워크스페이스
-          <select
-            className="input"
+        {(!isExpertSearch || wsList.length > 0) && <label className="cs-workspace">
+          작업 공간
+          <CustomSelect
+            size="sm"
+            className="max-w-80"
             value={wid}
             onChange={(e) => {
               const nextWid = e.target.value
               if (!nextWid) return
               if (meId) setTabWorkspace(meId, nextWid)
               const targetTab = projectId ? 'projects' : tab
-              navigate(`/client/${targetTab}?workspace=${encodeURIComponent(nextWid)}`)
+              navigate(workspacePath(targetTab, nextWid))
             }}
           >
-            <option value="">워크스페이스 선택</option>
+            <option value="">작업 공간 선택</option>
             {wsList.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.name} · {roles.find((r) => r[0] === w.role)?.[1]}
               </option>
             ))}
-          </select>
-        </label>
+          </CustomSelect>
+        </label>}
       </div>
-      <nav className="cs-tabs" aria-label="클라이언트 메뉴">
+      <nav className="cs-tabs cs-workspace-tabs" aria-label="클라이언트 메뉴">
         {[
           ['experts', '전문가 찾기', tab === 'experts'],
           ['inquiries', '의뢰·견적', tab === 'inquiries'],
           ['dashboard', '진행 프로젝트', tab === 'dashboard' || tab === 'projects' || Boolean(projectId)],
-          ['team', '공간·팀 설정', tab === 'team'],
+          ['team', '작업 공간·팀 설정', tab === 'team'],
         ].map(([v, l, active]) => (
           <NavLink
             to={`/client/${v as string}${wid ? `?workspace=${encodeURIComponent(wid)}` : ''}`}
@@ -117,21 +168,21 @@ export function ClientServicePage() {
       {workspaces.error && (
         <div className="cs-card">
           <ErrorNotice error={workspaces.error} />
-          <p className="field-hint">작업 공간을 불러오지 못했습니다. 새 공간을 만들기 전에 다시 시도해 주세요.</p>
+          <p className="field-hint">작업 공간을 불러오지 못했습니다. 새 작업 공간을 만들기 전에 다시 시도해 주세요.</p>
           <button type="button" className="btn btn-secondary" onClick={() => void workspaces.refetch()}>
             다시 시도
           </button>
         </div>
       )}
 
-      {workspaces.isPending && <p role="status">워크스페이스를 불러오는 중…</p>}
+      {workspaces.isPending && <p role="status">작업 공간을 불러오는 중…</p>}
 
       {resumeKey && !resume && !workspaces.isPending && (
         <section className="cs-card" role="status">
           <h2>초대 복귀 정보가 만료되었습니다</h2>
           <p>보안을 위해 30분이 지나거나 계정이 바뀌면 초대 복귀 정보가 삭제됩니다. 원래 초대 링크를 다시 열어 주세요.</p>
           <Link to="/client" className="btn btn-secondary">
-            내 공간 보기
+            내 작업 공간 보기
           </Link>
         </section>
       )}
@@ -145,7 +196,7 @@ export function ClientServicePage() {
           </p>
           <ActionForm
             title="작업 공간 만들고 초대로 돌아오기"
-            label="공간 만들고 초대로 돌아가기"
+            label="작업 공간 만들고 초대로 돌아가기"
             onSubmit={async (d) => {
               const w = await cs<Workspace>('POST', '/workspaces', { name: str(d, 'name') })
               clearInviteResume(resumeKey)
@@ -191,7 +242,6 @@ export function ClientServicePage() {
       {needsWorkspaceChoice && !resume && (
         <section className="cs-card">
           <h2>어느 작업 공간에서 일할까요?</h2>
-          <p>여러 작업 공간에 소속되어 있습니다. 작업할 공간을 선택해 주세요.</p>
           <div className="cs-grid">
             {wsList.map((w) => (
               <button
@@ -200,53 +250,55 @@ export function ClientServicePage() {
                 className="cs-card"
                 onClick={() => {
                   if (meId) setTabWorkspace(meId, w.id)
-                  navigate(`/client/${tab}?workspace=${encodeURIComponent(w.id)}`)
+                  navigate(workspacePath(tab, w.id))
                 }}
               >
                 <strong>{w.name}</strong>
                 <span>{roles.find((r) => r[0] === w.role)?.[1] ?? w.role}</span>
-                <span className="cs-link">이 공간 열기 →</span>
+                <span className="cs-link">이 작업 공간 열기</span>
               </button>
             ))}
           </div>
+          <Link to={newClientWorkspacePath} className="btn btn-secondary">+ 새 의뢰 공간 만들기</Link>
         </section>
       )}
 
-      {!workspaces.isPending && !workspaces.error && !wid && !projectId && !invalidExplicitWorkspace && !needsWorkspaceChoice && !resume && (
+      {!isExpertSearch && !workspaces.isPending && !workspaces.error && !wid && !projectId && !invalidExplicitWorkspace && !needsWorkspaceChoice && !resume && (
         <section className="cs-card cs-onboard">
-          <h2>일을 맡길 공간을 만드세요</h2>
+          <h2>일을 맡길 작업 공간을 만드세요</h2>
           <p>기업·팀 이름 또는 개인 이름으로 시작할 수 있습니다. 초대받았다면 초대 링크를 열어 주세요.</p>
-          <ActionForm
-            title="워크스페이스 만들기"
-            label="만들고 전문가 찾기"
-            onSubmit={async (d) => {
-              const w = await cs<Workspace>('POST', '/workspaces', {
-                name: str(d, 'name'),
-              })
-              if (meId) setTabWorkspace(meId, w.id)
-              navigate(`/client/experts?workspace=${encodeURIComponent(w.id)}`)
-            }}
-          >
-            <Input label="기업·팀 또는 개인 이름" name="name" required />
-          </ActionForm>
+          <NewClientWorkspaceForm onCreate={createExpertWorkspace} />
         </section>
       )}
-      {!invalidExplicitWorkspace && !needsWorkspaceChoice && tab === 'experts' && (
-        <ExpertsView wid={wid} canInquire={current?.role !== 'viewer'} />
+      {!invalidExplicitWorkspace && (!needsWorkspaceChoice || expertId) && isExpertSearch && (
+        <ExpertsView
+          wid={wid}
+          canInquire={current?.role !== 'viewer'}
+          workspaceChoices={needsWorkspaceChoice ? wsList.filter((workspace) => workspace.role !== 'viewer').map((workspace) => ({
+            id: workspace.id, name: workspace.name, url: workspacePath('experts', workspace.id),
+          })) : undefined}
+          onCreateWorkspace={canCreateWorkspace ? createExpertWorkspace : undefined}
+        />
       )}
       {!invalidExplicitWorkspace && tab === 'dashboard' && wid && <ClientDashboard wid={wid} />}
       {!invalidExplicitWorkspace && tab === 'projects' && !projectId && wid && <ClientDashboard wid={wid} listOnly />}
       {projectId && !invalidExplicitWorkspace && <ClientProjectView id={projectId} />}
       {!invalidExplicitWorkspace && tab === 'inquiries' && wid && (
-        <InquiriesView wid={wid} canAccept={current?.role === 'owner' || current?.role === 'admin'} />
+        <InquiriesView key={wid} wid={wid} canWrite={current?.role !== 'viewer'} canAccept={current?.role === 'owner' || current?.role === 'admin'} />
       )}
       {!invalidExplicitWorkspace && tab === 'team' && wid && !resume && (
-        <TeamSettings wid={wid} current={current!} meId={meId} />
+        <TeamSettings key={wid} wid={wid} current={current!} meId={meId} />
       )}
     </div>
   )
 }
 export function ClientHome() {
+  const { search } = useLocation()
+  if (new URLSearchParams(search).get('new') === '1') return <ClientServicePage />
+  return <ClientWorkspaceEntry />
+}
+
+function ClientWorkspaceEntry() {
   const workspaces = useCS<Workspace[]>('/workspaces')
   const me = useMe()
   const navigate = useNavigate()
@@ -291,7 +343,6 @@ export function ClientHome() {
     <div className="cs-shell">
       <section className="cs-card">
         <h1>어느 작업 공간에서 일할까요?</h1>
-        <p>소속된 작업 공간 중 이동할 공간을 선택해 주세요.</p>
         <div className="cs-grid">
           {wsList.map((w) => (
             <button
@@ -305,10 +356,11 @@ export function ClientHome() {
             >
               <strong>{w.name}</strong>
               <span>{roles.find((r) => r[0] === w.role)?.[1] ?? w.role}</span>
-              <span className="cs-link">이 공간 열기 →</span>
+              <span className="cs-link">이 작업 공간 열기</span>
             </button>
           ))}
         </div>
+        <Link to={newClientWorkspacePath} className="btn btn-secondary">+ 새 의뢰 공간 만들기</Link>
       </section>
     </div>
   )
@@ -327,7 +379,6 @@ function ClientDashboard({ wid, listOnly = false }: { wid: string; listOnly?: bo
     <>
       <div className="cs-section-head">
         <h2>{listOnly ? '우리 팀 프로젝트' : '지금 확인할 일'}</h2>
-        <p>초대받은 프로젝트만 표시됩니다. 작업 완료와 결과물 승인은 별개입니다.</p>
       </div>
       <ErrorNotice error={projects.error} />
       {projects.isPending && <p role="status">프로젝트를 불러오는 중…</p>}
@@ -342,7 +393,7 @@ function ClientDashboard({ wid, listOnly = false }: { wid: string; listOnly?: bo
                   <p>
                     {p.name} · {p.pending_chat?.topic}
                   </p>
-                  <span className="cs-link">대화·자료에서 수락·거절 →</span>
+                  <span className="cs-link">대화·자료에서 수락·거절</span>
                 </Link>
               ))}
           </div>
@@ -387,17 +438,14 @@ function ClientDashboard({ wid, listOnly = false }: { wid: string; listOnly?: bo
               {p.freelancer_name} · {p.due_date ? `${p.due_date} 마감` : '마감일 미정'}
             </p>
             {p.can_finance && <p>계약 기준 금액 {money(p.contract_amount)}</p>}
-            <span className="cs-link">프로젝트 열기 →</span>
+            <span className="cs-link">프로젝트 열기</span>
           </Link>
         ))}
       </div>
       {!projects.isPending && !projects.error && !data.length && (
         <div className="cs-empty">
           <h3>아직 연결된 프로젝트가 없습니다</h3>
-          <p>
-            전문가에게 의뢰하거나 프리랜서가 보낸 프로젝트 연결 초대를 수락하세요. 관리자는 참여 권한 없이 프로젝트를 볼
-            수 없습니다.
-          </p>
+          <p>전문가에게 의뢰하거나 프리랜서가 보낸 프로젝트 연결 초대를 수락하세요.</p>
           <Link to={`/client/experts?workspace=${encodeURIComponent(wid)}`} className="btn btn-primary">
             전문가 찾기
           </Link>
@@ -449,7 +497,7 @@ function TeamSettings({ wid, current, meId }: { wid: string; current: Workspace;
     <>
       <div className="cs-section-head">
         <h2>팀과 접근 권한</h2>
-        <p>관리자도 초대된 프로젝트만 열람합니다. 프로젝트별 참여자·승인자·금액 권한은 해당 프로젝트에서 설정합니다.</p>
+        <p>프로젝트별 참여자·승인자·금액 권한은 각 프로젝트에서 설정합니다.</p>
       </div>
       <ErrorNotice error={members.error} />
       <div className="cs-grid">
@@ -493,9 +541,6 @@ function TeamSettings({ wid, current, meId }: { wid: string; current: Workspace;
                   >
                     {m.id === meId ? '팀 나가기' : '팀에서 제외'}
                   </button>
-                  <p className="field-hint" style={{ marginTop: 4 }}>
-                    해제하면 프로젝트·파일 접근도 종료됩니다. 마지막 소유자는 나갈 수 없습니다.
-                  </p>
                 </div>
               )}
             </div>
@@ -517,12 +562,12 @@ function TeamSettings({ wid, current, meId }: { wid: string; current: Workspace;
               <Input label="초대할 이메일" name="email" type="email" required />
               <Select label="팀 역할" name="role" options={roles.filter((r) => r[0] !== 'owner')} />
               <p className="cs-note">
-                이메일 발송 미연결 · 링크는 3일 후 만료되며, 해당 이메일 계정으로 한 번만 수락할 수 있습니다.
+                링크는 3일 후 만료되며, 해당 이메일 계정으로 한 번만 수락할 수 있습니다.
               </p>
             </ActionForm>
             {link && (
               <label className="cs-field">
-                <span>초대 링크 · 지금 복사해서 전달하세요</span>
+                <span>초대 링크</span>
                 <input className="input" readOnly value={link} onFocus={(e) => e.target.select()} />
               </label>
             )}
@@ -545,7 +590,7 @@ function TeamSettings({ wid, current, meId }: { wid: string; current: Workspace;
                     label="초대 취소"
                     onSubmit={() => cs('DELETE', `/invitations/${i.id}`)}
                   >
-                    <small>기존 링크 사용을 막습니다.</small>
+                    {null}
                   </ActionForm>
                 )}
               </div>
@@ -556,7 +601,7 @@ function TeamSettings({ wid, current, meId }: { wid: string; current: Workspace;
       <ManagerRecoveryCard workspaceId={wid} members={members.data ?? []} canManage={manage} />
       <section className="cs-card">
         <ActionForm
-          title="다른 워크스페이스 만들기"
+          title="다른 작업 공간 만들기"
           onSubmit={async (d) => {
             await cs('POST', '/workspaces', { name: str(d, 'name') })
             showToast('새 작업 공간을 만들었어요.')
@@ -575,7 +620,7 @@ function TeamSettings({ wid, current, meId }: { wid: string; current: Workspace;
         danger
         pending={removing}
         title={removeTarget?.id === meId ? '팀에서 나갈까요?' : '팀원을 제외할까요?'}
-        message={`${removeTarget?.name ?? ''} 님의 이 공간 접근 권한을 해제합니다. 연결된 프로젝트·파일 접근도 함께 종료됩니다.`}
+        message={`${removeTarget?.name ?? ''} 님의 이 작업 공간 접근 권한을 해제합니다. 연결된 프로젝트·파일 접근도 함께 종료됩니다.`}
         confirmLabel={removeTarget?.id === meId ? '팀 나가기' : '제외하기'}
         onClose={() => setRemoveTarget(null)}
         onConfirm={async () => {
@@ -622,7 +667,7 @@ function ManagerRecoveryCard({
         프로젝트 담당자가 변경된 경우 후임 담당자를 지정해 프리랜서 확인 후 권한을 이어받을 수 있습니다.
       </p>
       {projects.length === 0 ? (
-        <p className="muted small">이 워크스페이스에 연결된 프로젝트가 없습니다.</p>
+        <p className="muted small">이 작업 공간에 연결된 프로젝트가 없습니다.</p>
       ) : (
         <ul className="de-list" style={{ marginTop: 12 }}>
           {projects.map((p) => (
@@ -631,14 +676,14 @@ function ManagerRecoveryCard({
                 <div className="de-item-top">
                   <strong>{p.project_name}</strong>
                   <span className={p.vacant ? 'de-pill de-pill-danger' : 'de-pill de-pill-ok'}>
-                    {p.vacant ? '담당자 공백' : `참여자 ${p.active_member_count}명`}
+                    {p.vacant ? '담당자 없음' : `참여자 ${p.active_member_count}명`}
                   </span>
                 </div>
               </div>
               {p.vacant && eligibleMembers.length > 0 && (
                 <ActionForm
                   title={`${p.project_name} 후임 담당자 요청`}
-                  label="복구 요청"
+                  label="변경 요청 보내기"
                   onSubmit={async (d) => {
                     await cs('POST', `/workspaces/${workspaceId}/projects/${p.project_id}/manager-recovery`, {
                       proposed_manager_id: str(d, 'proposed_manager_id'),
@@ -711,7 +756,7 @@ export function ClientInvitePage() {
       <section className="cs-card cs-invite">
         <h1>이 초대를 열 수 없습니다</h1>
         <p role="alert">
-          이 초대를 열 수 없습니다. 만료·취소되었거나 권한이 회수되었을 수 있습니다. 초대한 담당자에게 확인해 주세요.
+          만료·취소되었거나 권한이 회수되었을 수 있습니다. 초대한 담당자에게 확인해 주세요.
         </p>
         <div className="cs-actions">
           <Link to="/client" className="btn btn-primary">내 작업 공간 보기</Link>
@@ -719,16 +764,12 @@ export function ClientInvitePage() {
             type="button"
             className="btn btn-secondary"
             disabled={logout.isPending}
-            onClick={() => {
-              clearTabContext()
-              logout.mutate(undefined, {
-                onSettled: () => navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`, { replace: true }),
-              })
-            }}
+            onClick={() => logout.mutate()}
           >
             다른 계정으로 로그인
           </button>
         </div>
+        {logout.error && <ErrorNotice error={logout.error} />}
       </section>
     )
   }
@@ -762,7 +803,7 @@ export function ClientInvitePage() {
         >
           {workspace_id && project_id && isReviewInvite
             ? '결과물·검수로 이동'
-            : workspace_id ? '참여한 공간으로 이동' : '내 작업 공간 보기'}
+            : workspace_id ? '참여한 작업 공간으로 이동' : '내 작업 공간 보기'}
         </Link>
       </section>
     )
@@ -794,17 +835,16 @@ export function ClientInvitePage() {
       {!isReviewInvite && (
         <p>
           초대받은 이메일 계정({me.data?.email ?? '현재 계정'})으로 로그인했는지 확인하세요. 프로젝트 연결 초대라면
-          연결할 워크스페이스를 선택하세요.
+          연결할 작업 공간을 선택하세요.
         </p>
       )}
 
       <div className="de-subcard" style={{ marginBlock: 14 }} aria-label="초대 사전 정보">
-        <p className="de-eyebrow">초대 사전 확인 (수락 전 요약)</p>
         {isReviewInvite ? (
           <>
             <p><strong>허용되는 권한</strong></p>
             <ul>
-              <li>의견 작성</li>
+              {preview.data.granted_permissions?.can_comment && <li>의견 작성</li>}
               {preview.data.granted_permissions?.can_review && <li>납품 검수</li>}
             </ul>
             <p><strong>접근 제한</strong></p>
@@ -818,7 +858,7 @@ export function ClientInvitePage() {
           <p style={{ margin: '4px 0' }}>
             <strong>{preview.data.inviter_name || '담당자'}</strong>님이{' '}
             <strong>
-              {preview.data.target_project_name ?? preview.data.target_workspace_name ?? '협업 공간'}
+              {preview.data.target_project_name ?? preview.data.target_workspace_name ?? '작업 공간'}
             </strong>
             ({preview.data.invite_kind === 'project_connection' ? '프로젝트 연결' : '팀 합류'})으로 초대했습니다.
           </p>
@@ -826,7 +866,7 @@ export function ClientInvitePage() {
         {preview.data.requires_email_verification && (
           <p className="de-block-reason">
             신규 수락 전 이메일 인증이 필요합니다.{' '}
-            <Link to="/verify-email" className="link-strong">이메일 인증하기 →</Link>
+            <Link to="/verify-email" className="link-strong">이메일 인증하기</Link>
           </p>
         )}
       </div>
@@ -834,11 +874,11 @@ export function ClientInvitePage() {
       {uncertainError && (
         <div className="alert alert-error" role="alert">
           <p>
-            처리 결과를 확인하지 못했습니다. 이미 수락되었을 수 있으니 내 공간/프로젝트 목록을 확인하거나 다시 시도해
+            처리 결과를 확인하지 못했습니다. 이미 수락되었을 수 있으니 내 작업 공간/프로젝트 목록을 확인하거나 다시 시도해
             주세요.
           </p>
           <Link to="/client" className="btn btn-secondary">
-            내 공간/프로젝트 보기
+            내 작업 공간/프로젝트 보기
           </Link>
         </div>
       )}
@@ -876,7 +916,7 @@ export function ClientInvitePage() {
         }}
       >
         {!isReviewInvite && <Select
-          label="프로젝트를 연결할 워크스페이스"
+          label="프로젝트를 연결할 작업 공간"
           name="wid"
           value={defaultWid}
           options={[
@@ -900,21 +940,21 @@ export function ClientInvitePage() {
               }
             }}
           >
-            공간 만들고 초대로 돌아오기
+            작업 공간 만들고 초대로 돌아오기
           </button>
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => void workspaces.refetch()}
           >
-            내 공간 목록 새로고침
+            내 작업 공간 목록 새로고침
           </button>
         </div>
       ) : (
         <section className="cs-card">
           <ActionForm
-            title="새 작업 공간 만들기 (초대 화면 유지)"
-            label="공간 만들기"
+            title="새 작업 공간 만들기"
+            label="작업 공간 만들기"
             onSubmit={async (d) => {
               const w = await cs<Workspace>('POST', '/workspaces', { name: str(d, 'name') })
               setSelectedWid(w.id)
@@ -924,7 +964,6 @@ export function ClientInvitePage() {
             }}
           >
             <Input label="기업·팀 또는 개인 이름" name="name" required />
-            <p className="field-hint">공간을 만든 뒤 위에서 선택한 상태로 초대 수락을 눌러 주세요.</p>
           </ActionForm>
           <button type="button" className="btn btn-secondary" onClick={() => setInlineCreate(false)}>
             취소

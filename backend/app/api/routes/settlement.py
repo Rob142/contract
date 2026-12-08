@@ -16,6 +16,7 @@ from app.db.models import Attachment, PaymentTerm, Project, StoredFile, User
 from app.db.session import get_db
 from app.schemas.common import JobType
 from app.schemas.settlement import (
+    ConfirmedInvoiceTotals,
     EvidenceDoc,
     MonthDetail,
     MonthlyIncome,
@@ -94,6 +95,28 @@ def _add_months(day: date, delta: int) -> date:
     return date(index // 12, index % 12 + 1, 1)
 
 
+def _issued_month_totals(
+    db: Session, owner_id: UUID, first: date, end: date
+) -> dict[str, tuple[Decimal, ConfirmedInvoiceTotals]]:
+    return {
+        r.m: (r.billed, ConfirmedInvoiceTotals(**r._mapping))
+        for r in db.execute(
+            text(
+                """
+                SELECT to_char(issue_date, 'YYYY-MM') AS m, sum(total) AS billed,
+                       sum(subtotal) AS subtotal_total, sum(tax_amount) AS tax_total,
+                       sum(withholding_amount) AS withholding_total
+                  FROM invoices
+                 WHERE owner_id = :owner AND status = 'issued'
+                   AND issue_date >= :first AND issue_date < :end
+                 GROUP BY 1
+                """
+            ),
+            {"owner": owner_id, "first": first, "end": end},
+        )
+    }
+
+
 @router.get("/monthly-income", response_model=MonthlyIncomeOut)
 def monthly_income(
     months: int = Query(default=12, ge=1, le=36),
@@ -145,33 +168,24 @@ def monthly_income(
             {"owner": user.id, "first": first, "end": end_exclusive},
         )
     }
-    billed = {
-        r.m: r.total
-        for r in db.execute(
-            text(
-                """
-                SELECT to_char(issue_date, 'YYYY-MM') AS m, sum(total) AS total
-                  FROM invoices
-                 WHERE owner_id = :owner AND status = 'issued'
-                   AND issue_date >= :first AND issue_date < :end
-                 GROUP BY 1
-                """
-            ),
-            {"owner": user.id, "first": first, "end": end_exclusive},
-        )
-    }
+    billed = _issued_month_totals(db, user.id, first, end_exclusive)
     rows = []
     for offset in range(span):
         key = _add_months(first, offset).strftime("%Y-%m")
+        paid = received.get(key, Decimal(0))
+        bill, totals = billed.get(key, (Decimal(0), ConfirmedInvoiceTotals()))
         rows.append(
-            MonthlyIncome(
-                month=key, received=received.get(key, Decimal(0)), billed=billed.get(key, Decimal(0))
-            )
+            MonthlyIncome(month=key, received=paid, paid_total=paid, billed=bill, **totals.model_dump())
         )
+    paid_total = sum((r.paid_total for r in rows), Decimal(0))
     return MonthlyIncomeOut(
         months=rows,
-        received_total=sum((r.received for r in rows), Decimal(0)),
+        received_total=paid_total,
+        paid_total=paid_total,
         billed_total=sum((r.billed for r in rows), Decimal(0)),
+        subtotal_total=sum((r.subtotal_total for r in rows), Decimal(0)),
+        tax_total=sum((r.tax_total for r in rows), Decimal(0)),
+        withholding_total=sum((r.withholding_total for r in rows), Decimal(0)),
     )
 
 
@@ -194,9 +208,15 @@ def month_detail(
         ),
         {"owner": user.id, "start": start, "end": _next_month(start)},
     ).all()
+    _, totals = _issued_month_totals(db, user.id, start, _next_month(start)).get(
+        month, (Decimal(0), ConfirmedInvoiceTotals())
+    )
+    paid_total = sum((r.total for r in rows), Decimal(0))
     return MonthDetail(
         month=month,
-        received=sum((r.total for r in rows), Decimal(0)),
+        received=paid_total,
+        paid_total=paid_total,
+        **totals.model_dump(),
         projects=[MonthProject(project_id=r.project_id, name=r.name, received=r.total) for r in rows],
     )
 

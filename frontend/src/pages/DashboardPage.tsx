@@ -1,33 +1,42 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  AlertCircle,
-  ArrowRight,
   Check,
-  ChevronRight,
-  Clock,
   Copy,
   FileUp,
-  FolderKanban,
   Plus,
-  Sparkles,
-  Wallet,
   X,
 } from 'lucide-react'
 
+import { analysisKeys, type AnalysisView } from '../api/analysis'
 import type { User } from '../api/auth'
 import { api } from '../api/client'
 import { useCS } from '../api/clientService'
 import { useActionQueue } from '../api/dealEngine'
-import { keys, useDashboard, type Dashboard } from '../api/projects'
+import { useDashboard, type Dashboard } from '../api/projects'
+import { useMonthlyIncome, type MonthlyIncome } from '../api/sharing'
 import { NewProjectDialog } from '../components/ProjectForm'
-import { EmptyState, LoadError, Loading, ProgressBar } from '../components/ui'
-import { WeeklyScheduleCard } from '../components/WeeklyScheduleCard'
-import { mergeUnifiedActions, todoPath, type InboxRow, type UnifiedActionItem } from '../lib/actionSummary'
+import { Badge } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
-  JOB_TYPE_LABELS,
+  CB_EXPO,
+  CorbelBadgePill,
+  CorbelEqualiser,
+  CorbelKpiTile,
+  CorbelMiniBars,
+  CorbelMiniRing,
+  CorbelRevenueChart,
+  CorbelSparkline,
+  useDocumentTheme,
+  type MonthlyChartDatum,
+} from '../components/ui/corbel-charts'
+import { EmptyState, LoadError, Loading, ProgressBar } from '../components/ui'
+import { WeeklyScheduleCard, weekStartMonday } from '../components/WeeklyScheduleCard'
+import { copyTextToClipboard } from '../lib/clipboard'
+import { completeScheduleTask, mergeUnifiedActions, todoPath, type InboxRow, type UnifiedActionItem } from '../lib/actionSummary'
+import {
   daysBetween,
   displayName,
   formatMonthDay,
@@ -61,21 +70,87 @@ function formatDday(today: string, targetDate: string): { label: string; urgent:
 }
 
 async function copyText(text: string, toastMessage: string) {
-  try {
-    await navigator.clipboard.writeText(text)
+  if (await copyTextToClipboard(text)) {
     showToast(toastMessage, { tone: 'info' })
-  } catch {
-    showToast('복사에 실패했어요. 직접 선택해 복사해 주세요.', { tone: 'warning' })
+    return true
   }
+  showToast('복사에 실패했어요. 직접 선택해 복사해 주세요.', { tone: 'warning' })
+  return false
 }
 
-/** 3단계 실데이터 우선순위 AI 매니저 브리핑 (실제 주의 항목이 0건이면 숨김) */
+function buildTrailingMonths(todayIso: string, income: MonthlyIncome | undefined, dashboard: Dashboard): MonthlyChartDatum[] {
+  if (income && income.months.length > 0) {
+    return income.months.map((m) => {
+      const mm = Number(m.month.split('-')[1] ?? 1)
+      return {
+        month: m.month,
+        label: `${mm}월`,
+        received: Number(m.received) || 0,
+        billed: Number(m.billed) || 0,
+      }
+    })
+  }
+
+  const [yStr, mStr] = todayIso.split('-')
+  const baseYear = Number(yStr) || 2026
+  const baseMonth = Number(mStr) || 12
+  const out: MonthlyChartDatum[] = []
+  for (let offset = 11; offset >= 0; offset -= 1) {
+    const dt = new Date(Date.UTC(baseYear, baseMonth - 1 - offset, 1))
+    const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`
+    const isCurrent = offset === 0
+    out.push({
+      month: ym,
+      label: `${dt.getUTCMonth() + 1}월`,
+      received: isCurrent ? Number(dashboard.received_this_month) || 0 : 0,
+      billed: isCurrent ? Number(dashboard.billed_this_month) || 0 : 0,
+    })
+  }
+  return out
+}
+
+function computeKpiRatios(d: Dashboard) {
+  const rated = d.projects.filter((p) => p.progress_pct !== null)
+  const avgProgress =
+    rated.length > 0
+      ? Math.round(rated.reduce((sum, p) => sum + (p.progress_pct ?? 0), 0) / rated.length)
+      : d.active_projects === 0
+        ? 100
+        : 50
+
+  const billedMonth = Number(d.billed_this_month) || 0
+  const receivedMonth = Number(d.received_this_month) || 0
+  const collectionPct =
+    billedMonth > 0
+      ? Math.min(100, Math.round((receivedMonth / billedMonth) * 100))
+      : null
+
+  return { avgProgress, collectionPct }
+}
+
 function AiBriefingCard({ dashboard }: { dashboard: Dashboard }) {
   const [copied, setCopied] = useState(false)
+  const contractBriefing = dashboard.ai_briefing
+  const contractId = contractBriefing?.contract_id ?? ''
+  const analysis = useQuery({
+    queryKey: analysisKeys.view(contractId),
+    queryFn: () => api<AnalysisView>('GET', `/contracts/${contractId}/analysis`),
+    enabled: Boolean(contractId && contractBriefing?.evidence_page),
+  })
+  const locatingEvidence = Boolean(contractBriefing?.evidence_page && analysis.isPending)
 
   const briefing = (() => {
-    if (dashboard.ai_briefing) {
-      const b = dashboard.ai_briefing
+    if (contractBriefing) {
+      const b = contractBriefing
+      const query = new URLSearchParams()
+      if (b.evidence_page) {
+        query.set('page', String(b.evidence_page))
+        const clause = analysis.data?.analysis?.results.find((result) =>
+          result.review_level === 'caution' && result.title === b.clause_title && result.explanation === b.explanation,
+        )
+        const evidence = clause?.evidence.find((item) => item.valid && item.page_no === b.evidence_page && item.block_key)
+        if (evidence?.block_key) query.set('block', evidence.block_key)
+      }
       return {
         context: b.evidence_page ? `${b.evidence_page}쪽 원문 근거` : '계약서 AI 검토',
         headline: `${b.contract_title} 주의 조항 ${b.caution_count}건`,
@@ -83,7 +158,7 @@ function AiBriefingCard({ dashboard }: { dashboard: Dashboard }) {
         draft: b.draft_message,
         copyLabel: '초안 복사',
         linkLabel: '원문 근거 보기',
-        href: `/contracts/${b.contract_id}/analysis`,
+        href: `/contracts/${b.contract_id}${query.size ? `?${query}` : ''}`,
       }
     }
 
@@ -119,65 +194,71 @@ function AiBriefingCard({ dashboard }: { dashboard: Dashboard }) {
     return null
   })()
 
-  if (!briefing) return null
-
   const handleCopy = async () => {
-    await copyText(briefing.draft, '초안을 클립보드에 복사했어요.')
+    if (!briefing || !await copyText(briefing.draft, '초안을 클립보드에 복사했어요.')) return
     setCopied(true)
     window.setTimeout(() => setCopied(false), 1800)
   }
 
   return (
-    <motion.section
-      className="card ai-briefing-card"
+    <section
+      className="ai-briefing-card flex h-80 flex-col gap-3 rounded-[22px] bg-[var(--cb-glass)] p-5 shadow-[inset_0_0_0_1px_var(--cb-rim),var(--cb-shadow)]"
       aria-labelledby="ai-briefing-title"
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: 'easeOut' }}
     >
-      <div className="ai-briefing-top">
-        <span className="ai-briefing-badge">
-          <Sparkles size={13} strokeWidth={2} aria-hidden="true" />
-          <span>AI 매니저 브리핑</span>
-        </span>
-        <span className="ai-briefing-context">{briefing.context}</span>
-      </div>
-
-      <h2 id="ai-briefing-title" className="ai-briefing-headline">
-        {briefing.headline}
+      <h2
+        id="ai-briefing-title"
+        className="text-[15.5px] font-semibold leading-snug tracking-[-0.02em] text-[var(--cb-text)]"
+      >
+        공자 브리핑
       </h2>
-      <p className="ai-briefing-body">{briefing.body}</p>
+      {briefing && (
+        <>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto" tabIndex={0} role="region" aria-label="브리핑 내용">
+            <Badge tone="neutral">{briefing.context}</Badge>
+            <h3 className="text-[15.5px] font-semibold leading-snug tracking-[-0.02em] text-[var(--cb-text)]">
+              {briefing.headline}
+            </h3>
+            <p className="text-[13px] leading-relaxed text-[var(--cb-muted)]">{briefing.body}</p>
+            <blockquote className="rounded-2xl bg-[var(--cb-well)] px-4 py-3 text-[12.5px] leading-relaxed text-[var(--cb-text)]">
+              &ldquo;{briefing.draft}&rdquo;
+            </blockquote>
+          </div>
 
-      <blockquote className="ai-briefing-quote">&ldquo;{briefing.draft}&rdquo;</blockquote>
-
-      <div className="ai-briefing-actions">
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleCopy()}>
-          {copied ? (
-            <>
-              <Check size={14} strokeWidth={2.2} aria-hidden="true" />
-              <span>복사됨</span>
-            </>
-          ) : (
-            <>
-              <Copy size={14} strokeWidth={1.8} aria-hidden="true" />
-              <span>{briefing.copyLabel}</span>
-            </>
-          )}
-        </button>
-        <Link to={briefing.href} className="ai-briefing-link">
-          <span>{briefing.linkLabel}</span>
-          <ChevronRight size={15} strokeWidth={1.8} aria-hidden="true" />
-        </Link>
-      </div>
-    </motion.section>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <Button variant="primary" size="sm" onClick={() => void handleCopy()}>
+              {copied ? (
+                <>
+                  <Check size={13} strokeWidth={2.2} aria-hidden="true" />
+                  <span>복사됨</span>
+                </>
+              ) : (
+                <>
+                  <Copy size={13} strokeWidth={1.9} aria-hidden="true" />
+                  <span>{briefing.copyLabel}</span>
+                </>
+              )}
+            </Button>
+            {locatingEvidence ? (
+              <span role="status" className="text-[13px] text-[var(--cb-muted)]">원문 위치 확인 중…</span>
+            ) : (
+              <Link to={briefing.href} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                {briefing.linkLabel}
+              </Link>
+            )}
+          </div>
+        </>
+      )}
+    </section>
   )
 }
 
-/** 왼쪽 하단 '지금 처리할 일 / 상대방 대기' 세그먼트 탭 카드 (헤더 '내 차례'와 숫자 100% 일치) */
+/** 왼쪽 하단 '지금 처리할 일 / 상대방 대기' 세그먼트 탭 카드 */
 function FocusActionsCard({
   today,
   mine,
   waiting,
+  queuePending,
+  inboxPending,
   queueError,
   inboxError,
   onRetryQueue,
@@ -186,6 +267,8 @@ function FocusActionsCard({
   today: string
   mine: UnifiedActionItem[]
   waiting: UnifiedActionItem[]
+  queuePending: boolean
+  inboxPending: boolean
   queueError: unknown
   inboxError: unknown
   onRetryQueue: () => void
@@ -194,38 +277,22 @@ function FocusActionsCard({
   const qc = useQueryClient()
   const [view, setView] = useState<'mine' | 'waiting'>('mine')
   const [expanded, setExpanded] = useState(false)
-  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [taskPending, setTaskPending] = useState(false)
 
   const activeItems = view === 'mine' ? mine : waiting
   const visible = expanded ? activeItems : activeItems.slice(0, 5)
   const hasMore = activeItems.length > 5
 
+  const loading = inboxPending || (view === 'mine' && queuePending)
+  const hasError = Boolean(inboxError || (view === 'mine' && queueError))
+
   const handleCompleteTask = async (item: UnifiedActionItem) => {
-    if (!item.completableTaskId || !item.completableProjectId) return
-    setBusyKey(item.key)
+    if (!item.completableTask || taskPending) return
+    setTaskPending(true)
     try {
-      await api('POST', `/tasks/${item.completableTaskId}/move`, { status: 'done', index: 0 })
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: keys.dashboard }),
-        qc.invalidateQueries({ queryKey: keys.projects }),
-        qc.invalidateQueries({ queryKey: keys.tasks(item.completableProjectId) }),
-      ])
-      showToast(`«${item.title}» 작업을 완료했어요.`, {
-        action: {
-          label: '되돌리기',
-          onClick: () => {
-            void api('POST', `/tasks/${item.completableTaskId}/move`, { status: 'todo', index: 0 }).then(() =>
-              Promise.all([
-                qc.invalidateQueries({ queryKey: keys.dashboard }),
-                qc.invalidateQueries({ queryKey: keys.projects }),
-                qc.invalidateQueries({ queryKey: keys.tasks(item.completableProjectId!) }),
-              ]),
-            )
-          },
-        },
-      })
+      await completeScheduleTask(qc, item.completableTask, item.title)
     } finally {
-      setBusyKey(null)
+      setTaskPending(false)
     }
   }
 
@@ -250,7 +317,7 @@ function FocusActionsCard({
               <motion.span
                 layoutId="focus-seg-indicator"
                 className="focus-seg-bg"
-                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
               />
             )}
             <span className="focus-seg-label">
@@ -271,7 +338,7 @@ function FocusActionsCard({
               <motion.span
                 layoutId="focus-seg-indicator"
                 className="focus-seg-bg"
-                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
               />
             )}
             <span className="focus-seg-label">
@@ -281,7 +348,7 @@ function FocusActionsCard({
         </div>
       </div>
 
-      {Boolean(queueError) && <LoadError error={queueError} onRetry={onRetryQueue} />}
+      {view === 'mine' && Boolean(queueError) && <LoadError error={queueError} onRetry={onRetryQueue} />}
       {Boolean(inboxError) && <LoadError error={inboxError} onRetry={onRetryInbox} />}
 
       <AnimatePresence mode="wait" initial={false}>
@@ -292,38 +359,28 @@ function FocusActionsCard({
           exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
         >
-          {visible.length === 0 ? (
+          {loading && !hasError && <p role="status" className="focus-empty">할 일을 불러오는 중이에요.</p>}
+          {visible.length === 0 && !loading && !hasError && (
             <p className="focus-empty">
               {view === 'mine'
-                ? '지금 바로 처리할 항목이 없어요. 여유 있게 다음 일정을 준비해 보세요.'
+                ? '지금 처리할 항목이 없어요.'
                 : '상대방 응답을 기다리는 요청이 없어요.'}
             </p>
-          ) : (
+          )}
+          {visible.length > 0 && (
             <>
               <ul className="focus-list">
                 {visible.map((item) => {
                   const dday = item.dueDate ? formatDday(today, item.dueDate) : null
-                  const isBusy = busyKey === item.key
                   return (
                     <li key={item.key} className="focus-row">
-                      {view === 'mine' && item.completableTaskId ? (
+                      {view === 'mine' && item.completableTask && (
                         <button
                           type="button"
                           className="focus-check-btn"
-                          disabled={isBusy}
+                          disabled={taskPending}
                           aria-label={`${item.title} 완료 처리`}
                           onClick={() => void handleCompleteTask(item)}
-                        />
-                      ) : (
-                        <span
-                          className={`focus-status-dot${
-                            item.isOverdue
-                              ? ' is-danger'
-                              : view === 'waiting'
-                                ? ' is-waiting'
-                                : ' is-active'
-                          }`}
-                          aria-hidden="true"
                         />
                       )}
 
@@ -346,7 +403,7 @@ function FocusActionsCard({
                             <Copy size={12} strokeWidth={1.8} aria-hidden="true" />
                             <span>리마인드 복사</span>
                           </button>
-                        ) : dday && item.completableTaskId ? (
+                        ) : dday && item.completableTask ? (
                           <Link
                             to={item.href}
                             className={`focus-action-pill${dday.overdue ? ' is-danger' : dday.urgent ? ' is-warn' : ''}`}
@@ -391,47 +448,16 @@ function FocusActionsCard({
   )
 }
 
-/** 누르면 숫자의 근거가 되는 목록으로 이동한다 */
-function Kpi({
-  label,
-  value,
-  sub,
-  to,
-  icon,
-  tone = 'default',
-}: {
-  label: string
-  value: string
-  sub: string
-  to: string
-  icon: React.ReactNode
-  tone?: 'default' | 'teal' | 'warn'
-}) {
-  return (
-    <Link
-      to={to}
-      className={`card kpi kpi-link${tone !== 'default' ? ` kpi-tone-${tone}` : ''}`}
-      aria-label={`${label} ${value} — 자세히 보기`}
-    >
-      <p className="kpi-label">
-        <span>{label}</span>
-        <span className="kpi-icon" aria-hidden="true">
-          {icon}
-        </span>
-      </p>
-      <p className="kpi-value">{value}</p>
-      <p className="kpi-sub">{sub}</p>
-    </Link>
-  )
-}
-
-/** 03 통합 대시보드 (Stitch _13 고도화 4카드 구조) */
+/** 03 통합 대시보드 — Corbel Mono 벤토 분석 + 실데이터 운영 카드 */
 export function DashboardPage() {
   const user = useOutletContext<User>()
+  const theme = useDocumentTheme()
   const dashboard = useDashboard()
+  const monthlyIncome = useMonthlyIncome({ months: 12 })
   const queue = useActionQueue()
   const inbox = useCS<InboxRow[]>('/inbox')
   const [creating, setCreating] = useState(false)
+  const [calendarOpen, setCalendarOpen] = useState(false)
   const [onboardingDismissed, setOnboardingDismissed] = useState(loadOnboardingDismissed)
 
   const dismissOnboarding = () => {
@@ -456,7 +482,9 @@ export function DashboardPage() {
       ? `오늘 확인할 항목 ${unified.mine.length}건이 있어요.`
       : dashboard.data.tasks_due_this_week > 0
         ? `이번 주 마감 작업 ${dashboard.data.tasks_due_this_week}건이 예정되어 있어요.`
-        : '오늘 급하게 처리할 항목이 없어요.'
+        : queue.isPending || inbox.isPending || queue.isError || inbox.isError
+          ? null
+          : '오늘 급하게 처리할 항목이 없어요.'
 
   const head = (
     <div className="page-head dashboard-head">
@@ -466,12 +494,12 @@ export function DashboardPage() {
         {summaryLine && <p className="page-desc dashboard-summary-line">{summaryLine}</p>}
       </div>
       <div className="head-actions">
-        <Link to="/contracts" className="btn btn-secondary">
-          <FileUp size={16} strokeWidth={1.75} aria-hidden="true" />
+        <Link to="/contracts" className="cb-btn">
+          <FileUp size={15} strokeWidth={1.8} aria-hidden="true" />
           <span>계약서 PDF 올리기</span>
         </Link>
-        <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-          <Plus size={16} strokeWidth={2} aria-hidden="true" />
+        <button type="button" className="cb-btn cb-btn-ink" onClick={() => setCreating(true)}>
+          <Plus size={15} strokeWidth={2.1} aria-hidden="true" />
           <span>새 프로젝트</span>
         </button>
       </div>
@@ -480,9 +508,15 @@ export function DashboardPage() {
 
   const dialog = creating && <NewProjectDialog defaultJobType={user.job_type} onClose={() => setCreating(false)} />
 
-  if (!dashboard.isSuccess) {
+  const d = dashboard.data
+  const chartMonths = useMemo(
+    () => (d ? buildTrailingMonths(d.today, monthlyIncome.data, d) : []),
+    [d, monthlyIncome.data],
+  )
+
+  if (!dashboard.isSuccess || !d) {
     return (
-      <>
+      <div className="cb cb-embedded" data-palette="mono" data-theme={theme}>
         {head}
         {dashboard.isError ? (
           <LoadError error={dashboard.error} onRetry={() => void dashboard.refetch()} />
@@ -490,30 +524,39 @@ export function DashboardPage() {
           <Loading />
         )}
         {dialog}
-      </>
+      </div>
     )
   }
 
-  const d = dashboard.data
   const issuerContact = user.issuer_email || user.issuer_phone || user.issuer_contact
   const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && issuerContact)
   const hasProject = d.active_projects > 0 || d.projects.length > 0
   const showSetupBar = !onboardingDismissed && (!issuerReady || !hasProject)
 
+  const ratios = computeKpiRatios(d)
+  const receivedNum = Number(d.received_this_month) || 0
+  const outstandingNum = Number(d.outstanding_total) || 0
+  const last3Received = chartMonths.slice(-3).map((m) => m.received)
+  const sparkValues = chartMonths.slice(-8).map((m) => m.received)
+
+  const weekStart = weekStartMonday(d.today)
+  const deadlineBuckets = [0, 1, 2, 3, 4, 5, 6].map((offset) =>
+    d.upcoming.filter((t) => daysBetween(weekStart, t.due_date) === offset).length,
+  )
+
   return (
-    <>
+    <div className="cb cb-embedded" data-palette="mono" data-theme={theme} data-shadcn="">
       {head}
 
       {showSetupBar && (
         <section className="dashboard-setup-strip" aria-label="초기 설정 안내">
           <div className="dashboard-setup-text">
-            <span className="dashboard-setup-dot" aria-hidden="true" />
             {!issuerReady ? (
               <span>
                 인보이스 발행을 위해 <strong>발행자·입금 계좌 정보</strong>를 등록하면 초기 설정이 끝나요.
               </span>
             ) : (
-              <span>첫 프로젝트를 만들면 일정·작업·정산이 한곳에서 이어져요.</span>
+              <span>아직 등록한 프로젝트가 없어요.</span>
             )}
           </div>
           <div className="dashboard-setup-actions">
@@ -538,52 +581,103 @@ export function DashboardPage() {
         </section>
       )}
 
-      <div className="kpi-grid dashboard-kpis">
-        <Kpi
-          label="진행 중 프로젝트"
-          value={`${d.active_projects}건`}
-          sub={`이번 달 완료 작업 ${d.tasks_completed_this_month}개`}
-          to="/projects?status=active"
-          icon={<FolderKanban size={17} strokeWidth={1.75} />}
-        />
-        <Kpi
-          label="이번 주 마감"
-          value={`${d.tasks_due_this_week}건`}
-          sub={d.nearest_due_date ? `가장 가까운 마감 ${formatMonthDay(d.nearest_due_date)}` : '예정된 마감 없음'}
-          to={d.upcoming[0] ? `/projects/${d.upcoming[0].project_id}?tab=schedule` : '/projects?status=active'}
-          icon={<Clock size={17} strokeWidth={1.75} />}
-        />
-        <Kpi
-          label="이번 달 수입"
-          value={formatWon(d.received_this_month)}
-          sub={`발행 청구액 ${formatWon(d.billed_this_month)}`}
-          to="/settlement"
-          icon={<Wallet size={17} strokeWidth={1.75} />}
-          tone="teal"
-        />
-        <Kpi
-          label="미수금"
-          value={formatWon(d.outstanding_total)}
-          sub={`누적 입금액 ${formatWon(d.paid_total)}`}
-          to="/invoices?group=outstanding"
-          icon={<AlertCircle size={17} strokeWidth={1.75} />}
-          tone={Number(d.outstanding_total) > 0 ? 'warn' : 'default'}
-        />
+      <WeeklyScheduleCard today={d.today} fullOpen={calendarOpen} onFullOpenChange={setCalendarOpen} />
+
+      <div className="@container my-5">
+        <section aria-label="핵심 지표" className="grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4">
+          <CorbelKpiTile
+            index={0}
+            tone="sky"
+            label="이번 달 수입"
+            valueText={formatWon(d.received_this_month)}
+            numericValue={receivedNum}
+            formatValue={(n) => formatWon(Math.round(n))}
+            badge={
+              ratios.collectionPct !== null && (
+                <CorbelBadgePill
+                  text={`수금률 ${ratios.collectionPct}%`}
+                  tone={ratios.collectionPct >= 70 ? 'up' : 'warn'}
+                />
+              )
+            }
+            subText={ratios.collectionPct === null ? '이번 달 청구 없음' : `청구 ${formatWon(d.billed_this_month)}`}
+            linkLabel="정산 내역 보기"
+            to="/settlement"
+            visual={<CorbelMiniBars values={last3Received} />}
+          />
+
+          <CorbelKpiTile
+            index={1}
+            tone="mint"
+            label="미수금"
+            valueText={formatWon(d.outstanding_total)}
+            numericValue={outstandingNum}
+            formatValue={(n) => formatWon(Math.round(n))}
+            badge={
+              d.overdue_invoice_count > 0 ? (
+                <CorbelBadgePill text={`연체 ${d.overdue_invoice_count}건`} tone="down" />
+              ) : d.unpaid_invoice_count > 0 ? (
+                <CorbelBadgePill text={`미수 ${d.unpaid_invoice_count}건`} tone="warn" />
+              ) : (
+                <CorbelBadgePill text="미수금 없음" tone="neutral" />
+              )
+            }
+            subText={`누적 ${formatWon(d.paid_total)}`}
+            linkLabel="인보이스 보기"
+            to="/invoices?group=outstanding"
+            visual={<CorbelSparkline values={sparkValues} />}
+          />
+
+          <CorbelKpiTile
+            index={2}
+            tone="lemon"
+            label="진행 중 프로젝트"
+            valueText={`${d.active_projects}건`}
+            numericValue={d.active_projects}
+            formatValue={(n) => `${Math.round(n)}건`}
+            subText={`이번 달 완료 작업 ${d.tasks_completed_this_month}개`}
+            linkLabel="프로젝트 보기"
+            to="/projects?status=active"
+            visual={<CorbelMiniRing pct={ratios.avgProgress} />}
+          />
+
+          <CorbelKpiTile
+            index={3}
+            tone="coral"
+            label="이번 주 마감"
+            valueText={`${d.tasks_due_this_week}건`}
+            numericValue={d.tasks_due_this_week}
+            formatValue={(n) => `${Math.round(n)}건`}
+            subText={d.nearest_due_date ? `가장 가까운 마감 ${formatMonthDay(d.nearest_due_date)}` : '예정된 마감 없음'}
+            linkLabel="일정 보드 보기"
+            onClick={() => setCalendarOpen(true)}
+            visual={<CorbelEqualiser values={deadlineBuckets} />}
+          />
+        </section>
       </div>
 
       <div className="dashboard-stitch-grid">
         <div className="dashboard-main-col">
-          <WeeklyScheduleCard today={d.today} />
-
           <FocusActionsCard
             today={d.today}
             mine={unified.mine}
             waiting={unified.waiting}
-            queueError={queue.error}
-            inboxError={inbox.error}
+            queuePending={queue.isPending}
+            inboxPending={inbox.isPending}
+            queueError={queue.isError ? queue.error : null}
+            inboxError={inbox.isError ? inbox.error : null}
             onRetryQueue={() => void queue.refetch()}
             onRetryInbox={() => void inbox.refetch()}
           />
+          <motion.section
+            aria-label="월별 수입 추이"
+            className="cb-pane p-5 max-sm:p-4"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55, ease: CB_EXPO, delay: 0.14 }}
+          >
+            <CorbelRevenueChart months={chartMonths} loading={monthlyIncome.isPending} />
+          </motion.section>
         </div>
 
         <div className="dashboard-side-col">
@@ -625,13 +719,7 @@ export function DashboardPage() {
                           )}
                         </div>
                         <p className="dash-project-meta">
-                          <span>{JOB_TYPE_LABELS[p.job_type]}</span>
-                          <span aria-hidden="true">·</span>
                           <span>{p.client.name}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            작업 {p.done_tasks}/{p.total_tasks}
-                          </span>
                           {unpaid && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -670,8 +758,7 @@ export function DashboardPage() {
               미수 인보이스
             </h2>
             <Link to="/invoices" className="link-strong small">
-              <span>전체 보기</span>
-              <ArrowRight size={13} strokeWidth={1.8} style={{ display: 'inline', marginLeft: 3 }} aria-hidden="true" />
+              전체 보기
             </Link>
           </div>
           <div className="table-wrap">
@@ -718,6 +805,6 @@ export function DashboardPage() {
       )}
 
       {dialog}
-    </>
+    </div>
   )
 }

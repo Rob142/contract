@@ -120,12 +120,19 @@ class ProjectCreate(BaseModel):
     # true면 직군별 기본 단계를 작업으로 만든다
     use_template: bool = False
     included_revisions: int | None = Field(default=None, ge=0, le=99)
+    revision_policy: Literal["unspecified", "rounds", "per_request"] = "unspecified"
     # 사진가: 촬영일과 계약에 포함된 보정(셀렉) 컷 수
     shoot_date: date | None = None
     included_shots: int | None = Field(default=None, ge=0, le=9999)
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
+        if self.included_revisions is not None and self.revision_policy == "unspecified":
+            self.revision_policy = "rounds"
+        if self.revision_policy == "rounds" and self.included_revisions is None:
+            raise ValueError("included_revisions is required for a round limit")
+        if self.revision_policy == "per_request" and self.included_revisions is not None:
+            raise ValueError("per-request revisions cannot have an included count")
         if (self.client_id is None) == (self.new_client_name is None):
             raise ValueError("provide exactly one of client_id or new_client_name")
         _check_dates(self.start_date, self.due_date)
@@ -155,6 +162,7 @@ class ProjectUpdate(BaseModel):
     contract_amount: Won | None = None
     status: ProjectStatus | None = None
     included_revisions: int | None = Field(default=None, ge=0, le=99)
+    revision_policy: Literal["unspecified", "rounds", "per_request"] | None = None
     shoot_date: date | None = None
     included_shots: int | None = Field(default=None, ge=0, le=9999)
     # 읽은 시점의 updated_at. 그 사이 바뀌었으면 409
@@ -210,6 +218,7 @@ class ProjectSummary(BaseModel):
 class ProjectDetail(ProjectSummary):
     contract_id: UUID | None = None
     included_revisions: int | None = None
+    revision_policy: Literal["unspecified", "rounds", "per_request"] = "unspecified"
     shoot_date: date | None = None
     included_shots: int | None = None
     payment_terms: list[PaymentTermOut]

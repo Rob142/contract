@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { cs, useCS } from '../api/clientService'
 import { LoadError } from './ui'
 
@@ -61,9 +62,7 @@ export function CollaborationInbox({ side = 'freelancer', projectIds }: {
     <section id="workflow-inbox" className="card" aria-label="프로젝트 요청함">
       <div className="card-head">
         <h2 className="card-title">프로젝트 요청함</h2>
-        <span className="muted small">내 차례 {mine}건 · 상대방 차례 {waiting}건</span>
       </div>
-      <p className="field-hint">검수·자료·일정·대화를 실제 요청 상태에서 가져옵니다. 열람만으로 처리 완료되지 않습니다.</p>
       {notification.data && (
         <div className="field-hint">
           <label>
@@ -74,7 +73,6 @@ export function CollaborationInbox({ side = 'freelancer', projectIds }: {
               onChange={(event) => void changeNotification(event.target.checked)}
             />{' '}내가 처리할 요청 이메일 받기
           </label>
-          {!notification.data.email_available && <span> · 이메일 알림 준비 중</span>}
           {notification.data.email_available && history.data && <span> · 발송 이력 {history.data.sent_count}건</span>}
           {notificationError && <p role="alert">{notificationError}</p>}
         </div>
@@ -85,16 +83,16 @@ export function CollaborationInbox({ side = 'freelancer', projectIds }: {
       </div>
       <div className="cs-actions">
         <label className="cs-field">종류
-          <select className="input" value={kind} onChange={(event) => setKind(event.target.value as Action['kind'] | 'all')}>
+          <CustomSelect size="sm" value={kind} onChange={(event) => setKind(event.target.value as Action['kind'] | 'all')}>
             <option value="all">전체 종류</option>
             {Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </CustomSelect>
         </label>
         <label className="cs-field">프로젝트
-          <select className="input" value={activeProject} onChange={(event) => setProject(event.target.value)}>
+          <CustomSelect size="sm" value={activeProject} onChange={(event) => setProject(event.target.value)}>
             <option value="all">전체 프로젝트</option>
             {projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
+          </CustomSelect>
         </label>
       </div>
       {inbox.isPending && <p role="status">프로젝트 요청을 불러오는 중…</p>}
@@ -109,7 +107,7 @@ export function CollaborationInbox({ side = 'freelancer', projectIds }: {
             <strong>{item.title}</strong>
             <p>{item.project_name} · {kinds[item.kind]}</p>
             <p>{item.detail}</p>
-            <span className="cs-link">{bucket === 'mine' ? '원본에서 처리하기 →' : '진행 상태 보기 →'}</span>
+            <span className="cs-link">{bucket === 'mine' ? '처리하기' : '진행 상태 보기'}</span>
           </Link>
         ))}
       </div>

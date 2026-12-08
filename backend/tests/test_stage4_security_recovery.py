@@ -145,6 +145,7 @@ def test_stage4_d1_content_separated_vacant_manager_recovery(client):
         item for item in q_before if item["category"] == "manager_recovery" and item["target_id"] == rid
     )
     assert recovery_item["href"] == f"/projects/{pid}?engine=governance"
+    assert recovery_item["title"] == "새 담당자 확인 요청: rec-rep"
 
     # Freelancer reviews and approves recovery request
     f_list = f.get(f"{P}/projects/{pid}/manager-recovery").json()

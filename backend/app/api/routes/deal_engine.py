@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +16,7 @@ from app.core.audit import record_audit
 from app.core.clock import now_utc, today
 from app.core.errors import AppError, conflict, not_found
 from app.db.models import (
+    BillingAllocation,
     BillingEntitlement,
     ChangeProposal,
     ClientDelivery,
@@ -40,6 +41,7 @@ from app.schemas.deal_engine import (
     CloseWorkIn,
     ConflictResolveIn,
     DraftEntitlementInvoiceIn,
+    EngineSummaryOut,
     ExternalConflictIn,
     MaterialConfirmIn,
     MaterialSubmitIn,
@@ -50,18 +52,28 @@ from app.schemas.deal_engine import (
     RevisionChangeIn,
     ScopeRatePlanIn,
 )
-from app.services.client_service import project_access, project_grant, require_manager
+from app.services.client_service import lock_project_access, project_access, require_manager
 from app.services.deal_engine import (
     active_scope,
     apply_change_proposal_acceptance,
+    checked_project_amount,
     compute_entitlement_eligibility,
     compute_parallel_states,
     engine_summary_out,
     ensure_baseline_scope,
     has_project_permission,
-    validate_entitlement_for_invoice,
+    require_unused_change_source,
+    require_work_open,
 )
-from app.services.invoices import build_detail, to_won
+from app.services.invoices import (
+    build_detail,
+    checked_invoice_amount,
+    current_successor,
+    invoice_total,
+    lock_project_billing,
+    require_billing_open,
+    to_won,
+)
 
 router = APIRouter(prefix="/projects", tags=["deal-engine"])
 Db = Session
@@ -73,12 +85,20 @@ def _next_seq(db: Db, model: type[Any], project_id: UUID) -> int:
 
 
 def _require_material_or_change_access(db: Db, link: ClientProjectLink | None, user_id: UUID) -> None:
-    grant = project_grant(db, link.id, user_id) if link else None
-    if grant is None or not (grant.can_manage or grant.can_terms):
+    if link is None or not (
+        has_project_permission(db, link, user_id, "manage")
+        or has_project_permission(db, link, user_id, "terms")
+    ):
         raise AppError(403, "terms_permission_required", "자료 제출이나 변경 제안 권한이 필요합니다.")
 
 
-@router.get("/{pid}/engine")
+def _change_amount(amount: Decimal) -> Decimal:
+    if amount != amount.to_integral_value():
+        raise AppError(422, "fractional_won", "변경 금액은 원 단위로 입력해 주세요.")
+    return amount
+
+
+@router.get("/{pid}/engine", response_model=EngineSummaryOut)
 def read_engine(
     pid: UUID, user: User = Depends(get_current_user), db: Db = Depends(get_db)
 ) -> dict[str, Any]:
@@ -111,9 +131,13 @@ def create_obligation(
     user: User = Depends(get_current_user),
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     p, _, _ = project_access(db, pid, user.id, write=True)
     if p.owner_id != user.id:
         raise not_found("project")
+    require_work_open(p)
+    if body.create_entitlement_amount is not None:
+        require_billing_open(p)
     sv = ensure_baseline_scope(db, p, user.id)
     ob = ProjectObligation(
         project_id=p.id,
@@ -170,7 +194,7 @@ def submit_material(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """R2: Client submits requested material; does NOT mark sufficiency automatically."""
-    p, link, _ = project_access(db, pid, user.id, write=True)
+    p, link, _ = lock_project_access(db, pid, user.id)
     if p.owner_id == user.id:
         raise AppError(403, "client_only", "고객 참여자가 자료를 제출하는 단계입니다.")
     _require_material_or_change_access(db, link, user.id)
@@ -237,10 +261,14 @@ def record_external_conflict(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """A2: Record external PO/PDF mismatch blocking ONLY the conflicting entitlement."""
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     p, link, _ = project_access(db, pid, user.id, write=True)
     is_owner = p.owner_id == user.id
     if not is_owner and (link is None or not has_project_permission(db, link, user.id, "terms")):
         raise AppError(403, "terms_permission_required", "조건·비용 합의 권한이 필요합니다.")
+    if not is_owner and (link is None or not has_project_permission(db, link, user.id, "finance")):
+        raise AppError(403, "finance_permission_required", "비용 합의 권한이 필요합니다.")
+    require_billing_open(p)
     ent = db.scalar(
         select(BillingEntitlement)
         .where(BillingEntitlement.id == body.entitlement_id, BillingEntitlement.project_id == p.id)
@@ -276,10 +304,14 @@ def resolve_external_conflict(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """A2: Resolve an external PO conflict by keeping current amount or adopting external amount."""
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     p, link, _ = project_access(db, pid, user.id, write=True)
     is_owner = p.owner_id == user.id
     if not is_owner and (link is None or not has_project_permission(db, link, user.id, "terms")):
         raise AppError(403, "terms_permission_required", "조건·비용 합의 권한이 필요합니다.")
+    if not is_owner and (link is None or not has_project_permission(db, link, user.id, "finance")):
+        raise AppError(403, "finance_permission_required", "비용 합의 권한이 필요합니다.")
+    require_billing_open(p)
     ent = db.scalar(
         select(BillingEntitlement)
         .where(BillingEntitlement.id == eid, BillingEntitlement.project_id == p.id)
@@ -292,10 +324,10 @@ def resolve_external_conflict(
     if body.resolution == "adopt_external" and ent.external_conflict_amount is not None:
         delta = ent.external_conflict_amount - ent.amount
         ent.amount = ent.external_conflict_amount
-        p.contract_amount = max((p.contract_amount or Decimal(0)) + delta, Decimal(0))
+        p.contract_amount = checked_project_amount(p.contract_amount + delta)
         sv = active_scope(db, p.id, lock=True)
         if sv is not None:
-            sv.total_amount = max(sv.total_amount + delta, Decimal(0))
+            sv.total_amount = checked_project_amount(sv.total_amount + delta)
     ent.conflict_status = "resolved"
     if body.note:
         ent.conflict_note = body.note
@@ -320,11 +352,26 @@ def create_change_proposal(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """R5: Create a unified Change Order anchored to the current active ScopeVersion."""
-    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
-    p, link, _ = project_access(db, pid, user.id, write=True)
+    p, link, _ = lock_project_access(db, pid, user.id)
     if p.owner_id != user.id:
         _require_material_or_change_access(db, link, user.id)
+    require_work_open(p)
+    if body.amount_delta or body.source_kind == "advisory_overage":
+        if p.owner_id != user.id and (
+            link is None or not has_project_permission(db, link, user.id, "finance")
+        ):
+            raise AppError(403, "finance_permission_required", "비용 합의 권한이 필요합니다.")
+        require_billing_open(p)
+    if body.source_id is not None and body.source_kind in ("revision_request", "photo_overage"):
+        source: RevisionRequest | PhotoSelection | None = (
+            db.get(RevisionRequest, body.source_id) if body.source_kind == "revision_request"
+            else db.get(PhotoSelection, body.source_id)
+        )
+        if source is None or source.project_id != p.id:
+            raise not_found("change source")
+        require_unused_change_source(db, p.id, body.source_kind, body.source_id)
     sv = ensure_baseline_scope(db, p, user.id)
+    checked_project_amount(sv.total_amount + _change_amount(body.amount_delta))
     base_id = body.base_scope_version_id or sv.id
     if base_id != sv.id:
         raise conflict(
@@ -340,7 +387,7 @@ def create_change_proposal(
         reason=body.reason,
         before_scope=body.before_scope or sv.scope_summary,
         after_scope=body.after_scope,
-        amount_delta=to_won(body.amount_delta),
+        amount_delta=_change_amount(body.amount_delta),
         due_date_delta_days=body.due_date_delta_days,
         counts_as_revision=body.counts_as_revision,
         work_started_before_agreement=body.work_started_before_agreement,
@@ -363,14 +410,17 @@ def decide_change_proposal(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """R5: Decide on a ChangeProposal. Acceptance requires client `terms` permission (never self-accept)."""
-    p, link, _ = project_access(db, pid, user.id, write=True)
-    db.scalar(select(Project).where(Project.id == p.id).with_for_update())
+    p, link, _ = lock_project_access(db, pid, user.id)
     cp = db.scalar(
         select(ChangeProposal)
         .where(ChangeProposal.id == cpid, ChangeProposal.project_id == p.id)
         .with_for_update()
     )
-    if cp is None:
+    if cp is None or (
+        cp.source_kind == "advisory_overage"
+        and p.owner_id != user.id
+        and (link is None or not has_project_permission(db, link, user.id, "finance"))
+    ):
         raise not_found("change_proposal")
 
     if body.decision == "withdrawn":
@@ -383,6 +433,9 @@ def decide_change_proposal(
         cp.decided_at = now_utc()
         db.commit()
         return engine_summary_out(db, p, user)
+
+    if link is not None and body.decision == "accepted" and cp.proposed_by == user.id:
+        raise AppError(403, "self_approval", "본인이 제안한 변경은 직접 수락할 수 없습니다.")
 
     # Accepted / Rejected require client terms authority (or owner on standalone non-linked project)
     if link is not None:
@@ -400,6 +453,11 @@ def decide_change_proposal(
             )
     elif p.owner_id != user.id:
         raise not_found("project")
+
+    if cp.amount_delta and p.owner_id != user.id and (
+        link is None or not has_project_permission(db, link, user.id, "finance")
+    ):
+        raise AppError(403, "finance_permission_required", "비용 합의 권한이 필요합니다.")
 
     if body.decision == "rejected":
         if cp.status != "proposed":
@@ -442,6 +500,8 @@ def draft_invoice_from_entitlement(
     p, _, _ = project_access(db, pid, user.id, write=True)
     if p.owner_id != user.id:
         raise not_found("project")
+    lock_project_billing(db, p)
+    require_billing_open(p)
     ent = db.scalar(
         select(BillingEntitlement)
         .where(BillingEntitlement.id == eid, BillingEntitlement.project_id == p.id)
@@ -450,13 +510,26 @@ def draft_invoice_from_entitlement(
     if ent is None:
         raise not_found("entitlement")
     check = compute_entitlement_eligibility(db, p, ent)
-    remaining = Decimal(check["remaining_amount"])
-    validate_entitlement_for_invoice(db, p, ent.id, remaining, lock=True)
-
-    kind = "extra" if ent.extra_quote_id is not None else "extra"
+    if check["eligibility_status"] == "blocked":
+        raise conflict(
+            "entitlement_blocked",
+            check["block_reasons"][0]["message"],
+            {"entitlement_id": ent.id, "block_reasons": check["block_reasons"]},
+        )
+    remaining = Decimal(check["remaining_amount"]) - Decimal(check["drafted_amount"])
+    if remaining <= 0:
+        raise conflict("over_billed", "this entitlement has no unreserved balance")
+    checked_invoice_amount(remaining)
+    total = invoice_total(remaining, body.tax_amount, body.withholding_amount)
+    term_id = (
+        current_successor(db, ent.payment_term_id, p.contract_version_id)
+        if ent.payment_term_id is not None
+        else None
+    )
     item = InvoiceItem(
         position=0,
-        kind=kind,
+        kind="extra",
+        allocations=[BillingAllocation(payment_term_id=term_id, amount=remaining)] if term_id else [],
         description=ent.label,
         quantity=Decimal(1),
         unit_price=remaining,
@@ -476,13 +549,11 @@ def draft_invoice_from_entitlement(
         tax_amount=body.tax_amount,
         withholding_amount=body.withholding_amount,
         subtotal=remaining,
-        total=remaining + body.tax_amount - body.withholding_amount,
+        total=total,
         adjustment_note=body.notes or None,
         status="draft",
         items=[item],
     )
-    if inv.total < 0:
-        raise AppError(422, "negative_total", "withholding cannot exceed the subtotal plus tax")
     db.add(inv)
     db.commit()
     return build_detail(db, user.id, inv.id)
@@ -496,10 +567,11 @@ def close_work(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """R11: Close project work independently of settlement (normal closure checks all blockers)."""
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     p, _, _ = project_access(db, pid, user.id, write=True)
     if p.owner_id != user.id:
         raise not_found("project")
-    db.scalar(select(Project).where(Project.id == p.id).with_for_update())
+
 
     obligations = list(db.scalars(select(ProjectObligation).where(ProjectObligation.project_id == p.id)))
     proposals = list(db.scalars(select(ChangeProposal).where(ChangeProposal.project_id == p.id)))
@@ -542,10 +614,11 @@ def close_settlement(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """R11: Close settlement once receivable balance is zero (or explicitly cancelled/disputed)."""
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     p, _, _ = project_access(db, pid, user.id, write=True)
     if p.owner_id != user.id:
         raise not_found("project")
-    db.scalar(select(Project).where(Project.id == p.id).with_for_update())
+
     obligations = list(db.scalars(select(ProjectObligation).where(ProjectObligation.project_id == p.id)))
     proposals = list(db.scalars(select(ChangeProposal).where(ChangeProposal.project_id == p.id)))
     entitlements = list(db.scalars(select(BillingEntitlement).where(BillingEntitlement.project_id == p.id)))
@@ -555,7 +628,7 @@ def close_settlement(
     if body.reason == "normal" and not states["closure_readiness"]["can_close_settlement"]:
         raise conflict(
             "settlement_closure_blocked",
-            "미수금이 남아 있어 정상 정산 종료를 할 수 없습니다.",
+            "미수금, 미청구 금액 또는 청구서 초안이 남아 있습니다.",
             {"receivable_amount": states["closure_readiness"]["receivable_amount"]},
         )
     p.settlement_closed_at = now_utc()
@@ -584,15 +657,19 @@ def classify_review_event(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """Stage 2 (Dev R4/R5): Turn a delivery bug/comment into an in-scope Task or ChangeProposal."""
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     p, _, _ = project_access(db, pid, user.id, write=True)
     if p.owner_id != user.id:
         raise not_found("project")
+    require_work_open(p)
     ev = db.get(ClientReviewEvent, event_id)
     ver = db.get(ClientDeliveryVersion, ev.version_id) if ev else None
     deliv = db.get(ClientDelivery, ver.delivery_id) if ver else None
     if ev is None or ver is None or deliv is None or deliv.project_id != p.id:
         raise not_found("review_event")
 
+    if body.classification == "out_of_scope_change" and body.amount_delta:
+        require_billing_open(p)
     sv = ensure_baseline_scope(db, p, user.id)
     context_note = " / ".join(
         part
@@ -631,7 +708,7 @@ def classify_review_event(
         reason=body.reason or context_note,
         before_scope=sv.scope_summary,
         after_scope=f"{sv.scope_summary}\n+ {body.title} ({ev.body[:300]})".strip(),
-        amount_delta=to_won(body.amount_delta),
+        amount_delta=_change_amount(body.amount_delta),
         due_date_delta_days=body.due_date_delta_days,
         source_kind="delivery_review",
         source_id=ev.id,
@@ -656,12 +733,17 @@ def propose_change_from_revision(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """Stage 3 (Design): Convert a consolidated RevisionRequest / ImagePin batch into a ChangeProposal."""
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     p, _, _ = project_access(db, pid, user.id, write=True)
     if p.owner_id != user.id:
         raise not_found("project")
+    require_work_open(p)
     rr = db.get(RevisionRequest, rev_id)
     if rr is None or rr.project_id != p.id:
         raise not_found("revision_request")
+    require_unused_change_source(db, p.id, "revision_request", rr.id)
+    if body.amount_delta:
+        require_billing_open(p)
     sv = ensure_baseline_scope(db, p, user.id)
     cp = ChangeProposal(
         project_id=p.id,
@@ -671,7 +753,7 @@ def propose_change_from_revision(
         reason=body.reason or f"수정 요청 #{rr.seq} 범위 초과/추가 합의",
         before_scope=sv.scope_summary,
         after_scope=f"{sv.scope_summary}\n+ {body.title}: {rr.body[:300]}".strip(),
-        amount_delta=to_won(body.amount_delta),
+        amount_delta=_change_amount(body.amount_delta),
         due_date_delta_days=body.due_date_delta_days,
         counts_as_revision=rr.excluded_at is None,
         source_kind="revision_request",
@@ -693,12 +775,16 @@ def propose_photo_overage(
     db: Db = Depends(get_db),
 ) -> dict[str, Any]:
     """Stage 3 (Photo): Convert over-limit PhotoSelection into a ChangeProposal using agreed unit price."""
+    db.scalar(select(Project.id).where(Project.id == pid).with_for_update())
     p, _, _ = project_access(db, pid, user.id, write=True)
     if p.owner_id != user.id:
         raise not_found("project")
+    require_work_open(p)
     sel = db.get(PhotoSelection, sel_id)
     if sel is None or sel.project_id != p.id:
         raise not_found("photo_selection")
+    require_unused_change_source(db, p.id, "photo_overage", sel.id)
+    require_billing_open(p)
     sv = ensure_baseline_scope(db, p, user.id)
     selected_count = len(sel.files) if sel.files else len(sel.numbers or [])
     included = p.included_shots or 0
@@ -709,17 +795,24 @@ def propose_photo_overage(
     raw_unit = body.unit_price if body.unit_price is not None else rp.get("extra_shot_unit_price")
     if raw_unit is None:
         raise AppError(422, "unit_price_required", "추가 컷 단가를 입력하거나 단가표에 저장해 주세요.")
-    unit_price = to_won(Decimal(str(raw_unit)))
-    amount_delta = to_won(unit_price * Decimal(overage_cuts))
+    try:
+        unit_price = Decimal(str(raw_unit))
+    except InvalidOperation as exc:
+        raise AppError(422, "invalid_unit_price", "추가 컷 단가는 양의 원 단위 금액이어야 합니다.") from exc
+    if (
+        not unit_price.is_finite()
+        or not 0 < unit_price < Decimal("100000000000000")
+        or unit_price != unit_price.to_integral_value()
+    ):
+        raise AppError(422, "invalid_unit_price", "추가 컷 단가는 양의 원 단위 금액이어야 합니다.")
+    amount_delta = checked_project_amount(unit_price * overage_cuts)
+    checked_project_amount(sv.total_amount + amount_delta)
     cp = ChangeProposal(
         project_id=p.id,
         seq=_next_seq(db, ChangeProposal, p.id),
         base_scope_version_id=sv.id,
         title=f"초과 사진 보정 {overage_cuts}컷 추가 합의",
-        reason=(
-            body.reason
-            or f"포함 {included}컷 대비 {selected_count}컷 선택 (+{overage_cuts}컷 × {unit_price:,}원)"
-        ),
+        reason=body.reason or f"포함 {included}컷 대비 {selected_count}컷 선택 (+{overage_cuts}컷)",
         before_scope=f"보정 포함 {included}컷",
         after_scope=f"총 {selected_count}컷 보정 (+{overage_cuts}컷 추가)",
         amount_delta=amount_delta,

@@ -1,5 +1,6 @@
 import hashlib
-from uuid import UUID
+import json
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -16,7 +17,10 @@ from app.analysis.llm import (
     _active_entry,
     _normalize_commercial_model,
     _normalize_local_model,
+    commercial_api_key,
     get_provider,
+    provider_destination,
+    provider_sends_externally,
     provider_status,
 )
 from app.analysis.review import JOB_LABELS, PROMPT_VERSION
@@ -25,7 +29,7 @@ from app.api.deps import get_current_user
 from app.core.audit import record_audit
 from app.core.clock import now_utc
 from app.core.config import get_settings
-from app.core.errors import AppError, conflict
+from app.core.errors import AppError, conflict, not_found
 from app.core.url_safety import validate_api_base
 from app.db.models import AnalysisJob, AnalysisResult, Contract, ContractVersion, User
 from app.db.session import get_db
@@ -43,6 +47,7 @@ from app.schemas.analysis import (
     RevisionPromptIn,
     RevisionPromptOut,
 )
+from app.services.ai_credits import can_use_paid_ai, reserve_credits
 from app.services.contracts import get_owned_contract, job_out, latest_text_version
 
 router = APIRouter(tags=["analysis"])
@@ -100,11 +105,7 @@ def test_llm_connection(body: LlmTestIn, user: User = Depends(get_current_user))
                 elif raw_model or comm_key or api_base:
                     s = get_settings()
                     norm_model, prov = _normalize_commercial_model(raw_model or s.gemini_model, api_base)
-                    effective_key = (
-                        comm_key
-                        or (s.gemini_api_key if prov == "gemini" else None)
-                        or ("custom" if api_base else None)
-                    )
+                    effective_key = commercial_api_key(prov, comm_key, api_base)
                     if not effective_key:
                         raise LlmUnavailableError("llm_not_configured", "API 키를 입력해 주세요.")
                     provider = LiteLlmProvider(
@@ -163,8 +164,19 @@ def request_analysis(
     contract_id: UUID, body: AnalyzeIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> JSONResponse:
     """확인된 텍스트 버전으로 분석 작업을 등록한다 (202 + 작업 ID). 실제 호출은 작업자가 한다."""
-    contract, version, _ = get_owned_contract(db, user.id, contract_id)
-    db.execute(select(ContractVersion).where(ContractVersion.id == version.id).with_for_update())
+    _, requested_version, _ = get_owned_contract(db, user.id, contract_id)
+    requested_version_id = requested_version.id
+    contract, current_version, _ = get_owned_contract(db, user.id, contract_id, lock=True)
+    if current_version.id != requested_version_id:
+        raise not_found("contract_version")
+    version = db.scalar(
+        select(ContractVersion)
+        .where(ContractVersion.id == current_version.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if version is None:
+        raise not_found("contract")
     if any(j.status in ("queued", "running") for j in _analysis_jobs(db, version.id)):
         raise conflict("analysis_running", "an analysis is already running for this contract")
     if version.status not in ("ready", "analyzed"):
@@ -180,6 +192,16 @@ def request_analysis(
             raise AppError(422, exc.code, str(exc), {"fields": ["api_base"]}) from exc
         raise conflict(exc.code, str(exc)) from exc
 
+    destination = provider_destination(provider)
+    external = provider_sends_externally(provider)
+    if external and not body.consent_external:
+        raise AppError(
+            422, "consent_required", "consent to sending the contract text to the external model is required"
+        )
+
+    if external and not can_use_paid_ai(user):
+        raise AppError(403, "email_verification_required", "AI를 사용하려면 먼저 이메일을 인증해 주세요.")
+
     text_version = latest_text_version(db, version.id)
     if text_version is None:
         raise conflict("contract_not_confirmed", "the contract has no extracted text")
@@ -193,8 +215,7 @@ def request_analysis(
                 job_type,
                 RULES_VERSION,
                 PROMPT_VERSION,
-                provider.provider,
-                provider.model_id,
+                json.dumps(destination, sort_keys=True),
             ]
         ).encode()
     ).hexdigest()
@@ -216,7 +237,16 @@ def request_analysis(
                 AnalyzeOut(job=job_out(previous), reused=True).model_dump(mode="json"), status_code=200
             )
 
+    job_id = uuid4()
+    if external and not reserve_credits(db, user.id, job_id):
+        raise AppError(
+            402,
+            "insufficient_credits",
+            "AI 크레딧이 부족합니다. 계약서 분석에는 3크레딧이 필요합니다.",
+        )
+
     job = AnalysisJob(
+        id=job_id,
         owner_id=user.id,
         contract_version_id=version.id,
         text_version_id=text_version.id,
@@ -226,9 +256,9 @@ def request_analysis(
         model_config_={"provider": provider.provider, "model": provider.model_id},
         rules_version=RULES_VERSION,
         prompt_version=PROMPT_VERSION,
-        input={"previous_status": version.status},
+        input={"previous_status": version.status, "approved_destination": destination},
         reuse_key=reuse_key,
-        external_send_consented_at=now_utc() if body.llm_mode == "commercial" else None,
+        external_send_consented_at=now_utc() if body.consent_external else None,
     )
     db.add(job)
     version.status = "analyzing"

@@ -18,6 +18,7 @@ import { useAnalysis, useRevisionPrompt, type AnalysisResult } from '../api/anal
 import { useContract } from '../api/contracts'
 import { messageOf } from '../api/messages'
 import { EmptyState, LoadError, Loading } from '../components/ui'
+import { copyTextToClipboard } from '../lib/clipboard'
 import { formatFullDate, JOB_TYPE_SHORT, localDateOf } from '../lib/format'
 import { showToast } from '../lib/toast'
 
@@ -62,19 +63,6 @@ function buildCombinedClientDraft(contractTitle: string, results: AnalysisResult
   return lines.join('\n')
 }
 
-async function copyClipboard(text: string, fallbackTextareaId?: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    if (fallbackTextareaId) {
-      const area = document.getElementById(fallbackTextareaId) as HTMLTextAreaElement | null
-      area?.select()
-    }
-    return false
-  }
-}
-
 function ResultCard({
   result,
   contractId,
@@ -94,7 +82,7 @@ function ResultCard({
 
   const handleQuickCopy = async () => {
     const msg = buildClauseClientMessage(contractTitle, result)
-    const ok = await copyClipboard(msg)
+    const ok = await copyTextToClipboard(msg)
     if (ok) {
       setClauseCopied(true)
       showToast(`«${result.title}» 전달 문구를 복사했어요.`, { tone: 'info' })
@@ -275,7 +263,7 @@ export function AnalysisPage() {
   const handleCopyDraft = async () => {
     const text = draftMode === 'client' ? clientDraftText : prompt.data?.prompt ?? ''
     if (!text) return
-    const ok = await copyClipboard(text, 'revision-prompt')
+    const ok = await copyTextToClipboard(text)
     if (ok) {
       setCopiedMode(draftMode)
       showToast(
@@ -283,6 +271,8 @@ export function AnalysisPage() {
         { tone: 'info' },
       )
       window.setTimeout(() => setCopiedMode(null), 1800)
+    } else {
+      document.querySelector<HTMLTextAreaElement>('#revision-prompt')?.select()
     }
   }
 
@@ -303,7 +293,7 @@ export function AnalysisPage() {
           <h1 className="page-title">{c.title}</h1>
           <div className="analysis-meta-strip">
             <span className="analysis-meta-chip">{JOB_TYPE_SHORT[analysis.job_type]} 기준</span>
-            <span className="analysis-meta-chip">AI 모델 · {analysis.model_id}</span>
+            <span className="analysis-meta-chip">공자 AI 검토</span>
             <span className="analysis-meta-chip is-mono">v{c.version_no}</span>
             {analysis.analyzed_at && (
               <span className="analysis-meta-chip is-mono">{formatFullDate(localDateOf(analysis.analyzed_at))}</span>

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
+import { CustomSelect } from '@/components/ui/custom-select'
 import { cs, useCS, type ClientProject } from '../api/clientService'
+import { useDealEngine, type ObligationItem } from '../api/dealEngine'
 import { ActionForm, ErrorNotice } from './ClientServiceUI'
 import { TaskCalendar } from './TaskCalendar'
 import { definitions, type Definition, type Field } from './professional/definitions'
@@ -42,7 +44,7 @@ const FACT_VERIFY_KINDS = new Set(['interpreter_session', 'delivery_log', 'advis
 const states: Record<string, string> = {
   draft: '초안',
   submitted: '고객 확인 대기',
-  verified: '사실 확인 완료',
+  verified: '진행 확인 완료',
   accepted: '합의 완료',
   rejected: '보완 요청',
   received: '자료 수신 완료',
@@ -59,7 +61,7 @@ const actions: Record<string, string> = {
   create: '최초 작성',
   revise: '새 버전 작성',
   submit: '확인 요청',
-  verify_fact: '현장·사실 확인',
+  verify_fact: '현장·진행 확인',
   accept: '고객 승인',
   reject: '보완 요청',
   received: '자료 수신 확인',
@@ -81,6 +83,8 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
   const [kind, setKind] = useState(params.get('workflow') ?? 'education_brief')
   const [editing, setEditing] = useState<RecordItem | null>(null)
   const [month, setMonth] = useState(day().slice(0, 7))
+  const handoverEnabled = result.data?.enabled_features.includes('handover') && result.data.can_write
+  const engine = useDealEngine(id, Boolean(handoverEnabled))
   const data = result.data
   if (result.isPending || project.isPending) return <p role="status">직군별 업무를 불러오는 중…</p>
   if (!data || !project.data || result.error || project.error)
@@ -108,9 +112,6 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
     <section className="professional-workflows" aria-label="업무 도구">
       <h3>업무 도구</h3>
       <FeatureSettings key={data.settings_revision} id={id} data={data} />
-      <p>
-        이곳에 저장한 기록은 프로젝트 참여자와 공유됩니다. 금액을 포함한 기록은 금액 열람 권한이 필요합니다.
-      </p>
       <nav className="cs-tabs" aria-label="직군별 업무 종류">
         {available.map((d) => (
           <button
@@ -204,18 +205,18 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
           <div className="pw-actions">
             {data.can_write && (
               <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing(record)}>
-                새 버전으로 수정
+                내용 수정
               </button>
             )}
             {data.can_write && record.state === 'draft' && (
               <RecordAction id={id} record={record} action="submit" label="고객 확인 요청" />
             )}
             {!data.owner && (data.can_review || data.can_approve) && record.state === 'submitted' && FACT_VERIFY_KINDS.has(record.kind) && (
-              <RecordAction id={id} record={record} action="verify_fact" label="현장·사실 확인 완료" />
+              <RecordAction id={id} record={record} action="verify_fact" label="현장·진행 확인 완료" />
             )}
             {data.can_approve && record.state === 'submitted' && (
               <>
-                <RecordAction id={id} record={record} action="accept" label="이 버전 승인" />
+                <RecordAction id={id} record={record} action="accept" label="승인" />
                 <RecordAction id={id} record={record} action="reject" label="보완 요청" />
               </>
             )}
@@ -253,6 +254,7 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
           record={currentEditing}
           all={data.records}
           project={project.data}
+          handovers={engine.data?.obligations.filter((item) => item.kind === 'handover') ?? []}
           files={conversation.data?.messages.flatMap((m) => (m.attachment ? [m.attachment] : [])) ?? []}
           onSaved={() => setEditing(null)}
         />
@@ -262,10 +264,6 @@ export function ProfessionalWorkflows({ id }: { id: string }) {
           새 기록 작성으로 돌아가기
         </button>
       )}
-      <p>
-        기록 승인은 해당 버전의 업무 합의로 남습니다. 교안 파일의 최종 승인은 결과물·검수에서 진행하세요. 일정
-        변경과 추가 비용은 기록에 보관되며 실제 일정·청구에 반영할 때 별도로 확인하세요.
-      </p>
     </section>
   )
 }
@@ -308,6 +306,7 @@ function RecordEditor({
   record,
   all,
   project,
+  handovers,
   files,
   onSaved,
 }: {
@@ -316,6 +315,7 @@ function RecordEditor({
   record: RecordItem | null
   all: RecordItem[]
   project: ClientProject
+  handovers: ObligationItem[]
   files: { id: string; title: string }[]
   onSaved: () => void
 }) {
@@ -325,6 +325,11 @@ function RecordEditor({
   async function save(form: FormData) {
     const payload: Record<string, string> = {}
     for (const field of definition.fields) {
+      if (field.key === 'obligation_id' && !form.has(field.key)) {
+        const existing = record?.payload.obligation_id
+        if (existing) payload.obligation_id = existing
+        continue
+      }
       const value = String(form.get(field.key) ?? '').trim()
       payload[field.key] = field.type === 'datetime-local' && value ? `${value}:00+09:00` : value
     }
@@ -357,6 +362,7 @@ function RecordEditor({
           value={record?.payload[field.key] ?? ''}
           all={all}
           project={project}
+          handovers={handovers}
           files={files}
           platform={platform}
           deliveryMode={deliveryMode}
@@ -372,6 +378,7 @@ function WorkflowField({
   value,
   all,
   project,
+  handovers,
   files,
   platform,
   deliveryMode,
@@ -382,6 +389,7 @@ function WorkflowField({
   value: string
   all: RecordItem[]
   project: ClientProject
+  handovers: ObligationItem[]
   files: { id: string; title: string }[]
   platform: string
   deliveryMode: string
@@ -394,6 +402,11 @@ function WorkflowField({
   if (key === 'attachment_id' && !needsFile && platform !== 'ios') return null
   if (['available_until', 'network_requirements', 'api_access'].includes(key) && deliveryMode !== 'expo_local') return null
   let choices = field.options
+  if (key === 'obligation_id') {
+    if (!handovers.length && !value) return null
+    choices = handovers.map((item) => [item.id, item.title])
+    if (value && !handovers.some((item) => item.id === value)) choices.unshift([value, '현재 연결된 인수인계'])
+  }
   if (key === 'delivery_mode') choices = choices?.filter(([mode]) => (DELIVERY_MODES[platform] ?? []).includes(mode))
   if (key === 'attachment_id') choices = files.map((f) => [f.id, f.title])
   if (key === 'lesson_id') choices = all.filter((r) => r.kind === 'lesson').map((r) => [r.id, r.title])
@@ -407,14 +420,20 @@ function WorkflowField({
       {label}
       {optional && !(key === 'preview_url' || (key === 'attachment_id' && needsFile) || (deliveryMode === 'expo_local' && ['available_until', 'network_requirements', 'api_access'].includes(key))) ? ' (선택)' : ' (필수)'}
       {choices ? (
-        <select name={key} required={!optional || key === 'preview_url' || (key === 'attachment_id' && needsFile)} value={key === 'platform' ? platform : key === 'delivery_mode' ? deliveryMode : undefined} defaultValue={key === 'platform' || key === 'delivery_mode' ? undefined : value} onChange={key === 'platform' ? (e) => onPlatformChange(e.target.value) : key === 'delivery_mode' ? (e) => onDeliveryModeChange(e.target.value) : undefined}>
+        <CustomSelect
+          name={key}
+          required={!optional || key === 'preview_url' || (key === 'attachment_id' && needsFile)}
+          value={key === 'platform' ? platform : key === 'delivery_mode' ? deliveryMode : undefined}
+          defaultValue={key === 'platform' || key === 'delivery_mode' ? undefined : value}
+          onChange={key === 'platform' ? (e) => onPlatformChange(e.target.value) : key === 'delivery_mode' ? (e) => onDeliveryModeChange(e.target.value) : undefined}
+        >
           <option value="">선택하세요</option>
           {choices.map(([v, text]) => (
             <option key={v} value={v}>
               {text}
             </option>
           ))}
-        </select>
+        </CustomSelect>
       ) : type ? (
         <input
           name={key}
@@ -441,22 +460,20 @@ const descriptions: Record<string, string> = {
   advisory: '자문 제공량·수행량·잔여 회차와 시간을 관리합니다.',
   requirement: '요청 목적·우선순위·수용 조건을 작업·결과물과 연결합니다.',
   change: '변경 전후 내용과 일정·비용 영향을 고객에게 확인받습니다.',
-  developer_preview: '웹 미리보기·APK·Play 내부 테스트·Expo·TestFlight·IPA의 전달 경로와 빌드를 기록합니다.',
+  developer_preview: '웹·앱 테스트 링크와 빌드 전달 경로를 기록합니다.',
   interpreter_brief: '언어·방식·장소·시간·준비 자료를 고객과 합의합니다.',
   interpreter_session: '실제 통역 시간과 연장 단위·금액을 계산해 고객에게 확인받습니다.',
 }
 function FeatureSettings({ id, data }: { id: string; data: Records }) {
   const [selected, setSelected] = useState(data.enabled_features)
-  if (!data.can_configure) return <p>사용할 기능은 담당 프리랜서가 설정하며 양쪽 화면에 함께 적용됩니다.</p>
+  if (!data.can_configure) return null
   return (
     <details className="workflow-settings">
       <summary>사용할 기능 설정</summary>
-      <p>
-        체크한 기능을 저장하면 프로젝트 참여자에게 함께 적용됩니다. 기능을 꺼도 작성 기록과 승인 이력을
-        보관하며 다시 켜면 이어서 사용할 수 있습니다.
-      </p>
+      <p>저장한 기능은 참여자에게 함께 적용되며, 꺼도 기존 기록은 유지돼요.</p>
       <ActionForm
         title="프로젝트 업무 도구 선택"
+        showTitle={false}
         label="기능 설정 저장"
         onSubmit={() =>
           cs('PUT', `/projects/${id}/workflow-features`, {

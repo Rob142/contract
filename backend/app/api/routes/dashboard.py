@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta
 from typing import Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
@@ -10,7 +11,7 @@ from app.api.deps import get_current_user
 from app.core.clock import month_range, today, week_range
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.db.models import Project, Task, User
+from app.db.models import PaymentTerm, Project, Task, User, v_project_summary
 from app.db.session import get_db
 from app.schemas.dashboard import (
     Dashboard,
@@ -20,7 +21,8 @@ from app.schemas.dashboard import (
     Todo,
     UpcomingTask,
 )
-from app.services.projects import list_summaries
+from app.services.invoices import allocated_by_term, prior_quote_credit_by_term, project_terms
+from app.services.projects import summary_select, to_summary
 
 router = APIRouter(tags=["dashboard"])
 
@@ -29,7 +31,7 @@ TODO_LIMIT = 8
 DUE_SOON_DAYS = 3
 
 
-def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
+def build_todos(db: Session, owner_id: UUID, day: date) -> list[Todo]:
     """흩어진 다음 행동을 한곳에 모은다. 급한 것(연체)부터, 최대 TODO_LIMIT개."""
     todos: list[Todo] = []
     params = {"owner": owner_id, "today": day, "soon": day + timedelta(days=DUE_SOON_DAYS)}
@@ -86,7 +88,11 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
             text(
                 """
             SELECT c.id, c.title, v.status,
-                   EXISTS (SELECT 1 FROM projects p WHERE p.contract_version_id = v.id) AS has_project
+                   EXISTS (
+                       SELECT 1 FROM projects p
+                       JOIN contract_versions linked ON linked.id = p.contract_version_id
+                       WHERE linked.contract_id = c.id
+                   ) AS has_project
               FROM contracts c
               JOIN LATERAL (SELECT * FROM contract_versions cv WHERE cv.contract_id = c.id
                              ORDER BY cv.version_no DESC LIMIT 1) v ON true
@@ -151,6 +157,7 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
               JOIN LATERAL (SELECT * FROM contract_versions v WHERE v.contract_id = cur.contract_id
                              ORDER BY v.version_no DESC LIMIT 1) nv ON true
              WHERE p.owner_id = :owner AND p.status <> 'archived'
+               AND p.work_closed_at IS NULL AND p.closure_reason IS DISTINCT FROM 'cancelled'
                AND nv.version_no > cur.version_no AND nv.status IN ('ready', 'analyzed')
             """
         ),
@@ -169,30 +176,38 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
 
     # 아직 청구하지 않은 지급 단계 (계보 포함, 부분 청구·이월 반영)
     # 선금은 바로, 중도금·잔금은 작업을 모두 마쳤거나 프로젝트를 완료로 바꿨을 때
-    for r in db.execute(
-        text(
-            """
-            SELECT p.id AS project_id, p.name, pt.label,
-                   (pt.amount - term_billed_total(pt.id, ARRAY['draft', 'issued'])) AS remaining
-              FROM projects p
-              JOIN payment_terms pt ON pt.contract_version_id = p.contract_version_id
-              JOIN v_project_summary s ON s.project_id = p.id
-             WHERE p.owner_id = :owner AND p.status IN ('active', 'completed')
-               AND term_billed_total(pt.id, ARRAY['draft', 'issued']) < pt.amount
-               AND (pt.stage = 'deposit' OR p.status = 'completed'
-                    OR (s.total_tasks > 0 AND s.done_tasks = s.total_tasks))
-             ORDER BY p.due_date NULLS LAST, pt.seq
-            """
-        ),
-        params,
-    ).mappings():
+    summary = v_project_summary.c
+    billable_stages = db.execute(
+        select(Project, PaymentTerm)
+        .join(PaymentTerm, PaymentTerm.contract_version_id == Project.contract_version_id)
+        .join(v_project_summary, summary.project_id == Project.id)
+        .where(
+            Project.owner_id == owner_id,
+            Project.status.in_(("active", "completed")),
+            Project.closure_reason.is_distinct_from("cancelled"),
+            (PaymentTerm.stage == "deposit")
+            | (Project.status == "completed")
+            | and_(summary.total_tasks > 0, summary.done_tasks == summary.total_tasks),
+        )
+        .order_by(Project.due_date.nulls_last(), PaymentTerm.seq)
+    ).all()
+    reserved = allocated_by_term(db, [term.id for _, term in billable_stages], ("draft", "issued"))
+    prior_credits = {}
+    for project, term in billable_stages:
+        if project.id not in prior_credits:
+            prior_credits[project.id] = prior_quote_credit_by_term(db, project, project_terms(db, project))
+        credit, _ = prior_credits[project.id].get(term.id, (0, None))
+        remaining = term.amount - reserved.get(term.id, 0) - credit
+        if remaining <= 0:
+            continue
         todos.append(
             Todo(
                 kind="stage_to_bill",
-                title=f"{r['label']} 청구하기",
-                detail=f"{r['name']} · {int(r['remaining']):,}원",
+                title=f"{term.label} 청구하기",
+                detail=f"{project.name} · {int(remaining):,}원",
                 target="invoice_new",
-                target_id=r["project_id"],
+                target_id=project.id,
+                payment_term_id=term.id,
                 tone="action",
             )
         )
@@ -213,9 +228,10 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
     for r in db.execute(
         text(
             """
-            SELECT t.title, t.due_date, p.id AS project_id, p.name
+            SELECT t.id AS task_id, t.status AS task_status, t.title, t.due_date, p.id AS project_id, p.name
               FROM tasks t JOIN projects p ON p.id = t.project_id
              WHERE p.owner_id = :owner AND p.status = 'active' AND t.status <> 'done'
+               AND p.work_closed_at IS NULL AND p.closure_reason IS DISTINCT FROM 'cancelled'
                AND t.due_date <= :soon
              ORDER BY t.due_date, t.position
             """
@@ -230,6 +246,8 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
                 detail=r["name"],
                 target="project",
                 target_id=r["project_id"],
+                task_id=r["task_id"],
+                task_status=r["task_status"],
                 due_date=r["due_date"],
                 tone="warning" if overdue else "info",
             )
@@ -246,9 +264,25 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
               FROM revision_requests rr
               JOIN projects p ON p.id = rr.project_id
              WHERE p.owner_id = :owner AND p.status = 'active'
+               AND p.work_closed_at IS NULL AND p.closure_reason IS DISTINCT FROM 'cancelled'
                AND rr.excluded_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = rr.task_id AND t.status = 'done')
                AND NOT EXISTS (
                    SELECT 1 FROM extra_quotes eq WHERE eq.revision_request_id = rr.id
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM change_proposals cp
+                    WHERE cp.project_id = rr.project_id AND cp.source_kind = 'revision_request'
+                      AND cp.source_id = rr.id AND cp.status IN ('proposed', 'accepted')
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM client_review_events request
+                   JOIN client_delivery_versions original ON original.id = request.version_id
+                   JOIN client_delivery_versions followup ON followup.delivery_id = original.delivery_id
+                      AND followup.seq > original.seq
+                   JOIN client_review_events approval ON approval.version_id = followup.id
+                      AND approval.kind = 'approved'
+                   WHERE request.revision_request_id = rr.id AND request.kind = 'changes'
                )
              GROUP BY p.id, p.name
              ORDER BY has_over_limit DESC, latest_at DESC
@@ -277,7 +311,10 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
                    MAX(tf.created_at) AS latest_at
               FROM task_feedback tf
               JOIN projects p ON p.id = tf.project_id
+              JOIN tasks t ON t.id = tf.task_id
              WHERE p.owner_id = :owner AND p.status = 'active'
+               AND p.work_closed_at IS NULL AND p.closure_reason IS DISTINCT FROM 'cancelled'
+               AND t.status <> 'done'
                AND tf.author_role = 'client'
                AND NOT EXISTS (
                    SELECT 1 FROM task_feedback reply
@@ -442,11 +479,16 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
     next_month_dt = datetime(next_month.year, next_month.month, next_month.day, tzinfo=tz)
 
     # 진행 중 프로젝트의 미완료 작업
-    open_tasks = and_(Project.owner_id == user.id, Project.status == "active", Task.status != "done")
+    active_work = and_(
+        Project.status == "active",
+        Project.work_closed_at.is_(None),
+        Project.closure_reason.is_distinct_from("cancelled"),
+    )
+    open_tasks = and_(Project.owner_id == user.id, active_work, Task.status != "done")
     task_base = select(Task).join(Project, Project.id == Task.project_id)
 
     active_projects = db.execute(
-        select(func.count()).where(Project.owner_id == user.id, Project.status == "active")
+        select(func.count()).where(Project.owner_id == user.id, active_work)
     ).scalar_one()
 
     due_this_week = db.execute(
@@ -496,7 +538,9 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
                                AND p.paid_on >= :month_start AND p.paid_on < :next_month), 0)
                     AS received_this_month,
                   COALESCE(SUM(b.paid_amount), 0) AS paid_total,
-                  COALESCE(SUM(b.balance), 0)     AS outstanding_total
+                  COALESCE(SUM(b.balance), 0)     AS outstanding_total,
+                  COUNT(*) FILTER (WHERE b.balance > 0) AS unpaid_invoice_count,
+                  COUNT(*) FILTER (WHERE b.balance > 0 AND b.is_overdue) AS overdue_invoice_count
                 FROM v_invoice_balances b
                 JOIN invoices i ON i.id = b.invoice_id
                 WHERE b.owner_id = :owner AND b.status = 'issued'
@@ -540,7 +584,17 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
         received_this_month=money["received_this_month"],
         paid_total=money["paid_total"],
         outstanding_total=money["outstanding_total"],
-        projects=list_summaries(db, user.id, "active", PROJECT_LIMIT, 0),
+        unpaid_invoice_count=money["unpaid_invoice_count"],
+        overdue_invoice_count=money["overdue_invoice_count"],
+        projects=[
+            to_summary(row)
+            for row in db.execute(
+                summary_select(user.id)
+                .where(active_work)
+                .order_by(Project.due_date.asc().nulls_last(), Project.created_at.desc(), Project.id)
+                .limit(PROJECT_LIMIT)
+            )
+        ],
         upcoming=[
             UpcomingTask(
                 task_id=r.id, title=r.title, project_id=r.project_id, project_name=r.name, due_date=r.due_date
@@ -570,6 +624,8 @@ def calendar_tasks(
         .where(
             Project.owner_id == user.id,
             Project.status == "active",
+            Project.work_closed_at.is_(None),
+            Project.closure_reason.is_distinct_from("cancelled"),
             Task.status != "done",
             Task.due_date >= start,
             Task.due_date < end,

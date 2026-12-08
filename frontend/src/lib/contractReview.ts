@@ -57,7 +57,7 @@ export function collectProjectDraftProblems(input: ProjectDraftProblemInput): Pr
     problems.push({ message: '프로젝트명을 입력해 주세요.', targetId: 'project-name' })
   }
   if (!input.clientOk) {
-    problems.push({ message: '거래처 이름을 입력해 주세요.', targetId: 'project-client' })
+    problems.push({ message: '거래처를 선택하거나 새 거래처 이름을 입력해 주세요.', targetId: 'project-client' })
   }
   const datesOk = !input.startDate || !input.dueDate || input.dueDate >= input.startDate
   if (!datesOk) {
@@ -89,7 +89,7 @@ export function collectProjectDraftProblems(input: ProjectDraftProblemInput): Pr
 
   if (!input.termsChecked) {
     problems.push({
-      message: "오른쪽 아래 '지급 조건을 확인했습니다'에 체크해 주세요.",
+      message: '청구 단계별 금액과 청구할 시점을 확인해 주세요.',
       targetId: 'terms-confirm',
     })
   }
@@ -111,6 +111,20 @@ const REVIEW_FIELD_META: Record<RequiredReviewKey, { targetId: string; label: st
   payment_terms: { targetId: 'review-payment-terms', label: '지급 조건' },
 }
 
+const STAGE_RATIO = /(?:선\s*금|계\s*약\s*금|착\s*수\s*금|중\s*도\s*금|잔\s*금)(?:(?![+−-]\d)[^0-9%\n]){0,20}?([+−-]?)(\d+)(?:\.(\d+))?\s*%/g
+
+export function paymentRatioError(text: string): string | undefined {
+  const ratios = text.split(/[,·ㆍ/\n]|그리고/).flatMap((part) => [...part.matchAll(STAGE_RATIO)])
+  if (ratios.length === 0) return
+  if (ratios.some(([, sign, whole, fraction]) => sign === '-' || sign === '−' || !/[1-9]/.test(whole + (fraction ?? '')))) {
+    return '각 지급 비율은 0%보다 커야 해요.'
+  }
+
+  const precision = Math.max(...ratios.map(([, , , fraction]) => fraction?.length ?? 0))
+  const total = ratios.reduce((sum, [, , whole, fraction = '']) => sum + BigInt(whole + fraction.padEnd(precision, '0')), 0n)
+  if (total !== 100n * 10n ** BigInt(precision)) return '지급 비율의 합계가 100%가 되도록 맞춰 주세요.'
+}
+
 /** 계약서 조건 확인(needs_review) 단계에서 남은 미확정 항목과 확인 체크 여부를 반환한다. */
 export function getContractReviewBlockers(
   status: VersionStatus | string,
@@ -121,7 +135,7 @@ export function getContractReviewBlockers(
 
   const blockers: ContractReviewBlocker[] = []
   for (const key of ['contract_amount', 'final_due_date', 'payment_terms'] as const) {
-    if (!values[key].trim()) {
+    if (!values[key].trim() || (key === 'payment_terms' && paymentRatioError(values[key]))) {
       const meta = REVIEW_FIELD_META[key]
       blockers.push({ key, targetId: meta.targetId, label: meta.label })
     }

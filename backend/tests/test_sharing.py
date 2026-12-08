@@ -158,8 +158,17 @@ def test_revision_counter_flow(client: TestClient) -> None:
         res = visitor.post(pub(token, "/revision-requests"), json={"body": f"수정 {i + 1}"})
         assert res.status_code == 201
         assert res.json()["seq"] == i + 1
-        assert res.json()["over_limit"] is (i >= 2)  # 3번째부터 포함 횟수 초과
+        assert res.json()["over_limit"] is False
+        assert res.json()["round_no"] is None
 
+    state = client.get(f"{API}/projects/{p['id']}/revisions").json()
+    assert state["counter"] == {"included": 2, "used": 0, "remaining": 2}
+    for request in state["requests"]:
+        grouped = client.post(
+            f"{API}/projects/{p['id']}/revision-rounds",
+            json={"request_ids": [request["id"]]},
+        )
+        assert grouped.status_code == 200
     state = client.get(f"{API}/projects/{p['id']}/revisions").json()
     assert state["counter"] == {"included": 2, "used": 3, "remaining": 0}
     over = state["requests"][2]
@@ -184,6 +193,9 @@ def test_excluding_an_earlier_request_clears_over_limit_flag(client: TestClient)
     for i in range(3):
         visitor.post(pub(token, "/revision-requests"), json={"body": f"수정 {i + 1}"})
     requests = client.get(f"{API}/projects/{p['id']}/revisions").json()["requests"]
+    for request in requests:
+        client.post(f"{API}/projects/{p['id']}/revision-rounds", json={"request_ids": [request["id"]]})
+    requests = client.get(f"{API}/projects/{p['id']}/revisions").json()["requests"]
     assert [r["over_limit"] for r in requests] == [False, False, True]
 
     state = client.post(
@@ -194,10 +206,11 @@ def test_excluding_an_earlier_request_clears_over_limit_flag(client: TestClient)
     # 클라이언트 화면에도 같은 값이 보인다
     public = visitor.get(pub(token)).json()
     assert [r["over_limit"] for r in public["revision_requests"]] == [False, False, False]
-    # 새 요청은 다시 초과로 접수된다
-    assert (
-        visitor.post(pub(token, "/revision-requests"), json={"body": "수정 4"}).json()["over_limit"] is True
-    )
+    # 새 의견은 먼저 미분류로 접수되고, 회차로 확정한 뒤 초과 여부가 계산된다.
+    latest = visitor.post(pub(token, "/revision-requests"), json={"body": "수정 4"}).json()
+    assert latest["over_limit"] is False
+    grouped = client.post(f"{API}/projects/{p['id']}/revision-rounds", json={"request_ids": [latest["id"]]})
+    assert grouped.json()["requests"][-1]["over_limit"] is True
 
 
 def test_template_steps_get_spread_due_dates(client: TestClient) -> None:
@@ -214,11 +227,33 @@ def test_template_steps_get_spread_due_dates(client: TestClient) -> None:
 
 
 def test_revision_counter_off_without_included_count(client: TestClient) -> None:
-    _, token = setup_shared(client)
+    project, token = setup_shared(client)
     visitor = anon(client)
     res = visitor.post(pub(token, "/revision-requests"), json={"body": "수정해 주세요"})
     assert res.json()["over_limit"] is False
-    assert visitor.get(pub(token)).json()["revision"] == {"included": None, "used": 1, "remaining": None}
+    assert visitor.get(pub(token)).json()["revision"] == {"included": None, "used": 0, "remaining": None}
+    grouped = client.post(
+        f"{API}/projects/{project['id']}/revision-rounds", json={"request_ids": [res.json()["id"]]}
+    )
+    assert grouped.json()["counter"] == {"included": None, "used": 1, "remaining": None}
+
+
+def test_multiple_opinions_form_one_revision_round(client: TestClient) -> None:
+    project, token = setup_shared(client, included_revisions=1)
+    visitor = anon(client)
+    ids = [
+        visitor.post(pub(token, "/revision-requests"), json={"body": body}).json()["id"]
+        for body in ("버튼 위치", "문구 변경", "간격 조정")
+    ]
+    grouped = client.post(
+        f"{API}/projects/{project['id']}/revision-rounds", json={"request_ids": ids}
+    )
+    assert grouped.status_code == 200
+    assert grouped.json()["counter"] == {"included": 1, "used": 1, "remaining": 0}
+    assert {request["round_no"] for request in grouped.json()["requests"]} == {1}
+    assert client.post(
+        f"{API}/projects/{project['id']}/revision-rounds", json={"request_ids": ids}
+    ).status_code == 409
 
 
 def test_concurrent_revision_requests_get_unique_seq(client: TestClient) -> None:
@@ -466,3 +501,38 @@ def test_xc05_attachment_storage_quota_exceeded(
     assert res.status_code == 413 and res.json()["error"]["code"] == "storage_quota_exceeded"
     with get_sessionmaker()() as db:
         assert db.query(StoredFile).count() == 0
+
+
+def test_share_link_hides_internal_ai_tasks_until_published(client: TestClient) -> None:
+    project, token = setup_shared(client, use_template=False)
+    project_id = project["id"]
+    ordinary = add_task(client, project_id, "기존 공유 단계")
+    draft_path = f"{API}/projects/{project_id}/ai/drafts"
+    draft = client.post(
+        f"{draft_path}/generate",
+        json={"event_kind": "meeting_notes_summary", "source_text": "비공개 검토 준비"},
+    )
+    assert draft.status_code == 201
+    result = client.post(f"{draft_path}/{draft.json()['id']}/apply", json={})
+    assert result.status_code == 200
+    [internal_id] = result.json()["created_task_ids"]
+
+    visitor = anon(client)
+    public = visitor.get(pub(token))
+    assert public.status_code == 200
+    assert [task["id"] for task in public.json()["tasks"]] == [ordinary["id"]]
+    assert "비공개 검토 준비" not in public.text
+    assert visitor.post(pub(token, f"/tasks/{internal_id}/ack"), json={}).status_code == 404
+    feedback = visitor.post(pub(token, f"/tasks/{internal_id}/feedback"), json={"body": "의견"})
+    assert feedback.status_code == 404
+    revision = visitor.post(
+        pub(token, "/revision-requests"), json={"task_id": internal_id, "body": "수정 요청"}
+    )
+    assert revision.status_code == 404
+
+    publication = client.put(
+        f"{API}/client-service/projects/{project_id}/published-tasks",
+        json={"task_ids": [ordinary["id"], internal_id]},
+    )
+    assert publication.status_code == 200
+    assert {task["id"] for task in visitor.get(pub(token)).json()["tasks"]} == {ordinary["id"], internal_id}

@@ -1,7 +1,17 @@
 """추출 작업: 원본 PDF → 페이지·텍스트 블록·핵심 항목 후보 → 사용자 확인 대기(needs_review)."""
 
+import json
 import logging
+import multiprocessing
+import os
+import shutil
+import signal
+import tempfile
 import time
+from collections.abc import Callable
+from dataclasses import asdict
+from pathlib import Path
+from typing import BinaryIO
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -17,12 +27,12 @@ from app.db.models import (
     StoredFile,
 )
 from app.db.session import get_sessionmaker
-from app.extraction.extractor import ExtractionCancelledError, PageResult, extract_pdf
+from app.extraction.extractor import Block, PageResult, extract_pdf
 from app.extraction.fields import TextLine, find_fields
-from app.extraction.ocr import OcrEngine
+from app.extraction.ocr import OcrEngine, OcrError
 from app.worker.queue import (
     ClaimedJob,
-    JobCancelledError,
+    HeartbeatState,
     finish_job,
     heartbeat,
     heartbeat_loop,
@@ -51,6 +61,74 @@ def mark_version(db: Session, version_id: object, status: str, reason: str | Non
         version.failure_reason = reason
 
 
+def _parse_pdf(
+    source: Path,
+    result: Path,
+    ocr: OcrEngine | None,
+    dpi: int,
+    min_chars: int,
+    parser: Callable[..., list[PageResult]],
+) -> None:
+    # Stop OCR descendants too when the parent enforces the job deadline.
+    os.setsid()
+    tempfile.tempdir = str(source.parent)
+    payload: dict[str, object]
+    try:
+        with source.open("rb") as stream:
+            pages = parser(stream, ocr=ocr, ocr_dpi=dpi, min_chars=min_chars)
+    except OcrError:
+        payload = {"error": "ocr_error"}
+    except Exception:  # noqa: BLE001 - translate child failure at the process boundary
+        payload = {"error": "parse_error"}
+    else:
+        payload = {"pages": [asdict(page) for page in pages]}
+    result.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def extract_with_timeout(
+    stream: BinaryIO, ocr: OcrEngine | None, settings: Settings, hb: HeartbeatState
+) -> list[PageResult]:
+    deadline = time.monotonic() + settings.job_timeout_seconds
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "contract.pdf"
+        result = Path(directory) / "pages.json"
+        with source.open("wb") as local:
+            shutil.copyfileobj(stream, local)
+        child = multiprocessing.get_context("spawn").Process(
+            target=_parse_pdf,
+            args=(source, result, ocr, settings.ocr_dpi, settings.min_text_chars_per_page, extract_pdf),
+        )
+        child.start()
+        try:
+            while child.exitcode is None:
+                if hb.error is not None:
+                    raise hb.error
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise JobTimeoutError("timeout", "extraction took too long")
+                child.join(timeout=min(0.1, remaining))
+            if child.exitcode != 0 or not result.exists():
+                raise RuntimeError("PDF extraction process failed")
+        finally:
+            if child.is_alive() and child.pid is not None:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    child.kill()
+                child.join()
+            child.close()
+
+        payload = json.loads(result.read_text(encoding="utf-8"))
+        if payload.get("error") == "ocr_error":
+            raise OcrError("OCR failed during PDF extraction")
+        if "error" in payload:
+            raise RuntimeError("PDF parsing failed")
+        pages = payload["pages"]
+        for page in pages:
+            page["blocks"] = [Block(**block) for block in page["blocks"]]
+        return [PageResult(**page) for page in pages]
+
+
 def run_extract(
     db: Session, job: ClaimedJob, settings: Settings, storage: FileStorage, ocr: OcrEngine | None
 ) -> None:
@@ -60,35 +138,17 @@ def run_extract(
     stored = db.get(StoredFile, version.file_id)
     if stored is None:
         raise PermanentJobError("file_missing", "the original file is missing")
+    lock_own_job(db, job)
     version.status = "extracting"
     version.failure_reason = None
     db.commit()
-
-    started = time.monotonic()
-
-    def on_page(page_no: int, total: int, method: str | None) -> None:
-        if time.monotonic() - started > settings.job_timeout_seconds:
-            raise JobTimeoutError("timeout", "extraction took too long")
-        try:
-            heartbeat(db, job, "ocr" if method == "ocr" else "extracting", settings.job_lease_seconds)
-        except JobCancelledError as exc:
-            raise ExtractionCancelledError from exc
-        logger.info("job %s page %d/%d %s", job.id, page_no, total, method or "")
 
     with (
         storage.open(stored.object_key) as stream,
         heartbeat_loop(get_sessionmaker(), job, "extracting", settings.job_lease_seconds) as hb,
     ):
-        pages = extract_pdf(
-            stream,
-            ocr=ocr,
-            ocr_dpi=settings.ocr_dpi,
-            min_chars=settings.min_text_chars_per_page,
-            on_page=on_page,
-        )
+        pages = extract_with_timeout(stream, ocr, settings, hb)
     if hb.error is not None:
-        if isinstance(hb.error, JobCancelledError):
-            raise ExtractionCancelledError from hb.error
         raise hb.error
 
     if not any(page.blocks for page in pages):

@@ -2,37 +2,34 @@ import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'motion/react'
-import {
-  AlertCircle,
-  ArrowRight,
-  CheckCircle2,
-  Clock,
-  FileCheck2,
-  FileClock,
-  FileText,
-  FileWarning,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  UploadCloud,
-} from 'lucide-react'
+import { FileUp, Search } from 'lucide-react'
 
 import { useMe, type JobType } from '../api/auth'
 import { ApiError } from '../api/client'
 import { contractKeys, uploadContract, useContracts, type StatusGroup } from '../api/contracts'
 import { messageOf } from '../api/messages'
 import {
-  CREATION_JOB_TYPE_HINT,
   CREATION_JOB_TYPE_OPTIONS,
   DefaultJobTypeCheckbox,
   useSaveDefaultJobType,
 } from '../components/CreationJobType'
 import { Dialog } from '../components/Dialog'
 import { SelectField } from '../components/Field'
+import { Badge } from '@/components/ui/badge'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Card, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  CB_EXPO,
+  CorbelBadgePill,
+  CorbelKpiTile,
+  CorbelMiniRing,
+  useDocumentTheme,
+} from '@/components/ui/corbel-charts'
 import { EmptyState, LoadError, Loading, ProgressBar } from '../components/ui'
 import { STATUS_BADGE } from '../lib/contractStatus'
 import { formatFullDate, JOB_TYPE_SHORT, localDateOf } from '../lib/format'
 import { showToast } from '../lib/toast'
+import { cn } from '@/lib/utils'
 
 type Filter = StatusGroup | 'all'
 const FILTERS: Filter[] = ['all', 'needs_review', 'processing', 'ready', 'analyzed', 'failed']
@@ -49,45 +46,19 @@ const MAX_MB = 20
 
 type UploadState = { name: string; progress: number } | null
 
-function ContractKpi({
-  label,
-  value,
-  sub,
-  icon,
-  tone = 'default',
-  active = false,
-  onClick,
-}: {
-  label: string
-  value: string
-  sub: string
-  icon: React.ReactNode
-  tone?: 'default' | 'teal' | 'warn'
-  active?: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      className={`card kpi kpi-link kpi-button${tone !== 'default' ? ` kpi-tone-${tone}` : ''}${active ? ' is-kpi-active' : ''}`}
-      onClick={onClick}
-    >
-      <p className="kpi-label">
-        <span>{label}</span>
-        <span className="kpi-icon" aria-hidden="true">
-          {icon}
-        </span>
-      </p>
-      <p className="kpi-value">{value}</p>
-      <p className="kpi-sub">{sub}</p>
-    </button>
-  )
+function statusTone(status: string): 'good' | 'warn' | 'danger' | 'neutral' | 'ink' {
+  if (status === 'analyzed' || status === 'ready') return 'good'
+  if (status === 'needs_review') return 'warn'
+  if (status === 'failed') return 'danger'
+  if (status === 'processing') return 'ink'
+  return 'neutral'
 }
 
-/** 04 계약서 목록과 업로드 (Stitch ai_1 톤) */
+/** 04 계약서 목록과 업로드 — Tailwind + shadcn + Corbel Mono */
 export function ContractsPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const theme = useDocumentTheme()
   const [searchParams, setSearchParams] = useSearchParams()
   const filter = (FILTERS.find((f) => f === searchParams.get('group')) ?? 'all') as Filter
   const [search, setSearch] = useState(searchParams.get('q') ?? '')
@@ -111,7 +82,6 @@ export function ContractsPage() {
     setSearchParams(next, { replace: true })
   }
 
-  // 검색어 입력이 멈추면 조회
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 300)
     return () => clearTimeout(timer)
@@ -169,64 +139,82 @@ export function ContractsPage() {
   }
 
   const counts = contracts.data?.counts
+  const analyzedPct = counts && counts.all > 0 ? Math.round((counts.analyzed / counts.all) * 100) : 0
   const tabs = FILTERS.filter(
     (f) => f === 'all' || f === 'needs_review' || f === 'processing' || f === filter || (counts?.[f] ?? 0) > 0,
   ).map((f) => ({ value: f, label: FILTER_LABELS[f], count: counts?.[f] }))
 
   return (
-    <>
-      <div className="page-head">
+    <div className="cb cb-embedded flex flex-col gap-5" data-palette="mono" data-theme={theme} data-shadcn="">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="page-eyebrow">계약 · AI 검토</p>
-          <h1 className="page-title">계약서</h1>
-          <p className="page-desc">PDF 원문 확인부터 조건 확정, AI 독소조항 검토까지 한곳에서 처리하세요.</p>
+          <h1 className="text-[28px] font-bold leading-tight tracking-[-0.03em] text-[var(--cb-text)]">
+            계약서
+          </h1>
+          <p className="mt-1 text-[13px] text-[var(--cb-muted)]">
+            PDF를 올리면 핵심 조건과 주의 조항을 검토하고 바로 프로젝트로 연결할 수 있어요.
+          </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => inputRef.current?.click()}
-          disabled={!!upload}
-        >
-          <UploadCloud size={16} strokeWidth={2} aria-hidden="true" />
+        <Button variant="primary" onClick={() => inputRef.current?.click()} disabled={!!upload}>
+          <FileUp size={15} strokeWidth={2} aria-hidden="true" />
           <span>계약서 PDF 올리기</span>
-        </button>
+        </Button>
       </div>
 
-      <div className="kpi-grid">
-        <ContractKpi
-          label="전체 계약서"
-          value={counts ? `${counts.all}건` : '—'}
-          sub="보관 중인 계약 문서"
-          icon={<FileText size={17} strokeWidth={1.75} />}
-          active={filter === 'all'}
-          onClick={() => setFilter('all')}
-        />
-        <ContractKpi
-          label="조건 확인 필요"
-          value={counts ? `${counts.needs_review}건` : '—'}
-          sub="금액·납기·지급 조건 확정 대기"
-          icon={<AlertCircle size={17} strokeWidth={1.75} />}
-          tone={counts && counts.needs_review > 0 ? 'warn' : 'default'}
-          active={filter === 'needs_review'}
-          onClick={() => setFilter('needs_review')}
-        />
-        <ContractKpi
-          label="AI 검토 완료"
-          value={counts ? `${counts.analyzed}건` : '—'}
-          sub="위험 조항 분석 및 문구 준비"
-          icon={<Sparkles size={17} strokeWidth={1.75} />}
-          tone="teal"
-          active={filter === 'analyzed'}
-          onClick={() => setFilter('analyzed')}
-        />
-        <ContractKpi
-          label="확인 완료 · 처리 중"
-          value={counts ? `${counts.ready + counts.processing}건` : '—'}
-          sub={counts && counts.processing > 0 ? `추출·분석 진행 ${counts.processing}건` : '프로젝트 연결 가능'}
-          icon={counts && counts.processing > 0 ? <Clock size={17} strokeWidth={1.75} /> : <CheckCircle2 size={17} strokeWidth={1.75} />}
-          active={filter === 'ready' || filter === 'processing'}
-          onClick={() => setFilter(counts && counts.processing > 0 ? 'processing' : 'ready')}
-        />
+      {/* Corbel Mono 4 KPI Bento */}
+      <div className="@container">
+        <section aria-label="계약서 현황" className="grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4">
+          <CorbelKpiTile
+            index={0}
+            tone="sky"
+            label="전체 계약서"
+            valueText={counts ? `${counts.all}건` : '—'}
+            numericValue={counts?.all}
+            formatValue={(n) => `${Math.round(n)}건`}
+            subText={counts && counts.all > 0 ? `AI 검토율 ${analyzedPct}%` : 'PDF 업로드로 시작'}
+            active={filter === 'all'}
+            onClick={() => setFilter('all')}
+            visual={<CorbelMiniRing pct={analyzedPct} />}
+          />
+          <CorbelKpiTile
+            index={1}
+            tone="mint"
+            label="조건 확인 필요"
+            valueText={counts ? `${counts.needs_review}건` : '—'}
+            numericValue={counts?.needs_review}
+            formatValue={(n) => `${Math.round(n)}건`}
+            badge={
+              counts && counts.needs_review > 0 ? (
+                <CorbelBadgePill text="확인 대기" tone="warn" />
+              ) : undefined
+            }
+            subText="금액·납기·지급 조건 확정 대기"
+            active={filter === 'needs_review'}
+            onClick={() => setFilter('needs_review')}
+          />
+          <CorbelKpiTile
+            index={2}
+            tone="lemon"
+            label="AI 검토 완료"
+            valueText={counts ? `${counts.analyzed}건` : '—'}
+            numericValue={counts?.analyzed}
+            formatValue={(n) => `${Math.round(n)}건`}
+            badge={counts && counts.analyzed > 0 ? <CorbelBadgePill text="검토됨" tone="up" /> : undefined}
+            active={filter === 'analyzed'}
+            onClick={() => setFilter('analyzed')}
+          />
+          <CorbelKpiTile
+            index={3}
+            tone="coral"
+            label="확인 완료 · 처리 중"
+            valueText={counts ? `${counts.ready + counts.processing}건` : '—'}
+            numericValue={counts ? counts.ready + counts.processing : undefined}
+            formatValue={(n) => `${Math.round(n)}건`}
+            subText={counts && counts.processing > 0 ? `추출·분석 진행 ${counts.processing}건` : '프로젝트 연결 가능'}
+            active={filter === 'ready' || filter === 'processing'}
+            onClick={() => setFilter(counts && counts.processing > 0 ? 'processing' : 'ready')}
+          />
+        </section>
       </div>
 
       <input
@@ -241,9 +229,15 @@ export function ContractsPage() {
         }}
       />
 
+      {/* Corbel Dashed Dropzone */}
       <motion.section
-        className={`contract-upload-card${dragOver ? ' is-over' : ''}`}
-        animate={{ scale: dragOver ? 1.008 : 1 }}
+        className={cn(
+          'rounded-[22px] border border-dashed px-5 py-4 transition-colors',
+          dragOver
+            ? 'border-[var(--cb-text)] bg-[var(--cb-glass-3)]'
+            : 'border-[var(--cb-line-2)] bg-[var(--cb-glass)]',
+        )}
+        animate={{ scale: dragOver ? 1.006 : 1 }}
         transition={{ duration: 0.14 }}
         onDragOver={(e) => {
           e.preventDefault()
@@ -253,54 +247,36 @@ export function ContractsPage() {
         onDrop={onDrop}
         aria-label="계약서 업로드"
       >
-        <div className="contract-upload-main">
-          <div className="contract-upload-icon" aria-hidden="true">
-            <UploadCloud size={22} strokeWidth={1.8} />
-          </div>
-          <div className="contract-upload-copy">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="grid min-w-0 flex-1 gap-1">
             {upload ? (
               <>
-                <strong>{upload.name} 올리는 중…</strong>
+                <strong className="text-[13.5px] font-semibold text-[var(--cb-text)]">
+                  {upload.name} 올리는 중…
+                </strong>
                 <ProgressBar value={Math.round(upload.progress * 100)} label="업로드 진행률" />
               </>
             ) : (
               <>
-                <strong>계약서 PDF를 끌어 놓거나 파일을 선택하세요</strong>
-                <span className="muted small">
-                  텍스트 PDF와 스캔 PDF(OCR) 모두 지원 · 최대 {MAX_MB}MB, 50쪽
+                <strong className="text-[14px] font-semibold text-[var(--cb-text)]">
+                  계약서 PDF를 끌어 놓거나 파일을 선택하세요
+                </strong>
+                <span className="text-xs text-[var(--cb-faint)]">
+                  PDF 파일(스캔본 포함), 최대 {MAX_MB}MB · 50쪽
                 </span>
               </>
             )}
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => inputRef.current?.click()}
-            disabled={!!upload}
-          >
+          <Button variant="secondary" onClick={() => inputRef.current?.click()} disabled={!!upload}>
             파일 선택
-          </button>
-        </div>
-
-        <div className="contract-upload-foot">
-          <div className="contract-flow-pills" aria-label="계약서 검토 순서">
-            <span className="contract-flow-pill">1. PDF 업로드</span>
-            <ArrowRight size={12} strokeWidth={2} aria-hidden="true" />
-            <span className="contract-flow-pill">2. 금액·납기 확인</span>
-            <ArrowRight size={12} strokeWidth={2} aria-hidden="true" />
-            <span className="contract-flow-pill">3. AI 조항 검토 · 프로젝트 생성</span>
-          </div>
-          <span className="contract-privacy-note">
-            <ShieldCheck size={13} strokeWidth={2} aria-hidden="true" />
-            <span>비공개 저장 · 전송 전 개인정보 자동 마스킹</span>
-          </span>
+          </Button>
         </div>
       </motion.section>
 
       {pendingFile && (
         <Dialog
           open
-          title="계약서 업무 종류 선택"
+          title="계약서 검토 양식 선택"
           onClose={() => {
             if (!upload) {
               setUploadError(null)
@@ -309,9 +285,8 @@ export function ContractsPage() {
           }}
           footer={
             <>
-              <button
-                type="button"
-                className="btn btn-secondary"
+              <Button
+                variant="secondary"
                 disabled={!!upload}
                 onClick={() => {
                   setUploadError(null)
@@ -319,10 +294,10 @@ export function ContractsPage() {
                 }}
               >
                 취소
-              </button>
-              <button type="submit" form="contract-upload-job" className="btn btn-primary" disabled={!jobType || !!upload}>
+              </Button>
+              <Button type="submit" form="contract-upload-job" variant="primary" disabled={!jobType || !!upload}>
                 {upload ? '저장 중…' : '계약서 업로드'}
-              </button>
+              </Button>
             </>
           }
         >
@@ -336,11 +311,11 @@ export function ContractsPage() {
           >
             <p>{pendingFile.name}</p>
             <SelectField
-              label="직업군"
+              label="기본 검토 양식"
               options={CREATION_JOB_TYPE_OPTIONS}
               value={jobType}
               onChange={(e) => setJobType(e.target.value as JobType | '')}
-              hint={!jobType ? CREATION_JOB_TYPE_HINT : undefined}
+              hint="한 가지 양식으로 계약서를 검토해요. 디자인과 개발을 함께 맡았다면 프로젝트에서 작업마다 분류를 지정할 수 있어요."
               disabled={!!upload}
               required
               autoFocus
@@ -356,13 +331,18 @@ export function ContractsPage() {
         </Dialog>
       )}
       {uploadError && !pendingFile && (
-        <div className="alert alert-error" role="alert" style={{ marginBottom: 18 }}>
+        <div className="alert alert-error" role="alert">
           {uploadError}
         </div>
       )}
 
-      <div className="billing-filter-bar">
-        <div className="focus-segmented billing-status-tabs" role="tablist" aria-label="계약서 상태">
+      {/* Corbel Filter Tabs + Pill Search */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="inline-flex flex-wrap gap-1 rounded-full bg-[var(--cb-well)] p-[3px]"
+          role="tablist"
+          aria-label="계약서 상태"
+        >
           {tabs.map((tab) => {
             const active = filter === tab.value
             return (
@@ -371,47 +351,52 @@ export function ContractsPage() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                className={`focus-seg-btn${active ? ' is-active' : ''}`}
+                className={cn(
+                  'fh-btn-motion relative inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-semibold',
+                  active ? 'text-[var(--cb-text)]' : 'text-[var(--cb-muted)]',
+                )}
                 onClick={() => setFilter(tab.value)}
               >
                 {active && (
                   <motion.span
                     layoutId="contract-filter-bg"
-                    className="focus-seg-bg"
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className="absolute inset-0 rounded-full bg-[var(--cb-glass-3)] shadow-[0_2px_8px_rgba(0,0,0,0.08)]"
+                    transition={{ duration: 0.3, ease: CB_EXPO }}
                   />
                 )}
-                <span className="focus-seg-label">
-                  {tab.label}
-                  {tab.count !== undefined && <span className="focus-seg-count"> ({tab.count})</span>}
-                </span>
+                <span className="relative z-[1]">{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span className="relative z-[1] mono-num text-[11px] opacity-70">({tab.count})</span>
+                )}
               </button>
             )
           })}
         </div>
 
-        <div className="contract-search-wrap">
-          <Search size={15} strokeWidth={1.8} className="contract-search-icon" aria-hidden="true" />
+        <label className="relative min-w-[220px] flex-1 sm:max-w-[300px]">
+          <span className="visually-hidden">계약서 또는 거래처 검색</span>
+          <Search
+            size={15}
+            strokeWidth={1.8}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--cb-faint)]"
+            aria-hidden="true"
+          />
           <input
-            className="input contract-search-input"
+            className="h-9 w-full rounded-full border border-[var(--cb-line-2)] bg-[var(--cb-glass-2)] pl-9 pr-3.5 text-[13px] text-[var(--cb-text)] placeholder:text-[var(--cb-faint)] focus:border-[var(--cb-text)] focus:outline-none"
             type="search"
             placeholder="계약서 또는 거래처 검색"
             aria-label="계약서 또는 거래처 검색"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-        </div>
+        </label>
       </div>
 
-      <section className="card" aria-labelledby="contract-list-title">
-        <div className="card-head">
-          <h2 id="contract-list-title" className="card-title">
-            내 계약서
-          </h2>
-          <span className="muted small mono-num">
-            {contracts.data ? `${contracts.data.items.length}건 · 최근 업로드순` : '최근 업로드순'}
-          </span>
-        </div>
+      <Card aria-labelledby="contract-list-title">
+        <CardHeader>
+          <CardTitle id="contract-list-title">내 계약서</CardTitle>
+          {contracts.data && <Badge tone="neutral" className="mono-num">{contracts.data.items.length}건</Badge>}
+        </CardHeader>
 
         {contracts.isPending ? (
           <Loading />
@@ -420,16 +405,16 @@ export function ContractsPage() {
         ) : contracts.data.items.length === 0 ? (
           <EmptyState title={query ? '검색 결과가 없어요.' : '아직 올린 계약서가 없어요.'}>
             {!query && (
-              <button type="button" className="btn btn-secondary" onClick={() => inputRef.current?.click()}>
+              <Button variant="secondary" onClick={() => inputRef.current?.click()}>
                 첫 계약서 PDF 올리기
-              </button>
+              </Button>
             )}
           </EmptyState>
         ) : (
           <AnimatePresence mode="wait" initial={false}>
             <motion.ul
               key={`${filter}:${query}`}
-              className="contract-card-list"
+              className="m-0 grid list-none gap-2 p-0"
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
@@ -437,56 +422,48 @@ export function ContractsPage() {
             >
               {contracts.data.items.map((c) => {
                 const badge = STATUS_BADGE[c.status]
-                const iconTone =
-                  c.status === 'analyzed' || c.status === 'ready'
-                    ? 'is-ok'
-                    : c.status === 'failed' || c.status === 'needs_review'
-                      ? 'is-warn'
-                      : 'is-neutral'
                 return (
-                  <li key={c.id} className="contract-list-item">
-                    <Link to={`/contracts/${c.id}`} className="contract-item-main">
-                      <span className={`contract-doc-tile ${iconTone}`} aria-hidden="true">
-                        {c.status === 'analyzed' || c.status === 'ready' ? (
-                          <FileCheck2 size={18} strokeWidth={1.8} />
-                        ) : c.status === 'failed' || c.status === 'needs_review' ? (
-                          <FileWarning size={18} strokeWidth={1.8} />
-                        ) : (
-                          <FileClock size={18} strokeWidth={1.8} />
-                        )}
-                      </span>
-                      <div className="contract-item-info">
-                        <div className="contract-item-title-row">
-                          <strong className="contract-item-title">{c.title}</strong>
-                          {c.page_count !== null && <span className="contract-page-pill">{c.page_count}쪽</span>}
-                        </div>
-                        <p className="contract-item-meta">
-                          <span>{JOB_TYPE_SHORT[c.job_type]}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{c.client?.name ?? '거래처 미지정'}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="mono-num">{formatFullDate(localDateOf(c.uploaded_at))}</span>
-                        </p>
+                  <li
+                    key={c.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-glass-2)] px-4 py-3.5 transition-colors hover:bg-[var(--cb-glass-3)]"
+                  >
+                    <Link to={`/contracts/${c.id}`} className="min-w-0 flex-1 no-underline">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <strong className="truncate text-[14px] font-semibold text-[var(--cb-text)]">
+                          {c.title}
+                        </strong>
+                        {c.page_count !== null && <Badge tone="neutral">{c.page_count}쪽</Badge>}
                       </div>
+                      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-[var(--cb-faint)]">
+                        <span>{JOB_TYPE_SHORT[c.job_type]}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{c.client?.name ?? '거래처 미지정'}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="mono-num">{formatFullDate(localDateOf(c.uploaded_at))}</span>
+                      </p>
                     </Link>
 
-                    <div className="contract-item-actions">
-                      <span className={badge.className}>{badge.label}</span>
-                      {c.status === 'analyzed' && (
-                        <Link to={`/contracts/${c.id}/analysis`} className="focus-action-pill is-primary">
-                          AI 검토 결과
-                        </Link>
-                      )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={statusTone(c.status)}>{badge.label}</Badge>
                       {c.project_id ? (
-                        <Link to={`/projects/${c.project_id}`} className="focus-action-pill">
+                        <Link
+                          to={`/projects/${c.project_id}`}
+                          className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                        >
                           프로젝트 보기
                         </Link>
                       ) : c.status === 'ready' || c.status === 'analyzed' ? (
-                        <Link to={`/contracts/${c.id}/project`} className="focus-action-pill is-primary">
+                        <Link
+                          to={`/contracts/${c.id}/project`}
+                          className={buttonVariants({ variant: 'primary', size: 'sm' })}
+                        >
                           프로젝트 만들기
                         </Link>
                       ) : c.status === 'needs_review' ? (
-                        <Link to={`/contracts/${c.id}`} className="focus-action-pill is-warn">
+                        <Link
+                          to={`/contracts/${c.id}`}
+                          className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                        >
                           조건 확인
                         </Link>
                       ) : null}
@@ -497,7 +474,7 @@ export function ContractsPage() {
             </motion.ul>
           </AnimatePresence>
         )}
-      </section>
-    </>
+      </Card>
+    </div>
   )
 }

@@ -2,7 +2,7 @@
 
 import ipaddress
 import socket
-from typing import Literal
+from typing import Literal, NoReturn
 from urllib.parse import urlsplit
 
 from app.core.config import get_settings
@@ -24,7 +24,7 @@ class UnsafeApiBaseError(ValueError):
     """Raised when an LLM api_base URL fails SSRF safety validation."""
 
 
-def _reject(message: str, *, field: str, raise_app_error: bool) -> None:
+def _reject(message: str, *, field: str, raise_app_error: bool) -> NoReturn:
     if raise_app_error:
         raise AppError(422, "invalid_api_base", message, {"fields": [field]})
     raise UnsafeApiBaseError(message)
@@ -38,6 +38,8 @@ def _check_ip(
     field: str,
     raise_app_error: bool,
 ) -> None:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
     if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
         _reject(
             "link-local, multicast, or unspecified addresses are not allowed",
@@ -47,7 +49,7 @@ def _check_ip(
     if host_allowed:
         return
     if mode == "commercial":
-        if ip.is_private or ip.is_loopback or ip.is_reserved:
+        if not ip.is_global:
             _reject(
                 "private or loopback addresses are not allowed for commercial models",
                 field=field,
@@ -64,6 +66,26 @@ def _check_ip(
             )
 
 
+def is_loopback_destination(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        # Classify only the well-known name. Other DNS names can resolve elsewhere later.
+        if host != "localhost":
+            return False
+        try:
+            addresses = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        except socket.gaierror:
+            return False
+        return bool(addresses) and all(
+            ipaddress.ip_address(str(info[4][0]).split("%", 1)[0]).is_loopback for info in addresses
+        )
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_loopback
+
+
 def validate_api_base(
     url: str | None,
     *,
@@ -71,11 +93,20 @@ def validate_api_base(
     field: str = "api_base",
     raise_app_error: bool = True,
 ) -> str | None:
+    settings = get_settings()
+    local_development = settings.environment in ("local", "test")
     cleaned = (url or "").strip()
     if not cleaned:
+        # A saved override can be cleared, but shared inference must have an approved destination.
+        if mode == "local" and not local_development and not raise_app_error:
+            _reject("local inference host is not approved", field=field, raise_app_error=raise_app_error)
         return None
 
-    parsed = urlsplit(cleaned)
+    try:
+        parsed = urlsplit(cleaned)
+        port = parsed.port
+    except ValueError:
+        _reject("api_base must include a valid host and port", field=field, raise_app_error=raise_app_error)
     if parsed.scheme.lower() not in {"http", "https"}:
         _reject("api_base must use http or https", field=field, raise_app_error=raise_app_error)
     if parsed.username is not None or parsed.password is not None:
@@ -84,21 +115,32 @@ def validate_api_base(
         _reject("api_base must include a valid host", field=field, raise_app_error=raise_app_error)
 
     host = (parsed.hostname or "").lower().rstrip(".")
-    settings = get_settings()
     allowed_hosts = {h.strip().lower().rstrip(".") for h in settings.allowed_llm_hosts if h.strip()}
+    host_allowed = host in allowed_hosts
     if mode == "local" and settings.local_llm_api_base:
-        env_host = urlsplit(settings.local_llm_api_base.strip()).hostname
-        if env_host:
-            env_norm = env_host.lower().rstrip(".")
-            if env_norm not in _ALWAYS_BLOCKED_HOSTS and env_norm not in _INTERNAL_SERVICE_HOSTS:
-                allowed_hosts.add(env_norm)
+        try:
+            configured = urlsplit(settings.local_llm_api_base.strip())
+            configured_port = configured.port
+            if configured_port is None:
+                configured_port = 443 if configured.scheme == "https" else 80
+            effective_port = port if port is not None else (443 if parsed.scheme == "https" else 80)
+            configured_host = (configured.hostname or "").lower().rstrip(".")
+            host_allowed = host_allowed or (
+                host == configured_host
+                and effective_port == configured_port
+                and host not in _INTERNAL_SERVICE_HOSTS
+            )
+        except ValueError:
+            pass
 
     if host in _ALWAYS_BLOCKED_HOSTS:
         _reject("this host is not allowed", field=field, raise_app_error=raise_app_error)
 
-    host_allowed = host in allowed_hosts
     if host in _INTERNAL_SERVICE_HOSTS and not host_allowed:
         _reject("internal service hostnames are not allowed", field=field, raise_app_error=raise_app_error)
+
+    if mode == "local" and not local_development and not host_allowed:
+        _reject("local inference host is not approved", field=field, raise_app_error=raise_app_error)
 
     try:
         literal_ip = ipaddress.ip_address(host)
@@ -126,7 +168,9 @@ def validate_api_base(
     try:
         infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except socket.gaierror:
-        return cleaned
+        infos = []
+    if not infos and not local_host_allowed:
+        _reject("api_base host could not be resolved", field=field, raise_app_error=raise_app_error)
 
     for info in infos:
         addr_raw = str(info[4][0]).split("%", 1)[0]

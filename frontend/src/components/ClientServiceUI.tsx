@@ -1,4 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type FormEventHandler, type ReactNode } from 'react'
+import { Paperclip } from 'lucide-react'
+import { NativeSelect } from './ui/native-select'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { actionQueueKey } from '../api/clientService'
@@ -35,25 +37,33 @@ export function ActionForm({
   title,
   children,
   onSubmit,
+  onChange,
   label = '저장',
   className = '',
   showTitle = true,
+  submitDisabled = false,
+  successLabel = '처리되었습니다.',
 }: {
   title: string
   children: ReactNode
   onSubmit: (data: FormData) => Promise<unknown>
+  onChange?: FormEventHandler<HTMLFormElement>
   label?: string
   className?: string
   showTitle?: boolean
+  submitDisabled?: boolean
+  successLabel?: string
 }) {
+  const submitting = useRef(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [saved, setSaved] = useState(false)
   const qc = useQueryClient()
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (pending) return
+    if (submitting.current || submitDisabled) return
     const data = new FormData(e.currentTarget)
+    submitting.current = true
     setPending(true)
     setError(null)
     setSaved(false)
@@ -70,21 +80,61 @@ export function ActionForm({
     } catch (err) {
       setError(err)
     } finally {
+      submitting.current = false
       setPending(false)
     }
   }
   return (
-    <form className={`cs-form ${className}`} aria-label={title} aria-busy={pending} onSubmit={(e) => void submit(e)}>
+    <form className={`cs-form ${className}`} aria-label={title} aria-busy={pending} onChange={onChange} onSubmit={(e) => void submit(e)}>
       {showTitle && <h3>{title}</h3>}
       {children}
       <ErrorNotice error={error} />
       <div className="cs-actions">
-        <button className="btn btn-primary" disabled={pending} type="submit">
+        <button className="btn btn-primary" disabled={pending || submitDisabled} type="submit">
           {pending ? '처리 중…' : label}
         </button>
-        {saved && <span role="status">처리되었습니다.</span>}
+        {saved && successLabel && <span role="status">{successLabel}</span>}
       </div>
     </form>
+  )
+}
+
+export function ReferenceFilesInput({ selection }: { selection?: { files: File[]; onChange: (files: File[]) => void } }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [localFiles, setLocalFiles] = useState<File[]>([])
+  const files = selection?.files ?? localFiles
+  const setFiles = selection?.onChange ?? setLocalFiles
+  return (
+    <div className="grid gap-1.5">
+      <label className="fh-btn-motion inline-flex w-fit cursor-pointer items-center gap-2 rounded-full border border-[var(--cb-line)] px-3 py-2 text-sm font-medium focus-within:outline-2 focus-within:outline-offset-2">
+        <Paperclip size={16} aria-hidden="true" /> 파일 첨부
+        <input
+          ref={input}
+          type="file"
+          name="reference_files"
+          multiple
+          className="sr-only"
+          aria-label="참고 파일 첨부"
+          onChange={(event) => {
+            const chosen = Array.from(event.currentTarget.files ?? [])
+            if (selection) event.currentTarget.value = ''
+            setFiles(chosen)
+          }}
+        />
+      </label>
+      <span className="text-xs text-[var(--cb-muted)]">사진·PDF·문서 등 최대 10개</span>
+      {files.length > 0 && (
+        <>
+          <ul className="grid gap-1 text-sm">{files.map((file, index) => <li key={`${file.name}-${index}`}>{file.name}</li>)}</ul>
+          <button type="button" className="btn btn-secondary btn-sm justify-self-start" onClick={() => {
+            if (input.current) input.current.value = ''
+            setFiles([])
+          }}>
+            선택 비우기
+          </button>
+        </>
+      )}
+    </div>
   )
 }
 export function Input({
@@ -169,13 +219,13 @@ export function Select({
         {label}
         {required && ' *'}
       </span>
-      <select className="input" name={name} defaultValue={value} required={required}>
+      <NativeSelect name={name} defaultValue={value} required={required}>
         {options.map(([v, l]) => (
           <option key={v} value={v}>
             {l}
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </label>
   )
 }

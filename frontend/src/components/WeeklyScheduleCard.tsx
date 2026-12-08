@@ -12,17 +12,17 @@ import {
 } from 'lucide-react'
 
 import { useMe } from '../api/auth'
-import { api } from '../api/client'
-import { projectCalendarKey, saveProjectEvent, type EventOut as ProjectEvent } from '../api/projectCalendar'
+import { api, ApiError } from '../api/client'
+import { projectCalendarKey, type EventOut as ProjectEvent } from '../api/projectCalendar'
 import { keys, useProjects, type ProjectMilestone } from '../api/projects'
 import type { components } from '../api/schema'
+import { completeScheduleTask } from '../lib/actionSummary'
 import { projectCalendarDays } from '../lib/calendar'
 import { addDaysIso, formatMonthDay } from '../lib/format'
 import { showToast } from '../lib/toast'
-import { ActionForm, Area, Check as FormCheck, ErrorNotice, Input, str } from './ClientServiceUI'
 import { Dialog } from './Dialog'
-import { PersonalCalendar } from './PersonalCalendar'
-import { calendarLinks, ProjectCalendarFields } from './ProjectCalendarFields'
+import { PersonalCalendar, ScheduleEditor } from './PersonalCalendar'
+import { LoadError } from './ui'
 
 type PersonalEvent = components['schemas']['app__api__routes__personal_calendar__EventOut']
 type UpcomingTask = components['schemas']['UpcomingTask']
@@ -36,6 +36,7 @@ interface WeekEntry {
   title: string
   subtitle: string
   date: string
+  time?: string
   endsOn?: string
   href?: string
   isDone?: boolean
@@ -58,9 +59,9 @@ function parseIsoDay(iso: string): Date {
   return new Date(Date.UTC(y!, m! - 1, d!))
 }
 
-function weekStartSun(iso: string): string {
+export function weekStartMonday(iso: string): string {
   const dayOfWeek = parseIsoDay(iso).getUTCDay()
-  return addDaysIso(iso, -dayOfWeek)
+  return addDaysIso(iso, -((dayOfWeek + 6) % 7))
 }
 
 function formatDotDate(iso: string): string {
@@ -73,7 +74,15 @@ function formatSelectedHeading(iso: string): string {
 }
 
 /** Stitch _13 기반 7일 주간 일정 스트립 + 이전/다음 주 이동 + 인라인 일별 확인 + 전체 캘린더 모달 */
-export function WeeklyScheduleCard({ today }: { today: string }) {
+export function WeeklyScheduleCard({
+  today,
+  fullOpen,
+  onFullOpenChange,
+}: {
+  today: string
+  fullOpen: boolean
+  onFullOpenChange: (open: boolean) => void
+}) {
   const qc = useQueryClient()
   const me = useMe()
   const projects = useProjects('all')
@@ -81,13 +90,11 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
   const [weekAnchor, setWeekAnchor] = useState(today)
   const [selectedDate, setSelectedDate] = useState(today)
   const [filter, setFilter] = useState<WeekFilter>('all')
-  const [fullOpen, setFullOpen] = useState(false)
   const [editing, setEditing] = useState<PersonalEvent | 'new' | null>(null)
   const [addingDate, setAddingDate] = useState<string>(today)
-  const [addingProjectId, setAddingProjectId] = useState('')
-  const [busyId, setBusyId] = useState<string | null>(null)
+  const [updatePending, setUpdatePending] = useState(false)
 
-  const weekStart = weekStartSun(weekAnchor)
+  const weekStart = weekStartMonday(weekAnchor)
   const weekDays = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i)),
     [weekStart],
@@ -134,17 +141,13 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
     })),
   })
 
-  const loading =
-    personalQueries.some((q) => q.isPending) ||
-    projectEventQueries.some((q) => q.isPending) ||
-    deadlineQueries.some((q) => q.isPending) ||
-    milestoneQueries.some((q) => q.isPending)
-
-  const firstError =
-    personalQueries.find((q) => q.error)?.error ??
-    projectEventQueries.find((q) => q.error)?.error ??
-    deadlineQueries.find((q) => q.error)?.error ??
-    milestoneQueries.find((q) => q.error)?.error
+  const visibleQueries = [
+    ...(filter === 'all' || filter === 'personal' ? personalQueries : []),
+    ...(filter === 'all' || filter === 'project' ? [...projectEventQueries, ...milestoneQueries] : []),
+    ...(filter === 'all' || filter === 'deadline' ? deadlineQueries : []),
+  ]
+  const failed = visibleQueries.filter((query) => query.isError)
+  const loading = failed.length === 0 && visibleQueries.some((query) => query.isPending)
 
   const allEntries = useMemo<WeekEntry[]>(() => {
     const items: WeekEntry[] = []
@@ -214,8 +217,9 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
           id: key,
           category: 'personal',
           title: e.title,
-          subtitle: e.notes ? e.notes : '개인 일정 · 나만 보기',
+          subtitle: e.notes ? e.notes : '개인 일정',
           date: e.scheduled_on,
+          time: e.scheduled_time?.slice(0, 5),
           isDone: e.is_done,
           personalEvent: e,
         })
@@ -241,6 +245,9 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
         }
       }
     }
+    for (const entries of map.values()) {
+      entries.sort((a, b) => (a.time ?? '99:99').localeCompare(b.time ?? '99:99'))
+    }
     return map
   }, [filteredEntries, weekDays])
 
@@ -248,90 +255,67 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
   const selectedItems = entriesByDate.get(activeDate) ?? []
 
   const ownedProjectOptions = (projects.data?.items ?? []).filter((p) => p.status !== 'archived')
-  const editingEvent = editing && editing !== 'new' ? editing : null
-
-  const invalidateAllCalendars = async () => {
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ['personal-calendar'] }),
-      qc.invalidateQueries({ queryKey: projectCalendarKey }),
-      qc.invalidateQueries({ queryKey: keys.dashboard }),
-      qc.invalidateQueries({ queryKey: keys.projects }),
-    ])
+  const selectDate = (date: string) => {
+    setWeekAnchor(date)
+    setSelectedDate(date)
   }
 
   const shiftWeek = (deltaDays: number) => {
     const nextAnchor = addDaysIso(weekAnchor, deltaDays)
-    const nextStart = weekStartSun(nextAnchor)
+    const nextStart = weekStartMonday(nextAnchor)
     setWeekAnchor(nextAnchor)
     setSelectedDate(today >= nextStart && today <= addDaysIso(nextStart, 6) ? today : nextStart)
   }
 
-  const jumpToday = () => {
-    setWeekAnchor(today)
-    setSelectedDate(today)
-  }
-
-  const togglePersonalDone = async (ev: PersonalEvent) => {
-    const nextDone = !ev.is_done
-    setBusyId(`pers:${ev.id}`)
+  const setPersonalDone = async (event: PersonalEvent, isDone: boolean, failureMessage: string) => {
+    const refresh = () => qc.invalidateQueries({ queryKey: ['personal-calendar'] })
     try {
-      const updated = await api<PersonalEvent>('PUT', `/personal-calendar/${ev.id}`, {
-        title: ev.title,
-        notes: ev.notes,
-        scheduled_on: ev.scheduled_on,
-        is_done: nextDone,
-        version: ev.updated_at,
+      const updated = await api<PersonalEvent>('PUT', `/personal-calendar/${event.id}`, {
+        title: event.title,
+        notes: event.notes,
+        scheduled_on: event.scheduled_on,
+        scheduled_time: event.scheduled_time,
+        is_done: isDone,
+        version: event.updated_at,
       })
-      await invalidateAllCalendars()
-      showToast(nextDone ? `«${ev.title}» 일정을 완료했어요.` : `«${ev.title}» 완료를 취소했어요.`, {
-        action: {
-          label: '되돌리기',
-          onClick: () => {
-            void api('PUT', `/personal-calendar/${ev.id}`, {
-              title: updated.title,
-              notes: updated.notes,
-              scheduled_on: updated.scheduled_on,
-              is_done: !nextDone,
-              version: updated.updated_at,
-            }).then(() => invalidateAllCalendars())
-          },
-        },
-      })
-    } finally {
-      setBusyId(null)
+      await refresh()
+      return updated
+    } catch (error) {
+      const conflict = error instanceof ApiError && error.status === 409
+      showToast(`${failureMessage} ${conflict ? '변경된 내용을 다시 불러올게요.' : '다시 시도해 주세요.'}`, { tone: 'warning' })
+      if (conflict) await refresh()
     }
   }
 
-  const completeDeadlineTask = async (entry: WeekEntry) => {
-    if (!entry.taskId || !entry.projectId) return
-    setBusyId(entry.id)
+  const togglePersonalDone = async (event: PersonalEvent) => {
+    if (updatePending) return
+    setUpdatePending(true)
     try {
-      await api('POST', `/tasks/${entry.taskId}/move`, { status: 'done', index: 0 })
-      await Promise.all([
-        invalidateAllCalendars(),
-        qc.invalidateQueries({ queryKey: keys.tasks(entry.projectId) }),
-      ])
-      showToast(`«${entry.title}» 작업을 완료했어요.`, {
+      const updated = await setPersonalDone(event, !event.is_done, '일정의 완료 상태를 바꾸지 못했어요.')
+      if (!updated) return
+      showToast(updated.is_done ? `«${event.title}» 일정을 완료했어요.` : `«${event.title}» 완료를 취소했어요.`, {
         action: {
           label: '되돌리기',
-          onClick: () => {
-            void api('POST', `/tasks/${entry.taskId}/move`, { status: 'todo', index: 0 }).then(() =>
-              Promise.all([
-                invalidateAllCalendars(),
-                qc.invalidateQueries({ queryKey: keys.tasks(entry.projectId!) }),
-              ]),
-            )
-          },
+          onClick: () => void setPersonalDone(updated, event.is_done, '일정의 완료 상태를 되돌리지 못했어요.'),
         },
       })
     } finally {
-      setBusyId(null)
+      setUpdatePending(false)
+    }
+  }
+
+  const completeDeadlineTask = async ({ taskId, projectId, title }: WeekEntry) => {
+    if (!taskId || !projectId || updatePending) return
+    setUpdatePending(true)
+    try {
+      await completeScheduleTask(qc, { taskId, projectId }, title)
+    } finally {
+      setUpdatePending(false)
     }
   }
 
   const openAddDrawer = (date: string) => {
     setAddingDate(date)
-    setAddingProjectId('')
     setEditing('new')
   }
 
@@ -343,7 +327,7 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
             {isCurrentWeek ? '이번 주 일정' : '주간 일정'}
           </h2>
           <span className="weekly-range">
-            {formatDotDate(weekStart)} - {formatDotDate(weekEnd)}
+            {formatDotDate(weekStart)} ~ {formatDotDate(weekEnd)}
           </span>
         </div>
 
@@ -359,7 +343,7 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
           <button
             type="button"
             className={`weekly-nav-today${isCurrentWeek ? ' is-current' : ''}`}
-            onClick={jumpToday}
+            onClick={() => selectDate(today)}
           >
             오늘
           </button>
@@ -391,7 +375,7 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
                   <motion.span
                     layoutId="weekly-filter-indicator"
                     className="weekly-filter-bg"
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    transition={{ duration: 0.15, ease: 'easeOut' }}
                   />
                 )}
                 <span className="weekly-filter-label">{f.label}</span>
@@ -403,17 +387,20 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
         <button
           type="button"
           className="btn btn-secondary btn-sm weekly-full-btn"
-          onClick={() => setFullOpen(true)}
+          onClick={() => onFullOpenChange(true)}
         >
           <CalendarDays size={15} strokeWidth={1.75} aria-hidden="true" />
           <span>전체 캘린더</span>
         </button>
       </div>
 
-      {Boolean(firstError) && <ErrorNotice error={firstError} />}
+      {failed.length > 0 && (
+        <LoadError error={failed[0]?.error} onRetry={() => void Promise.all(failed.map((query) => query.refetch()))} />
+      )}
 
       <div className="weekly-grid" role="grid" aria-label="주간 일정">
         {weekDays.map((day, idx) => {
+          const weekday = (idx + 1) % 7
           const dayItems = entriesByDate.get(day) ?? []
           const isToday = day === today
           const isSelected = day === activeDate
@@ -421,10 +408,10 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
           return (
             <div key={day} className="weekly-col">
               <span
-                className={`weekly-dow${idx === 0 ? ' is-sun' : idx === 6 ? ' is-sat' : ''}`}
+                className={`weekly-dow${weekday === 0 ? ' is-sun' : weekday === 6 ? ' is-sat' : ''}`}
                 aria-hidden="true"
               >
-                {WEEKDAYS[idx]}
+                {WEEKDAYS[weekday]}
               </span>
               <button
                 type="button"
@@ -489,21 +476,20 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
             </button>
           </div>
 
-          {selectedItems.length === 0 ? (
-            <p className="weekly-focus-empty">
-              선택한 날짜에 등록된 일정이 없어요. 오른쪽 버튼으로 개인·업무 일정을 바로 추가할 수 있어요.
-            </p>
-          ) : (
+          {loading && <p className="weekly-focus-empty" role="status">일정을 불러오는 중이에요.</p>}
+          {selectedItems.length === 0 && !loading && failed.length === 0 && (
+            <p className="weekly-focus-empty">선택한 날짜에 일정이 없어요.</p>
+          )}
+          {selectedItems.length > 0 && (
             <ul className="weekly-focus-list">
               {selectedItems.map((item) => {
-                const isBusy = busyId === item.id
                 return (
                   <li key={item.id} className={`weekly-focus-item${item.isDone ? ' is-done' : ''}`}>
                     {item.personalEvent ? (
                       <button
                         type="button"
                         className={`weekly-check-btn${item.isDone ? ' is-checked' : ''}`}
-                        disabled={isBusy}
+                        disabled={updatePending}
                         aria-label={item.isDone ? `${item.title} 완료 취소` : `${item.title} 완료 처리`}
                         onClick={() => void togglePersonalDone(item.personalEvent!)}
                       >
@@ -513,24 +499,22 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
                       <button
                         type="button"
                         className="weekly-check-btn"
-                        disabled={isBusy}
+                        disabled={updatePending}
                         aria-label={`${item.title} 작업 완료 처리`}
                         onClick={() => void completeDeadlineTask(item)}
                       />
-                    ) : (
-                      <span className={`weekly-dot weekly-dot-${item.category}`} aria-hidden="true" />
-                    )}
+                    ) : null}
 
                     <div className="weekly-focus-body">
                       {item.href ? (
                         <Link to={item.href} className="weekly-focus-link">
                           <span className="weekly-focus-title">{item.title}</span>
-                          <span className="weekly-focus-sub">{item.subtitle}</span>
+                          <span className="weekly-focus-sub">{item.time ? `${item.time} · ` : ''}{item.subtitle}</span>
                         </Link>
                       ) : (
                         <div className="weekly-focus-link">
                           <span className="weekly-focus-title">{item.title}</span>
-                          <span className="weekly-focus-sub">{item.subtitle}</span>
+                          <span className="weekly-focus-sub">{item.time ? `${item.time} · ` : ''}{item.subtitle}</span>
                         </div>
                       )}
                     </div>
@@ -557,131 +541,23 @@ export function WeeklyScheduleCard({ today }: { today: string }) {
         </motion.div>
       </AnimatePresence>
 
-      <footer className="weekly-footer">
-        <div className="weekly-legend">
-          <span className="weekly-legend-item">
-            <span className="weekly-dot weekly-dot-deadline" aria-hidden="true" />
-            작업 마감
-          </span>
-          <span className="weekly-legend-item">
-            <span className="weekly-dot weekly-dot-project" aria-hidden="true" />
-            프로젝트
-          </span>
-          <span className="weekly-legend-item">
-            <span className="weekly-dot weekly-dot-personal" aria-hidden="true" />
-            개인
-          </span>
-        </div>
-        <span className="weekly-hint">날짜를 눌러 바로 관리하거나 전체 캘린더를 열어 보세요</span>
-      </footer>
-
       {fullOpen && (
-        <Dialog open wide title="전체 일정 · 마감 달력" onClose={() => setFullOpen(false)}>
-          <PersonalCalendar today={today} />
+        <Dialog open wide title="전체 일정 · 마감 달력" onClose={() => onFullOpenChange(false)}>
+          <PersonalCalendar today={today} initialDate={activeDate} onSelectDate={selectDate} />
         </Dialog>
       )}
 
       {editing && (
-        <Dialog
-          open
-          guardUnsaved
-          variant="drawer"
-          title={editingEvent ? '일정 수정' : '새 일정 추가'}
+        <ScheduleEditor
+          event={editing === 'new' ? null : editing}
+          date={addingDate}
+          projects={ownedProjectOptions}
           onClose={() => setEditing(null)}
-        >
-          <ActionForm
-            title={editingEvent ? '일정 수정' : '새 일정'}
-            label="일정 저장"
-            onSubmit={async (d) => {
-              const projectId = str(d, 'project_id')
-              if (!editingEvent && projectId) {
-                const date = str(d, 'scheduled_on')
-                const startsAt = new Date(`${date}T${str(d, 'start_time')}:00+09:00`)
-                const endsAt = new Date(`${date}T${str(d, 'end_time')}:00+09:00`)
-                await saveProjectEvent(projectId, {
-                  title: str(d, 'title'),
-                  notes: str(d, 'notes'),
-                  starts_at: startsAt.toISOString(),
-                  ends_at: endsAt.toISOString(),
-                  ...calendarLinks(d),
-                })
-                await invalidateAllCalendars()
-                setWeekAnchor(date)
-                setSelectedDate(date)
-                setEditing(null)
-                showToast('프로젝트 일정을 달력에 등록했어요.')
-                return
-              }
-              const body = {
-                title: str(d, 'title'),
-                notes: str(d, 'notes'),
-                scheduled_on: str(d, 'scheduled_on'),
-                is_done: d.has('is_done'),
-              }
-              await api(
-                editingEvent ? 'PUT' : 'POST',
-                editingEvent ? `/personal-calendar/${editingEvent.id}` : '/personal-calendar',
-                editingEvent ? { ...body, version: editingEvent.updated_at } : body,
-              )
-              await invalidateAllCalendars()
-              setWeekAnchor(body.scheduled_on)
-              setSelectedDate(body.scheduled_on)
-              setEditing(null)
-              showToast(editingEvent ? '일정을 수정했어요.' : '새 일정을 달력에 추가했어요.')
-            }}
-          >
-            {!editingEvent && (
-              <label className="cs-field">
-                <span>일정 종류</span>
-                <select
-                  className="input"
-                  name="project_id"
-                  value={addingProjectId}
-                  onChange={(e) => setAddingProjectId(e.target.value)}
-                >
-                  <option value="">개인 · 나만 보기</option>
-                  {ownedProjectOptions.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      업무 · {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <Input label="일정 제목" name="title" value={editingEvent?.title} required />
-            <Input
-              label="날짜"
-              name="scheduled_on"
-              type="date"
-              value={editingEvent?.scheduled_on ?? addingDate}
-              required
-            />
-            {!editingEvent && addingProjectId && (
-              <>
-                <Input label="시작" name="start_time" type="time" value="10:00" required />
-                <Input label="종료" name="end_time" type="time" value="11:00" required />
-                <ProjectCalendarFields key={addingProjectId} projectId={addingProjectId} />
-              </>
-            )}
-            <Area label="메모" name="notes" value={editingEvent?.notes} />
-            {editingEvent && <FormCheck label="완료한 일정" name="is_done" checked={editingEvent.is_done} />}
-            <p className="field-hint">업무 일정은 고객 공유를 켜면 상대방 확인 후 함께 확정됩니다.</p>
-          </ActionForm>
-          {editingEvent && (
-            <ActionForm
-              title="일정 삭제"
-              label="달력에서 삭제"
-              onSubmit={async () => {
-                await api('DELETE', `/personal-calendar/${editingEvent.id}`)
-                await invalidateAllCalendars()
-                setEditing(null)
-                showToast('일정을 달력에서 삭제했어요.', { tone: 'info' })
-              }}
-            >
-              <p className="field-hint">달력에서 이 일정을 삭제합니다.</p>
-            </ActionForm>
-          )}
-        </Dialog>
+          onSaved={(date, projectId) => {
+            selectDate(date)
+            if (filter !== 'all' && filter !== (projectId ? 'project' : 'personal')) setFilter('all')
+          }}
+        />
       )}
     </section>
   )

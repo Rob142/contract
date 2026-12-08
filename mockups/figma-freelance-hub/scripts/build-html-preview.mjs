@@ -476,6 +476,7 @@ function renderBlock(b) {
         '<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row">'
         + (c.jobBadge ? renderBadge(c.jobBadge, 'secondary') : '') + (c.statusBadge ? renderBadge(c.statusBadge.text, c.statusBadge.tone) : '')
         + '</div><strong style="font-size:15px">' + esc(c.title) + '</strong><div style="font-size:12px;color:var(--ink-muted)">' + esc(c.client) + '</div>'
+        + (typeof c.photoCount === 'number' ? '<div style="font-size:12px;color:var(--ink-muted)">업로드한 사진 ' + c.photoCount + '/5장' + (c.photoCount < 5 ? ' · 공개 전' : ' · 공개 기준 충족') + '</div>' : '')
         + '<div class="between mono" style="font-size:12px"><strong>' + esc(c.amount) + '</strong><span style="color:var(--ink-muted)">' + esc(c.due) + '</span></div>'
         + '<div class="row" style="margin-top:auto">'
         + (c.footerAction ? renderBtn(c.footerAction.label, 'primary', { target: c.footerAction.target }) : '')
@@ -514,7 +515,10 @@ function renderBlock(b) {
     case 'publicPortfolio':
       return '<div class="card" style="padding:32px"><div class="row">' + b.badges.map(x => renderBadge(x, 'success')).join('') + '</div>'
         + '<h2 style="margin:12px 0 4px">' + esc(b.projectTitle) + '</h2><div style="font-size:13px;color:var(--ink-muted);margin-bottom:14px">' + esc(b.freelancer) + ' · ' + esc(b.period) + '</div>'
-        + '<p style="margin-bottom:14px">' + esc(b.summary) + '</p><div class="row" style="margin-bottom:16px">' + b.deliverables.map(d => renderBadge(d, 'info')).join('') + '</div>'
+        + '<p style="margin-bottom:14px">' + esc(b.summary) + '</p>'
+        + '<strong style="display:block;margin-bottom:8px">작업 사진 ' + b.photos.length + '장</strong>'
+        + '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:16px">' + b.photos.map((photo, index) => '<div role="img" aria-label="작업 사진 ' + (index + 1) + ': ' + esc(photo) + '" style="min-height:104px;padding:10px;background:var(--surface-mid);border:1px solid var(--border);border-radius:8px;display:flex;align-items:flex-end;font-size:11px;overflow-wrap:anywhere">' + esc(photo) + '</div>').join('') + '</div>'
+        + '<div class="row" style="margin-bottom:16px">' + b.deliverables.map(d => renderBadge(d, 'info')).join('') + '</div>'
         + '<div style="padding:16px;border-radius:10px;background:var(--surface-low);border-left:3px solid var(--secondary);font-size:13px">' + esc(b.clientQuote) + '</div></div>';
 
     case 'twoCol': {

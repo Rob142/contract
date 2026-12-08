@@ -61,10 +61,12 @@ from app.services.contracts import (
     get_owned_contract,
     get_project_link,
     job_out,
+    suggest_contract_tasks,
     summary_select,
     to_summary,
 )
 from app.services.deal_engine import project_initial_scope_from_contract
+from app.services.invoices import issued_quote_base_items
 from app.services.payment_terms import parse_payment_terms
 from app.services.projects import ensure_contract_detachable, get_owned_client, get_owned_project
 from app.services.projects import get_detail as get_project_detail
@@ -395,8 +397,24 @@ def retry_extract(
     contract_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> UploadResult:
     """추출에 실패했거나 취소된 버전을 다시 처리한다."""
-    _, version, _ = get_owned_contract(db, user.id, contract_id)
-    db.execute(select(ContractVersion).where(ContractVersion.id == version.id).with_for_update())
+    _, latest, _ = get_owned_contract(db, user.id, contract_id, lock=True)
+    version = db.scalar(
+        select(ContractVersion)
+        .where(ContractVersion.id == latest.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if version is None:
+        raise not_found("contract_version")
+    active_extract = db.scalar(
+        select(exists().where(
+            AnalysisJob.contract_version_id == version.id,
+            AnalysisJob.kind == "extract",
+            AnalysisJob.status.in_(ACTIVE_JOB_STATUSES),
+        ))
+    )
+    if active_extract:
+        raise conflict("contract_busy", "an extraction is already running for this version")
     if version.status != "failed":
         raise conflict("contract_not_failed", "only failed extractions can be retried")
     version.status = "uploaded"
@@ -416,8 +434,7 @@ def delete_contract(
     storage: FileStorage = Depends(get_storage),
 ) -> None:
     """실행 중 작업이 있거나 프로젝트에 연결된 계약은 지우지 않는다 (설계서 9장)."""
-    contract, _, _ = get_owned_contract(db, user.id, contract_id)
-    db.execute(select(Contract).where(Contract.id == contract.id).with_for_update())
+    contract, _, _ = get_owned_contract(db, user.id, contract_id, lock=True)
     versions = list(
         db.execute(select(ContractVersion).where(ContractVersion.contract_id == contract.id)).scalars()
     )
@@ -470,8 +487,7 @@ def delete_contract_version(
     프로젝트에 반영한 버전, 처리 중인 버전, 하나뿐인 버전(v1)은 지우지 않는다.
     version_no를 받는 이유: 다른 탭에서 새 버전이 올라온 뒤 엉뚱한 버전을 지우지 않도록.
     """
-    contract, _, _ = get_owned_contract(db, user.id, contract_id)
-    db.execute(select(Contract).where(Contract.id == contract.id).with_for_update())
+    contract, _, _ = get_owned_contract(db, user.id, contract_id, lock=True)
     versions = list(
         db.execute(
             select(ContractVersion)
@@ -530,10 +546,7 @@ def _linked_project(db: Session, contract_id: UUID) -> UUID | None:
 def project_draft(
     contract_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> ProjectDraft:
-    """확인을 마친 계약 조건으로 프로젝트 초안을 만든다 (저장하지 않음).
-
-    작업 초안 추정은 AI 분석 단계에서 붙인다. 지금은 비워 두고 사용자가 직접 추가한다.
-    """
+    """확인한 계약 조건과 원문에 명시된 작업 후보로 프로젝트 초안을 만든다."""
     contract, version, _ = get_owned_contract(db, user.id, contract_id)
     if version.status not in ("ready", "analyzed"):
         raise conflict("contract_not_confirmed", "confirm the contract fields first")
@@ -567,7 +580,7 @@ def project_draft(
         contract_amount=amount,
         payment_terms_text=values.get("payment_terms"),
         payment_terms=drafts,
-        tasks=[],
+        tasks=suggest_contract_tasks(db, version.id),
         linked_project_id=_linked_project(db, contract.id),
     )
 
@@ -618,6 +631,11 @@ def create_project_from_contract(
                 ensure_contract_detachable(db, existing.contract_version_id)
             if existing.status == "archived":
                 raise conflict("project_archived", "restore the project before linking a contract")
+            quote_billed = sum((amount for amount, _ in issued_quote_base_items(db, existing)), Decimal(0))
+            if quote_billed > body.contract_amount:
+                raise AppError(
+                    422, "amount_below_billed", "the contract amount is below issued quote billing"
+                )
 
         if body.client_id is not None:
             client = get_owned_client(db, user.id, body.client_id)
@@ -701,9 +719,11 @@ def create_project_from_contract(
         included = confirmed_revision_count(db, version.id)
         if body.replace_contract and replaced_version is not None:
             project.included_revisions = included
+            project.revision_policy = "rounds" if included is not None else "unspecified"
             recompute_over_limit(db, project)
         elif included is not None and project.included_revisions is None:
             project.included_revisions = included
+            project.revision_policy = "rounds"
             recompute_over_limit(db, project)
         created_tasks: list[Task] = []
         for position, task in enumerate(body.tasks, start=first_position):

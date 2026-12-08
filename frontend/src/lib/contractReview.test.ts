@@ -5,6 +5,7 @@ import {
   contractReviewKey,
   contractReviewPhase,
   getContractReviewBlockers,
+  paymentRatioError,
   STAGE_OPTIONS,
   splitContractTerms,
 } from './contractReview'
@@ -219,5 +220,15 @@ describe('decimal won normalization compatibility', () => {
         termsChecked: true,
       }),
     ).toEqual([])
+  })
+})
+
+describe('지급 비율의 하이픈', () => {
+  it.each(['선금 - 계약 체결 후 50%', '선금 - 50%'])('%s의 구분 하이픈을 허용한다', (deposit) => {
+    expect(paymentRatioError(`${deposit}, 잔금 50%`)).toBeUndefined()
+  })
+
+  it('숫자에 붙은 마이너스 기호를 음수로 처리한다', () => {
+    expect(paymentRatioError('선금 -20%, 잔금 120%')).toContain('0%보다 커야')
   })
 })

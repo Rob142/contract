@@ -47,12 +47,15 @@ def test_project_calendar_shared_without_exposing_personal_events_or_internal_fi
     assert "hourly_rate" not in tasks[0] and "checklist" not in tasks[0]
     assert "Secret errand" not in response.text and "Private personal note" not in response.text
     assert a.get(CAL + "?month=2026-11").json() == []
-    # Even an explicit empty optional-publication list cannot hide a project calendar date.
+    # Once the owner sets a publication list, dates no longer imply visibility.
     assert f.put(P + f"/projects/{pid}/published-tasks", json=dict(task_ids=[])).status_code == 200
-    assert a.get(P + f"/projects/{pid}").json()["tasks"][0]["id"] == task["id"]
-    f.patch(f"/api/v1/tasks/{task['id']}", json=dict(due_date="2026-12-01"))
-    assert a.get(P + f"/projects/{pid}").json()["tasks"][0]["due_date"] == "2026-12-01"
-    f.patch(f"/api/v1/tasks/{internal['id']}", json=dict(due_date="2026-12-02"))
-    assert len(a.get(P + f"/projects/{pid}").json()["tasks"]) == 2
+    assert a.get(P + f"/projects/{pid}").json()["tasks"] == []
+    assert f.patch(f"/api/v1/tasks/{task['id']}", json=dict(due_date="2026-12-01")).status_code == 200
+    assert f.patch(f"/api/v1/tasks/{internal['id']}", json=dict(due_date="2026-12-02")).status_code == 200
+    assert a.get(P + f"/projects/{pid}").json()["tasks"] == []
+    republished = f.put(P + f"/projects/{pid}/published-tasks", json=dict(task_ids=[task["id"]]))
+    assert republished.status_code == 200, republished.text
+    visible = a.get(P + f"/projects/{pid}").json()["tasks"]
+    assert [(t["id"], t["due_date"]) for t in visible] == [(task["id"], "2026-12-01")]
     outsider, _ = actor(client, "calendar-outsider@example.com")
     assert outsider.get(P + f"/projects/{pid}").status_code == 404

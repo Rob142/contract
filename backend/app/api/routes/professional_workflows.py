@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.clock import now_utc
-from app.core.errors import AppError, not_found
+from app.core.errors import AppError, conflict, not_found
 from app.db.models import (
     Attachment,
     BillingEntitlement,
@@ -29,9 +29,22 @@ from app.db.models import (
     User,
 )
 from app.db.session import get_db
-from app.services.client_service import project_access, project_grant
-from app.services.deal_engine import active_scope, ensure_baseline_scope, has_project_permission
-from app.services.invoices import to_won
+from app.services.client_service import (
+    client_can_see_task,
+    lock_project_access,
+    project_access,
+    project_grant,
+)
+from app.services.deal_engine import (
+    active_scope,
+    allocated_by_entitlement,
+    checked_project_amount,
+    ensure_baseline_scope,
+    has_project_permission,
+    projected_record_amounts,
+    require_work_open,
+)
+from app.services.invoices import allocated_by_extra_quote, require_billing_open
 
 router = APIRouter(prefix="/client-service/projects", tags=["professional-workflows"])
 KINDS = {
@@ -258,7 +271,7 @@ def validate(db: Session, pid: UUID, body: RecordIn) -> None:
         raise not_found("shared material")
     if data.get("task_id"):
         task = db.get(Task, UUID(data["task_id"]))
-        if task is None or not task.client_visible:
+        if task is None or not client_can_see_task(db, task):
             raise not_found("shared task")
     for key in ("lesson_id", "related_id"):
         if data.get(key):
@@ -308,6 +321,8 @@ def validate(db: Session, pid: UUID, body: RecordIn) -> None:
             if availability.tzinfo is None:
                 invalid("접속 가능 시간에는 시간대가 필요합니다.")
     if body.kind == "handover":
+        if data.get("obligation_id", "").strip():
+            _handover_obligation(db, pid, data)
         for val in data.values():
             low = val.lower()
             if any(tok in low for tok in ("password=", "secret=", "sk-", "ghp_", "akia")):
@@ -346,230 +361,137 @@ def validate(db: Session, pid: UUID, body: RecordIn) -> None:
             data["requires_cost_approval"] = "false"
 
 
-def _sync_interpreter_overtime_entitlements(
-    db: Session,
-    project: Project,
-    record: ProfessionalRecord,
-    verifier: User,
-) -> None:
-    """Stage 2 (R8 -> R9): Project verified interpreter overtime into entitlements & over-cap proposal."""
-    sv = ensure_baseline_scope(db, project, project.owner_id)
-    within_raw = record.payload.get("within_cap_amount") or record.payload.get("extra_amount") or "0"
-    within_amt = to_won(Decimal(within_raw))
-    over_amt = to_won(Decimal(record.payload.get("over_cap_amount") or "0"))
-
-    if within_amt > 0:
-        existing_within = db.scalar(
-            select(BillingEntitlement).where(
-                BillingEntitlement.professional_record_id == record.id,
-                BillingEntitlement.change_proposal_id.is_(None),
+def _sync_record_billing(db: Session, project: Project, record: ProfessionalRecord) -> None:
+    if record.kind not in ("interpreter_session", "delivery_log", "advisory"):
+        return
+    data = record.payload
+    raw_within, raw_over = projected_record_amounts(record)
+    within, over = checked_project_amount(raw_within), checked_project_amount(raw_over)
+    kind = "interpreter_overtime" if record.kind == "interpreter_session" else "advisory_overage"
+    proposal = db.scalar(
+        select(ChangeProposal).where(
+            ChangeProposal.project_id == project.id,
+            ChangeProposal.source_kind == kind,
+            ChangeProposal.source_id == record.id,
+            ChangeProposal.status.in_(("proposed", "accepted")),
+        ).order_by(ChangeProposal.seq.desc()).limit(1)
+    )
+    rights = list(db.scalars(select(BillingEntitlement).where(
+        BillingEntitlement.project_id == project.id,
+        BillingEntitlement.professional_record_id == record.id,
+    )))
+    if proposal is not None and proposal.status == "accepted":
+        # Legacy advisory projections were linked through the proposal only.
+        for right in db.scalars(select(BillingEntitlement).where(
+            BillingEntitlement.change_proposal_id == proposal.id,
+            BillingEntitlement.professional_record_id.is_(None),
+        )):
+            right.professional_record_id = record.id
+            rights.append(right)
+        if over > proposal.amount_delta:
+            raise conflict(
+                "new_cost_agreement_required", "합의한 추가 비용을 넘는 금액은 새 합의가 필요합니다."
             )
+    issued = allocated_by_entitlement(db, [right.id for right in rights], ("issued",))
+    verified = record.state in ("verified", "accepted")
+    for right in rights:
+        amount = over if proposal is not None and right.change_proposal_id == proposal.id else (
+            within if right.change_proposal_id is None else Decimal(0)
         )
-        if existing_within is None:
-            next_seq = (
-                int(
-                    db.scalar(
-                        select(func.max(BillingEntitlement.seq)).where(
-                            BillingEntitlement.project_id == project.id
-                        )
-                    )
-                    or 0
-                )
-                + 1
+        already_issued = issued.get(right.id, Decimal(0))
+        if right.extra_quote_id is not None:
+            already_issued = max(
+                already_issued,
+                allocated_by_extra_quote(db, [right.extra_quote_id]).get(right.extra_quote_id, Decimal(0)),
             )
-            db.add(
-                BillingEntitlement(
-                    project_id=project.id,
-                    scope_version_id=sv.id,
-                    professional_record_id=record.id,
-                    seq=next_seq,
-                    kind="overtime_verified",
-                    label=f"통역 연장비 (합의 상한 내): {record.title[:50]}",
-                    amount=within_amt,
-                )
+        if amount < already_issued:
+            raise conflict("record_amount_below_issued", "이미 발행한 금액보다 낮게 정정할 수 없습니다.")
+        if right.amount != amount:
+            require_billing_open(project)
+            right.amount = amount
+
+    if proposal is not None and proposal.status == "proposed":
+        require_work_open(project)
+        require_billing_open(project)
+        proposal.amount_delta = over
+        if not over:
+            proposal.status = "withdrawn"
+            proposal.decided_by = project.owner_id
+            proposal.decided_at = now_utc()
+            proposal = None
+
+    if not verified or not (within or over):
+        return
+    require_billing_open(project)
+    scope = ensure_baseline_scope(db, project, project.owner_id)
+    if over and (proposal is None or proposal.status == "proposed"):
+        require_work_open(project)
+        if proposal is None:
+            seq = db.scalar(select(func.max(ChangeProposal.seq)).where(
+                ChangeProposal.project_id == project.id
+            )) or 0
+            proposal = ChangeProposal(
+                project_id=project.id,
+                seq=seq + 1,
+                source_kind=kind,
+                source_id=record.id,
+                status="proposed",
+                proposed_by=project.owner_id,
             )
+            db.add(proposal)
+        checked_project_amount(scope.total_amount + over)
+        proposal.base_scope_version_id = scope.id
+        proposal.amount_delta = over
+        if record.kind == "interpreter_session":
+            proposal.title = f"통역 상한 초과 연장비: {record.title[:60]}"
+            proposal.reason = f"실제 수행 {data.get('actual_minutes')}분"
+            proposal.before_scope = f"사전 합의 연장 상한 {data.get('overtime_cap_minutes', '0')}분"
+            proposal.after_scope = f"실제 초과 {data.get('extra_minutes')}분 반영"
         else:
-            existing_within.amount = within_amt
+            proposal.title = f"자문 추가 약정: {record.title[:60]}"
+            proposal.reason = data.get("description", "")[:500]
+            proposal.before_scope = scope.scope_summary
+            proposal.after_scope = f"+{data.get('sessions', '0')}회 / +{data.get('minutes', '0')}분 추가"
+        db.flush()
 
-    if over_amt > 0:
-        existing_cp = db.scalar(
-            select(ChangeProposal).where(
-                ChangeProposal.project_id == project.id,
-                ChangeProposal.source_kind == "interpreter_overtime",
-                ChangeProposal.source_id == record.id,
-            )
-        )
-        if existing_cp is None:
-            next_cp_seq = (
-                int(
-                    db.scalar(
-                        select(func.max(ChangeProposal.seq)).where(
-                            ChangeProposal.project_id == project.id
-                        )
-                    )
-                    or 0
-                )
-                + 1
-            )
-            existing_cp = ChangeProposal(
+    candidates: list[tuple[UUID | None, Decimal, str]] = [
+        (None, within, "교육 실시 추가비" if record.kind == "delivery_log" else "통역 연장비")
+    ]
+    if record.kind == "interpreter_session" and proposal is not None:
+        candidates.append((proposal.id, over, "통역 상한 초과 연장비"))
+    for proposal_id, amount, label in candidates:
+        right_label = f"{label}: {record.title[:50]}"
+        existing = next((right for right in rights if right.change_proposal_id == proposal_id), None)
+        if existing is not None:
+            existing.label = right_label
+        elif amount:
+            seq = db.scalar(select(func.max(BillingEntitlement.seq)).where(
+                BillingEntitlement.project_id == project.id
+            )) or 0
+            db.add(BillingEntitlement(
                 project_id=project.id,
-                seq=next_cp_seq,
-                base_scope_version_id=sv.id,
-                title=f"통역 상한 초과 연장비: {record.title[:60]}",
-                reason=(
-                    f"실제 수행 {record.payload.get('actual_minutes')}분 "
-                    f"(상한 초과 +{record.payload.get('over_cap_minutes')}분, "
-                    f"현장 확인자: {verifier.name})"
-                ),
-                before_scope=f"사전 합의 연장 상한 {record.payload.get('overtime_cap_minutes', '0')}분",
-                after_scope=f"실제 초과 {record.payload.get('extra_minutes')}분 반영",
-                amount_delta=over_amt,
-                due_date_delta_days=0,
-                source_kind="interpreter_overtime",
-                source_id=record.id,
-                status="proposed",
-                proposed_by=project.owner_id,
-            )
-            db.add(existing_cp)
-            db.flush()
-
-        existing_over = db.scalar(
-            select(BillingEntitlement).where(
-                BillingEntitlement.professional_record_id == record.id,
-                BillingEntitlement.change_proposal_id == existing_cp.id,
-            )
-        )
-        if existing_over is None:
-            next_seq = (
-                int(
-                    db.scalar(
-                        select(func.max(BillingEntitlement.seq)).where(
-                            BillingEntitlement.project_id == project.id
-                        )
-                    )
-                    or 0
-                )
-                + 1
-            )
-            db.add(
-                BillingEntitlement(
-                    project_id=project.id,
-                    scope_version_id=sv.id,
-                    professional_record_id=record.id,
-                    change_proposal_id=existing_cp.id,
-                    seq=next_seq,
-                    kind="overtime_verified",
-                    label=f"통역 상한 초과 연장비: {record.title[:50]}",
-                    amount=over_amt,
-                )
-            )
-
-
-def _sync_education_or_advisory_entitlement(
-    db: Session,
-    project: Project,
-    record: ProfessionalRecord,
-) -> None:
-    """Stage 3: Project verified Education/Advisory overage into BillingEntitlement or ChangeProposal."""
-    sv = ensure_baseline_scope(db, project, project.owner_id)
-    if record.kind == "delivery_log":
-        extra_amt = to_won(Decimal(record.payload.get("extra_amount") or "0"))
-        if extra_amt <= 0:
-            return
-        existing = db.scalar(
-            select(BillingEntitlement).where(BillingEntitlement.professional_record_id == record.id)
-        )
-        if existing is None:
-            next_seq = (
-                int(
-                    db.scalar(
-                        select(func.max(BillingEntitlement.seq)).where(
-                            BillingEntitlement.project_id == project.id
-                        )
-                    )
-                    or 0
-                )
-                + 1
-            )
-            db.add(
-                BillingEntitlement(
-                    project_id=project.id,
-                    scope_version_id=sv.id,
-                    professional_record_id=record.id,
-                    seq=next_seq,
-                    kind="overtime_verified",
-                    label=f"교육 실시 추가비: {record.title[:50]}",
-                    amount=extra_amt,
-                )
-            )
-    elif record.kind == "advisory" and record.payload.get("entry_type") == "extra":
-        amt = to_won(Decimal(record.payload.get("amount") or "0"))
-        if amt <= 0:
-            return
-        existing_cp = db.scalar(
-            select(ChangeProposal).where(
-                ChangeProposal.project_id == project.id,
-                ChangeProposal.source_kind == "advisory_overage",
-                ChangeProposal.source_id == record.id,
-            )
-        )
-        if existing_cp is None:
-            next_cp_seq = (
-                int(
-                    db.scalar(
-                        select(func.max(ChangeProposal.seq)).where(
-                            ChangeProposal.project_id == project.id
-                        )
-                    )
-                    or 0
-                )
-                + 1
-            )
-            cp = ChangeProposal(
-                project_id=project.id,
-                seq=next_cp_seq,
-                base_scope_version_id=sv.id,
-                title=f"자문 추가 약정: {record.title[:60]}",
-                reason=record.payload.get("description", "")[:500],
-                before_scope=sv.scope_summary,
-                after_scope=(
-                    f"+{record.payload.get('sessions', '0')}회 / "
-                    f"+{record.payload.get('minutes', '0')}분 추가"
-                ),
-                amount_delta=amt,
-                source_kind="advisory_overage",
-                source_id=record.id,
-                status="proposed",
-                proposed_by=project.owner_id,
-            )
-            db.add(cp)
+                scope_version_id=scope.id,
+                professional_record_id=record.id,
+                change_proposal_id=proposal_id,
+                seq=seq + 1,
+                kind="overtime_verified",
+                label=right_label,
+                amount=amount,
+            ))
             db.flush()
 
 
-def _sync_handover_obligation(db: Session, project: Project, record: ProfessionalRecord, actor: User) -> None:
-    """Stage 2 (Dev): Mark linked handover obligation as approved when handover record is confirmed."""
-    ob: ProjectObligation | None = None
-    raw_oid = record.payload.get("obligation_id", "").strip()
-    if raw_oid:
-        try:
-            ob = db.get(ProjectObligation, UUID(raw_oid))
-        except ValueError:
-            ob = None
-    if ob is None:
-        ob = db.scalar(
-            select(ProjectObligation)
-            .where(
-                ProjectObligation.project_id == project.id,
-                ProjectObligation.kind == "handover",
-                ProjectObligation.status != "approved",
-            )
-            .order_by(ProjectObligation.seq)
-            .limit(1)
-        )
-    if ob is not None and ob.project_id == project.id:
-        ob.status = "approved"
-        ob.decided_by = actor.id
-        ob.decided_at = now_utc()
+def _handover_obligation(db: Session, pid: UUID, payload: dict[str, Any]) -> ProjectObligation:
+    try:
+        oid = UUID(payload.get("obligation_id", "").strip())
+    except (AttributeError, ValueError):
+        invalid("이 프로젝트의 인수인계 작업을 연결해 주세요.")
+    obligation = db.scalar(select(ProjectObligation).where(
+        ProjectObligation.id == oid, ProjectObligation.project_id == pid, ProjectObligation.kind == "handover"
+    ).with_for_update())
+    if obligation is None:
+        invalid("이 프로젝트의 인수인계 작업을 연결해 주세요.")
+    return obligation
 
 
 def snapshot(record: ProfessionalRecord, user: User, action: str, note: str = "") -> None:
@@ -596,6 +518,17 @@ def _can_view_finance(db: Session, project: Project, link: ClientProjectLink | N
     return bool(grant and grant.can_finance)
 
 
+FACT_RECORDS = {"interpreter_session", "delivery_log"}
+FACT_FIELDS = {
+    "lesson_id", "starts_at", "ends_at", "location", "platform", "actual_minutes",
+    "break_minutes", "included_minutes", "extra_minutes", "overtime_cap_minutes", "over_cap_minutes",
+}
+
+
+def _can_read_record(kind: str, finance: bool, can_review: bool) -> bool:
+    return finance or kind not in FINANCIAL or (can_review and kind in FACT_RECORDS)
+
+
 def _mask_financial_fields(payload: dict[str, str]) -> dict[str, str]:
     return {
         key: value
@@ -605,17 +538,28 @@ def _mask_financial_fields(payload: dict[str, str]) -> dict[str, str]:
 
 
 def output(record: ProfessionalRecord, *, finance: bool) -> dict[str, Any]:
+    def visible_payload(payload: dict[str, str]) -> dict[str, str]:
+        if finance:
+            return payload
+        if record.kind in FACT_RECORDS:
+            return {key: value for key, value in payload.items() if key in FACT_FIELDS}
+        return _mask_financial_fields(payload)
+
     return dict(
         id=record.id,
         kind=record.kind,
         title=record.title,
-        payload=record.payload if finance else _mask_financial_fields(record.payload),
+        payload=visible_payload(record.payload),
         revision=record.revision,
         state=record.state,
         history=record.history
         if finance
         else [
-            {**entry, "payload": _mask_financial_fields(entry["payload"])}
+            {
+                **entry,
+                "payload": visible_payload(entry["payload"]),
+                "note": "" if record.kind in FACT_RECORDS else entry["note"],
+            }
             for entry in record.history
         ],
     )
@@ -633,8 +577,7 @@ def listing(pid: UUID, db: Session = Depends(get_db), user: User = Depends(get_c
     can_review = bool(link and has_project_permission(db, link, user.id, "review"))
     visible_records: list[dict[str, Any]] = []
     for r in rows:
-        can_verify_facts = can_review and r.kind in ("interpreter_session", "delivery_log")
-        if finance or r.kind not in FINANCIAL or can_verify_facts:
+        if _can_read_record(r.kind, finance, can_review):
             visible_records.append(output(r, finance=finance))
     return dict(
         enabled_features=sorted(enabled_features(db, project)),
@@ -699,7 +642,7 @@ def update(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    project, link, _ = project_access(db, pid, user.id, write=True)
+    project, link, _ = lock_project_access(db, pid, user.id)
     existing = db.get(ProfessionalRecord, rid)
     if existing is None or existing.project_id != pid:
         raise not_found("record")
@@ -709,9 +652,12 @@ def update(
     project_access(db, pid, user.id, finance=row.kind in FINANCIAL)
     if row.kind != body.kind:
         invalid("기록 종류는 변경할 수 없습니다.")
+    if row.kind == "handover" and "obligation_id" not in body.payload and "obligation_id" in row.payload:
+        body.payload["obligation_id"] = row.payload["obligation_id"]
     validate(db, pid, body)
     row.revision += 1
     row.title, row.payload, row.state = body.title.strip(), body.payload, "draft"
+    _sync_record_billing(db, project, row)
     snapshot(row, user, "revise")
     finance = _can_view_finance(db, project, link, user.id)
     db.commit()
@@ -726,20 +672,24 @@ def action(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    project, link, member = project_access(db, pid, user.id, write=True)
+    project, link, member = lock_project_access(db, pid, user.id)
     existing = db.get(ProfessionalRecord, rid)
     if existing is None or existing.project_id != pid:
         raise not_found("record")
-    need_finance = existing.kind in FINANCIAL and body.action != "verify_fact"
-    if need_finance:
-        project_access(db, pid, user.id, finance=True)
+    finance = _can_view_finance(db, project, link, user.id)
+    can_review = bool(link and has_project_permission(db, link, user.id, "review"))
+    if not _can_read_record(existing.kind, finance, can_review) or (
+        existing.kind in FINANCIAL and not finance and body.action != "verify_fact"
+    ):
+        raise not_found("record")
     require_feature(db, pid, existing.kind)
     row = locked(db, pid, rid, body.expected_revision)
-    if need_finance:
-        project_access(db, pid, user.id, finance=True)
     if body.action == "submit":
         if row.state != "draft":
             raise AppError(409, "invalid_state", "초안만 확인 요청할 수 있습니다.")
+        if row.kind == "handover" and row.payload.get("obligation_id", "").strip():
+            obligation = _handover_obligation(db, pid, row.payload)
+            row.payload = {**row.payload, "obligation_id": str(obligation.id)}
         row.state = "submitted"
     elif body.action == "received":
         if row.kind != "data_request" or row.state != "accepted" or project.owner_id != user.id:
@@ -763,12 +713,6 @@ def action(
         ):
             raise AppError(403, "self_approval", "본인이 제출한 기록은 직접 확인할 수 없습니다.")
         row.state = "verified"
-        if row.kind == "interpreter_session":
-            _sync_interpreter_overtime_entitlements(db, project, row, user)
-        elif row.kind == "handover":
-            _sync_handover_obligation(db, project, row, user)
-        elif row.kind in ("delivery_log", "advisory"):
-            _sync_education_or_advisory_entitlement(db, project, row)
     else:
         if (
             row.state != "submitted"
@@ -787,14 +731,25 @@ def action(
                 "본인이 제출한 기록은 승인할 수 없습니다. 담당 프리랜서에게 제출을 요청하세요.",
             )
         row.state = "accepted" if body.action == "accept" else "rejected"
-        if row.state == "accepted":
-            if row.kind == "interpreter_session":
-                _sync_interpreter_overtime_entitlements(db, project, row, user)
-            elif row.kind == "handover":
-                _sync_handover_obligation(db, project, row, user)
-            elif row.kind in ("delivery_log", "advisory"):
-                _sync_education_or_advisory_entitlement(db, project, row)
+    if (
+        row.state in ("verified", "accepted")
+        and row.kind == "handover"
+        and row.payload.get("obligation_id", "").strip()
+    ):
+        submitted = row.history[-1] if row.history else {}
+        if (
+            submitted.get("action") != "submit"
+            or submitted.get("revision") != row.revision
+            or submitted.get("payload", {}).get("obligation_id") != row.payload.get("obligation_id")
+        ):
+            invalid("확인을 요청한 인수인계 기록에 작업을 연결해 주세요.")
+        obligation = _handover_obligation(db, pid, row.payload)
+        obligation.status = "approved"
+        obligation.decided_by = user.id
+        obligation.decided_at = now_utc()
     row.revision += 1
+    if row.state in ("verified", "accepted"):
+        _sync_record_billing(db, project, row)
     snapshot(row, user, body.action, body.note)
     finance = _can_view_finance(db, project, link, user.id)
     db.commit()

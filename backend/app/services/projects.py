@@ -19,7 +19,8 @@ from app.schemas.projects import (
     ProjectSummary,
     TaskOut,
 )
-from app.services.lineage import TERM_LINEAGE_CTE
+from app.services.invoices import prior_quote_credit_by_term
+from app.services.lineage import TERM_BILLING_ITEMS_CTE
 
 STATUS_ORDER = case({"active": 0, "completed": 1, "archived": 2}, value=Project.status)
 
@@ -101,13 +102,12 @@ def term_billing(db: Session, term_ids: Sequence[UUID]) -> dict[UUID, dict[str, 
         return {}
     rows = db.execute(
         text(
-            TERM_LINEAGE_CTE  # noqa: S608 - 상수 조각만 이어 붙인다
+            TERM_BILLING_ITEMS_CTE  # noqa: S608 - 상수 조각만 이어 붙인다
             + """
-            SELECT l.root_id AS term_id, (l.term_id <> l.root_id) AS carried,
-                   i.id AS invoice_id, i.status, b.payment_status, ba.amount, i.created_at
-              FROM lineage l
-              JOIN billing_allocations ba ON ba.payment_term_id = l.term_id
-              JOIN invoice_items ii ON ii.id = ba.invoice_item_id
+            SELECT a.root_id AS term_id, (a.term_id <> a.root_id) AS carried,
+                   i.id AS invoice_id, i.status, b.payment_status, a.amount, i.created_at
+              FROM item_amounts a
+              JOIN invoice_items ii ON ii.id = a.invoice_item_id
               JOIN invoices i ON i.id = ii.invoice_id
               JOIN v_invoice_balances b ON b.invoice_id = i.id
              WHERE i.status <> 'cancelled'
@@ -154,6 +154,18 @@ def get_detail(db: Session, owner_id: UUID, project_id: UUID) -> ProjectDetail:
             .all()
         )
     billing = term_billing(db, [t.id for t in terms])
+    prior_credit = prior_quote_credit_by_term(db, row.Project, terms)
+    for term_id, (amount, invoice_id) in prior_credit.items():
+        credited_info = billing.setdefault(
+            term_id,
+            {"issued": [], "draft": False, "billed": Decimal(0), "carried": Decimal(0), "invoice_id": None},
+        )
+        credited_info["issued"].append(
+            "paid" if summary.billed_amount > 0 and summary.paid_amount >= summary.billed_amount else "billed"
+        )
+        credited_info["billed"] += amount
+        credited_info["carried"] += amount
+        credited_info["invoice_id"] = invoice_id
     out_terms = []
     for t in terms:
         info = billing.get(t.id)
@@ -181,6 +193,7 @@ def get_detail(db: Session, owner_id: UUID, project_id: UUID) -> ProjectDetail:
         **summary.model_dump(),
         contract_id=contract_id,
         included_revisions=row.Project.included_revisions,
+        revision_policy=row.Project.revision_policy,
         shoot_date=row.Project.shoot_date,
         included_shots=row.Project.included_shots,
         payment_terms=out_terms,
@@ -280,7 +293,7 @@ def contract_billing_count(db: Session, version_id: UUID) -> int:
     return int(
         db.execute(
             text(
-                TERM_LINEAGE_CTE  # noqa: S608 - 상수 조각만 이어 붙인다
+                TERM_BILLING_ITEMS_CTE  # noqa: S608 - 상수 조각만 이어 붙인다
                 + """
                 SELECT count(DISTINCT ii.invoice_id)
                   FROM lineage l

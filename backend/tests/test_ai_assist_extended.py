@@ -14,6 +14,8 @@ from app.db.models import (
     BillingEntitlement,
     ChangeProposal,
     ClientInquiry,
+    ContractTextBlock,
+    Project,
     ProjectMessage,
     ProjectObligation,
     ScopeVersion,
@@ -21,6 +23,9 @@ from app.db.models import (
 )
 from app.db.session import get_sessionmaker
 from app.services import ai_assist
+from app.services.contracts import latest_text_version
+from tests.conftest import register
+from tests.test_analysis import SAMPLE, confirmed_korean_contract
 from tests.test_client_service import project
 from tests.test_stage2_dev_interpreter_e2e import _setup_vertical_project
 
@@ -46,6 +51,48 @@ def _obligation(owner, pid, kind, title, **fields):
         201,
     )
     return result["obligations"][-1]["id"]
+
+
+def test_linked_contract_creates_a_private_work_draft_without_reuploading(client, monkeypatch):
+    register(client)
+    pid = UUID(project(client))
+    path = f"/api/v1/projects/{pid}/ai"
+    assert client.post(f"{path}/extract-brief", data={"from_contract": "true"}).status_code == 409
+    contract_id = confirmed_korean_contract(client)
+    version_id = UUID(_ok(client.get(f"/api/v1/contracts/{contract_id}"))["version_id"])
+    with get_sessionmaker().begin() as db:
+        db.get(Project, pid).contract_version_id = version_id
+        text_version = latest_text_version(db, version_id)
+        block = db.scalar(
+            select(ContractTextBlock).where(ContractTextBlock.text_version_id == text_version.id)
+        )
+        block.text += "\n요구사항: 모바일 예약 화면 구현"
+
+    def unexpected_provider(_user):
+        pytest.fail("Importing a linked contract must not resolve an external model")
+
+    monkeypatch.setattr(ai_assist, "_resolve_ai_provider", unexpected_provider)
+    assert client.post(
+        f"{path}/extract-brief", data={"from_contract": "true", "source_text": "별도 요구서"}
+    ).status_code == 422
+    first = _ok(client.post(f"{path}/extract-brief", data={"from_contract": "true"}), 201)
+    second = _ok(client.post(f"{path}/extract-brief", data={"from_contract": "true"}), 201)
+    candidate = next(item for item in first["items"] if item["title"] == "모바일 예약 화면 구현")
+    assert candidate["source_ref"] == "연결된 계약서"
+    assert first["mode"] == "rule_fallback"
+    tasks_url = f"/api/v1/projects/{pid}/tasks"
+    assert all(task["title"] != candidate["title"] for task in _ok(client.get(tasks_url)))
+    applied = _ok(client.post(
+        f"{path}/drafts/{first['id']}/apply", json={"selected_item_ids": [candidate["id"]]}
+    ))
+    assert len(applied["created_task_ids"]) == 1
+    duplicate = next(item for item in second["items"] if item["title"] == candidate["title"])
+    reapplied = _ok(client.post(
+        f"{path}/drafts/{second['id']}/apply", json={"selected_item_ids": [duplicate["id"]]}
+    ))
+    assert reapplied["created_task_ids"] == []
+    [task] = [task for task in _ok(client.get(tasks_url)) if task["title"] == candidate["title"]]
+    assert task["label"] == "계약서 작업"
 
 
 def test_quote_fallback_creates_only_selected_private_review_task(client):
@@ -421,6 +468,7 @@ def test_rejected_llm_result_preserves_usage_and_hides_private_totals(
     base = f"/api/v1/projects/{pid}/ai"
     root = f"{base}/drafts"
     public = _generate(owner, root, "schedule_status_report")
+    assert public["items"] == []
     _ok(owner.put(f"{base}/settings", json=dict(ai_external_enabled=True)))
 
     class Provider:
@@ -448,20 +496,20 @@ def test_rejected_llm_result_preserves_usage_and_hides_private_totals(
     listed = _ok(owner.get(root))
     assert listed["ai_calls_used"] == 1
     assert listed["usage_summary"] == dict(
-        total_drafts=2,
+        total_drafts=1,
         llm_calls=1,
-        fallback_calls=1,
+        fallback_calls=0,
         total_input_tokens=input_tokens or 0,
         total_output_tokens=output_tokens or 0,
         total_estimated_cost_krw=cost or "0",
     )
     shared = _ok(customer.get(root))
-    assert [row["id"] for row in shared["drafts"]] == [public["id"]]
+    assert shared["drafts"] == []
     assert shared["ai_calls_used"] == 0
     assert shared["usage_summary"] == dict(
-        total_drafts=1,
+        total_drafts=0,
         llm_calls=0,
-        fallback_calls=1,
+        fallback_calls=0,
         total_input_tokens=0,
         total_output_tokens=0,
         total_estimated_cost_krw="0",
@@ -568,4 +616,57 @@ def test_extract_brief_filters_legal_boilerplate_and_caps_results(client):
     assert len(items) == 2
     assert all("체결한다" not in t and "제1조" not in t and "계약서" not in t for t in titles)
     assert all(it["rationale"] != it["title"] for it in items)
+
+
+@pytest.mark.parametrize(
+    "fraction", ["1% (10/1,000)", "1/100", "10/1000", "10/1%", "1.10/1", "1/10/1"]
+)
+def test_deadline_ignores_contract_penalty_ratios(fraction):
+    ref = date(2026, 9, 1)
+    assert ai_assist._parse_deadline_date(f'"을"이 납기를 지연할 경우 {fraction} 지체상금', ref) is None
+    assert ai_assist._parse_deadline_date(f"지체상금 {fraction}, 납품 12/15까지", ref) == date(2026, 12, 15)
+
+
+def test_extract_brief_rejoins_wrapped_contract_clauses_before_filtering(client, monkeypatch):
+    owner, _, _, _, _, pid = _setup_vertical_project(client, job_type="dev")
+    monkeypatch.setattr(ai_assist, "today", lambda: date(2026, 9, 1))
+    text = (
+        "모바일 애플리케이션 개발 용역 계약서\n"
+        "제1조 (개발 범위)\n"
+        "- 로그인 화면과\n"
+        "비밀번호 재설정 화면 개발 12/15까지\n"
+        "제2조 (지급 조건)\n"
+        "개선 기능 및 디자인 작업에 관한 잔금은\n"
+        '단, 검수 시 "갑"의 주관적 기준에 따라 지급한다.\n'
+        "착수금 30%, 중도금 40%, 잔금 30%를 지급한다.\n"
+        "제3조 (납기 지연)\n"
+        '"을"이 납품을 지연할 경우 1% (10/1,000)\n'
+        "지체상금을 공제한다.\n"
+        "하자보수 기간은 최종 검수 완료일로부터 1년으로 한다.\n"
+        "하자보수는 개발 결과물 검수 완료 후 1년간 제공한다.\n"
+        "비밀유지 및 지식재산권 귀속에 관한 조건을 준수한다.\n"
+        "디자인 결과물의 지식재산권은 발주자에게 귀속된다.\n"
+    )
+    draft = _ok(owner.post(f"/api/v1/projects/{pid}/ai/extract-brief", data={"source_text": text}), 201)
+    assert [(item["title"], item["deadline"]) for item in draft["items"]] == [
+        ("로그인 화면과 비밀번호 재설정 화면 개발 12/15까지", "2026-12-15")
+    ]
+
+
+def test_extract_brief_preserves_separate_chat_lines(client):
+    owner, _, _, _, _, pid = _setup_vertical_project(client, job_type="dev")
+    text = "로그인 화면 개발\n메인 시안 제작\n알림 설정 구현"
+    draft = _ok(owner.post(f"/api/v1/projects/{pid}/ai/extract-brief", data={"source_text": text}), 201)
+    assert [item["title"] for item in draft["items"]] == text.splitlines()
+
+
+def test_extract_brief_rejoins_work_sentences_from_uploaded_pdf(client):
+    owner, _, _, _, _, pid = _setup_vertical_project(client, job_type="design")
+    response = owner.post(
+        f"/api/v1/projects/{pid}/ai/extract-brief",
+        files={"file": ("contract.pdf", SAMPLE.read_bytes(), "application/pdf")},
+    )
+    titles = [item["title"] for item in _ok(response, 201)["items"]]
+    assert "브랜드 로고 및 브랜드 가이드 제작을 진행하며, 최종 납품 파일은 PDF 및 원본 파일로 한다." in titles
+    assert all("잔금" not in title and "지급" not in title for title in titles)
 

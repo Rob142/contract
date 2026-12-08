@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type SelectHTMLAttributes,
 } from 'react'
+import { NativeSelect } from './ui/native-select'
 
 export interface FieldShellProps {
   id?: string
@@ -342,9 +343,8 @@ export function SelectField({ id, label, options, error, hint, fieldClassName, .
   return (
     <FieldShell id={id} label={label} error={error} hint={hint} className={fieldClassName}>
       {({ inputId, describedBy }) => (
-        <select
+        <NativeSelect
           id={inputId}
-          className="input"
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           {...select}
@@ -354,7 +354,7 @@ export function SelectField({ id, label, options, error, hint, fieldClassName, .
               {o.label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       )}
     </FieldShell>
   )

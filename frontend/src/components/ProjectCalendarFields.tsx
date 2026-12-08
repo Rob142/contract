@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { CustomSelect } from '@/components/ui/custom-select'
 import { useDealEngine } from '../api/dealEngine'
 import type { EventIn, EventOut } from '../api/projectCalendar'
 import { ErrorNotice, str } from './ClientServiceUI'
@@ -45,49 +46,48 @@ export function ProjectCalendarFields({ projectId, revision, clientName, taskOpt
       ) : (
         <label className="cs-field">
           <span>공개 범위</span>
-          <select className="input" name="visibility" value={shared ? 'shared' : 'private'} onChange={(e) => setShared(e.target.value === 'shared')}>
+          <CustomSelect name="visibility" value={shared ? 'shared' : 'private'} onChange={(e) => setShared(e.target.value === 'shared')}>
             <option value="private">나만 보기</option>
             <option value="shared">고객 공유 · {clientName ?? '확인 요청'}</option>
-          </select>
+          </CustomSelect>
         </label>
       )}
       {taskOptions && (
         <label className="cs-field">
           <span>연결할 원본 작업 (선택)</span>
-          <select className="input" name="source_task_id" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+          <CustomSelect name="source_task_id" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
             <option value="">연결하지 않음</option>
             {taskOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
+          </CustomSelect>
         </label>
       )}
       {shared && (
         <>
-          <p className="field-hint">고객이 이 일정을 수락하면 연결된 작업·의무의 기한도 예정 날짜로 함께 반영됩니다. 비용 변경은 별도 변경 합의를 사용해 주세요.</p>
-          {engine.isPending && <p role="status">연결할 의무를 불러오는 중…</p>}
+          <p className="field-hint">고객이 이 일정을 수락하면 연결된 작업·계약 항목의 기한도 예정 날짜로 함께 반영됩니다. 비용 변경은 별도 변경 합의를 사용해 주세요.</p>
+          {engine.isPending && <p role="status">연결할 계약 항목을 불러오는 중…</p>}
           {engine.isError && <div className="stack-xs">
             <ErrorNotice error={engine.error} />
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void engine.refetch()}>의무 다시 불러오기</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void engine.refetch()}>계약 항목 다시 불러오기</button>
           </div>}
           <label className="cs-field">
-            <span>연결 의무 (선택)</span>
-            <select
-              className="input"
+            <span>연결 계약 항목 (선택)</span>
+            <CustomSelect
               name="source_obligation_id"
               value={obligationChoice}
               onChange={(e) => setPickedObligation(e.target.value)}
             >
-              {taskOptions && <option value={USE_TASK_OBLIGATION}>작업에 연결된 의무 사용</option>}
+              {taskOptions && <option value={USE_TASK_OBLIGATION}>작업에 연결된 항목 사용</option>}
               <option value="none">연결하지 않음</option>
               {linkedId && !obligations.some((item) => item.id === linkedId) && (
-                <option value={linkedId}>{revision?.source_obligation_title ?? '기존 연결 의무'}</option>
+                <option value={linkedId}>{revision?.source_obligation_title ?? '기존 연결 항목'}</option>
               )}
               {obligations.map(({ id, title, due_date }) => (
                 <option key={id} value={id}>{due_date ? `${title} · 기한 ${due_date}` : title}</option>
               ))}
-            </select>
+            </CustomSelect>
           </label>
           {revision && obligationChoice === USE_TASK_OBLIGATION && taskId === previousTaskId && (
-            <p className="field-hint">원본 작업을 그대로 두면 기존 연결 의무도 유지돼요.</p>
+            <p className="field-hint">원본 작업을 그대로 두면 기존 연결 항목도 유지돼요.</p>
           )}
         </>
       )}

@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest'
 import { analysisKeys, type AnalysisView } from '../api/analysis'
 import { meKey, type User } from '../api/auth'
 import { contractKeys, type ContractDetail, type ContractList } from '../api/contracts'
+import { type InfiniteData } from '@tanstack/react-query'
 import { invoiceKeys, type InvoiceList } from '../api/invoices'
+import { keys, type Dashboard } from '../api/projects'
 import { sharingKeys } from '../api/sharing'
 import { AnalysisPage } from './AnalysisPage'
 import { ContractDetailPage } from './ContractDetailPage'
@@ -141,14 +143,14 @@ describe('Stitch Stage 3 (AnalysisPage ai_1, InvoicesPage & SettlementPage _3)',
     expect(html).toContain('AI 검토 완료')
     expect(html).toContain('모드 스튜디오 리뉴얼 계약서')
     expect(html).toContain('4쪽')
-    expect(html).toContain('AI 검토 결과')
+    expect(html).toContain('분석 완료')
     expect(html).toContain('프로젝트 만들기')
     expect(html).not.toContain('분석은 이렇게 진행돼요')
   })
 
   it('InvoicesPage renders Stitch _3 2-column financial view with 6-month chart and payment companion', () => {
     const qc = makeQc()
-    qc.setQueryData<InvoiceList>(invoiceKeys.list('all', '', ''), {
+    qc.setQueryData<InfiniteData<InvoiceList>>([...invoiceKeys.list('all', '', ''), 'pages'], { pageParams: [null], pages: [{
       items: [
         {
           id: 'inv-1',
@@ -173,11 +175,11 @@ describe('Stitch Stage 3 (AnalysisPage ai_1, InvoicesPage & SettlementPage _3)',
         overdue_count: 1,
         overdue_balance: '1500000',
       },
-    } as unknown as InvoiceList)
+    } as unknown as InvoiceList] })
     qc.setQueryData([...sharingKeys.income, 'months=6'], {
       received_total: '4500000',
       months: [
-        { month: '2026-11', received: '2000000', billed: '2000000' },
+        { month: '2026-11', received: '2000000', paid_total: '2000000', billed: '2000000' },
         { month: '2026-12', received: '2500000', billed: '3000000' },
       ],
     })
@@ -211,13 +213,69 @@ describe('Stitch Stage 3 (AnalysisPage ai_1, InvoicesPage & SettlementPage _3)',
     expect(html).not.toContain('입금은 직접 확인해 주세요')
   })
 
+  it.each(['empty', 'draft', 'cancelled', 'paid'] as const)(
+    'InvoicesPage shows the billing action and truthful payment badge for %s history',
+    (history) => {
+      const qc = makeQc()
+      qc.setQueryData<InfiniteData<InvoiceList>>([...invoiceKeys.list('all', '', ''), 'pages'], { pageParams: [null], pages: [{
+        items: [],
+        next_cursor: null,
+        counts: {
+          all: history === 'empty' ? 0 : 1,
+          outstanding: 0,
+          draft: Number(history === 'draft'),
+          unpaid: 0,
+          partial: 0,
+          paid: Number(history === 'paid'),
+          overdue: 0,
+          cancelled: Number(history === 'cancelled'),
+        },
+        kpis: {
+          billed_this_month: '0',
+          paid_total: history === 'paid' ? '300000' : '0',
+          outstanding_total: '0',
+          overdue_count: 0,
+          overdue_balance: '0',
+        },
+      }] })
+      qc.setQueryData<Pick<Dashboard, 'todos'>>(keys.dashboard, {
+        todos: [{
+          kind: 'stage_to_bill',
+          target: 'invoice_new',
+          target_id: 'p-1',
+          title: '선금 40% 청구하기',
+          detail: '다정 로스터리 · 1,200,000원',
+          tone: 'action',
+        }],
+      })
+
+      const html = renderToStaticMarkup(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/invoices']}>
+            <InvoicesPage />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      const summary = html.split('aria-label="청구 요약"')[1]?.split('</section>')[0]
+      expect(summary).toBeDefined()
+      expect(summary?.includes('>완납</span>')).toBe(history === 'paid')
+      expect(html).toContain('작성할 인보이스 1건')
+      expect(html).toContain('선금 40% 청구하기')
+      expect(html).toContain('href="/invoices/new?project=p-1"')
+    },
+  )
+
   it('SettlementPage renders tax KPI strip and interactive vertical monthly bar chart', () => {
     const qc = makeQc()
     qc.setQueryData([...sharingKeys.income, 'months=12'], {
-      received_total: '5000000',
+      paid_total: '5000000',
+      subtotal_total: '5200000',
+      tax_total: '200000',
+      withholding_total: '33000',
       months: [
-        { month: '2026-11', received: '2000000', billed: '2000000' },
-        { month: '2026-12', received: '3000000', billed: '3500000' },
+        { month: '2026-11', received: '2000000', paid_total: '2000000', billed: '2000000' },
+        { month: '2026-12', received: '3000000', paid_total: '3000000', billed: '3500000' },
       ],
     })
     qc.setQueryData([...sharingKeys.paymentSchedule, 'all'], [])
@@ -232,7 +290,7 @@ describe('Stitch Stage 3 (AnalysisPage ai_1, InvoicesPage & SettlementPage _3)',
     )
 
     expect(html).toContain('월별 수입 차트')
-    expect(html).toContain('3.3% 제외 실수령 참고')
+    expect(html).toContain('발행 공급가액')
     expect(html).toContain('5,000,000원')
     expect(html).toContain('CSV 내려받기')
     expect(html).toContain('2026-12-12 입금액 3,000,000원'.replace('2026-12-12', '2026-12'))
@@ -366,15 +424,15 @@ describe('Stitch Stage 3 (AnalysisPage ai_1, InvoicesPage & SettlementPage _3)',
     expect(html).toContain('1 / 2')
     expect(html).toContain('제4조 수정 횟수 무제한')
     expect(html).toContain('검수 기준과 묵시적 승인 누락')
-    expect(html).toContain('추천 방향')
+    expect(html).toContain('이렇게 요청해 보세요')
     expect(html).not.toContain('출시 후 포트폴리오 공개 가능 단서를 추가하는 것이 안전합니다.')
-    // 통과(확인됨) 조항은 하단 1줄 접이식으로 묶이고, 하단 종합 문구 바는 짧은 rule_title 태그와 드로어 버튼을 표시
     expect(html).toContain('문제 없는 조항 1건')
     expect(html).toContain('원문 2쪽 보기')
-    expect(html).toContain('종합 수정 요청 문구 (3개 선택됨)')
-    expect(html).toContain('문구 보기 · 복사')
-    expect(html).toContain('✓ 수정 횟수')
-    expect(html).toContain('✓ 검수 기준')
-    expect(html).toContain('✓ 포트폴리오 공개')
+    expect(html).toContain('계약 조건 확인 (4)')
+    expect(html).toContain('보낼 수정 요청')
+    expect(html).toContain('수정 요청 보기')
+    expect(html).toContain('aria-label="선택한 조항 3개"')
+    expect(html.match(/aria-label="[^"]+ 수정 요청에 포함"/g)).toHaveLength(2)
+    expect(html).toContain('<li class="ai-ws-short-tag">포트폴리오 공개</li>')
   })
 })

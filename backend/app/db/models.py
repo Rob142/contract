@@ -4,7 +4,7 @@
 """
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any
 
@@ -49,6 +49,7 @@ class User(TimestampMixin, Base):
     bank_account_holder: Mapped[str | None] = mapped_column(Text)
     profile_urls: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     resident_number_encrypted: Mapped[str | None] = mapped_column(Text)
+    ai_credits_balance: Mapped[int] = mapped_column(default=30, server_default="30")
     email_verified_at: Mapped[datetime | None]
     verified_email: Mapped[str | None] = mapped_column(Text)
     terms_agreed_at: Mapped[datetime]
@@ -209,6 +210,7 @@ class Project(TimestampMixin, Base):
     workflow_features: Mapped[list[str] | None] = mapped_column(JSONB)
     workflow_revision: Mapped[int] = mapped_column(server_default="0")
     included_revisions: Mapped[int | None]
+    revision_policy: Mapped[str] = mapped_column(Text, server_default="unspecified")
     # 사진가: 촬영일, 계약에 포함된 보정(셀렉) 컷 수
     shoot_date: Mapped[date | None]
     included_shots: Mapped[int | None]
@@ -610,6 +612,7 @@ class RevisionRequest(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
     seq: Mapped[int]
+    round_no: Mapped[int | None]
     body: Mapped[str] = mapped_column(Text)
     requester_name: Mapped[str] = mapped_column(Text)
     over_limit: Mapped[bool] = mapped_column(server_default="false")
@@ -720,6 +723,7 @@ class PortfolioAsset(Base):
     item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("portfolio_items.id", ondelete="CASCADE"))
     attachment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("attachments.id", ondelete="CASCADE"))
     position: Mapped[int] = mapped_column(server_default="0")
+    caption: Mapped[str | None] = mapped_column(Text)
 
 
 class PortfolioQuote(Base):
@@ -764,7 +768,7 @@ class ClientProjectMember(Base):
     can_finance: Mapped[bool] = mapped_column(server_default="false")
     can_review: Mapped[bool] = mapped_column(server_default="false")
     can_terms: Mapped[bool] = mapped_column(server_default="false")
-    can_manage: Mapped[bool] = mapped_column(server_default="true")
+    can_manage: Mapped[bool] = mapped_column(default=False, server_default="true")
 
 
 class ClientInvitation(Base):
@@ -851,6 +855,15 @@ class ClientInquiry(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class ClientInquiryFile(Base):
+    __tablename__ = "client_inquiry_files"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    inquiry_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("client_inquiries.id", ondelete="CASCADE"))
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class ClientQuoteVersion(Base):
     __tablename__ = "client_quote_versions"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -934,6 +947,7 @@ class PersonalCalendarEvent(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(Text)
     notes: Mapped[str] = mapped_column(Text, server_default="")
     scheduled_on: Mapped[date]
+    scheduled_time: Mapped[time | None]
     is_done: Mapped[bool] = mapped_column(server_default="false")
     archived_at: Mapped[datetime | None]
 
@@ -1156,4 +1170,19 @@ class ProjectManagerRecoveryRequest(Base):
     status: Mapped[str] = mapped_column(Text, server_default="pending")
     decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     decided_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class AiCreditLedger(Base):
+    """Immutable audit log of per-user AI credit grants and deductions."""
+
+    __tablename__ = "ai_credit_ledger"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    delta: Mapped[int]
+    balance_after: Mapped[int]
+    action_kind: Mapped[str] = mapped_column(Text)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
+    note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

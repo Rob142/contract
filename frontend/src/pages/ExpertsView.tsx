@@ -1,7 +1,11 @@
-import { useState } from 'react'
-import { Link } from 'react-router'
-import { Calendar, CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { ArrowUpRight, Grid2X2, List, Search } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+
+import { CustomSelect } from '@/components/ui/custom-select'
 import { cs, useCS, type Profile, type Work } from '../api/clientService'
+import { usePortfolio } from '../api/sharing'
 import { useMe } from '../api/auth'
 import {
   ActionForm,
@@ -10,304 +14,335 @@ import {
   ErrorNotice,
   Input,
   Select,
-  money,
   str,
 } from '../components/ClientServiceUI'
-import { JOB_TYPE_LABELS } from '../lib/format'
+import { Badge } from '../components/ui/badge'
+import { Button } from '../components/ui/button'
+import { Card } from '../components/ui/card'
+import { formatExpertPrice, formatFullDate, JOB_TYPE_LABELS } from '../lib/format'
+import { cn } from '../lib/utils'
+import { ExpertProfileDrawer, type ExpertProfileDrawerProps } from './ExpertProfileDrawer'
 
-const JOBS = Object.entries(JOB_TYPE_LABELS) as [string, string][]
+const JOBS = Object.entries(JOB_TYPE_LABELS)
 const VAT: Record<string, string> = {
   excluded: '부가세 별도',
   included: '부가세 포함',
   not_applicable: '부가세 해당 없음',
 }
-export function ExpertsView({
-  wid,
-  canInquire,
+const SEARCH_FIELDS = ['q', 'job', 'budget', 'due']
+const SEARCH_INPUT = 'h-11 min-w-0 w-full rounded-xl border border-[var(--cb-line-2)] bg-[var(--cb-glass-3)] px-3.5 text-[13px] text-[var(--cb-text)] placeholder:text-[var(--cb-faint)] focus-visible:border-[var(--cb-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cb-line-2)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--cb-glass-3)]'
+type ExpertViewMode = 'work' | 'conditions'
+
+function ExpertCard({
+  profile,
+  view,
+  onOpen,
 }: {
-  wid: string
-  canInquire: boolean
+  profile: Profile
+  view: ExpertViewMode
+  onOpen: (trigger: HTMLButtonElement) => void
 }) {
-  const [query, setQuery] = useState('')
-  const [expertId, setExpertId] = useState('')
-  const experts = useCS<Profile[]>(`/experts${query}`)
-  const selected = experts.data?.find((p) => p.id === expertId)
-  const me = useMe()
+  const caseStudy = profile.portfolio.find((work) => work.image_url) ?? profile.portfolio[0]
+  const image = caseStudy?.image_url
+  const [failedImage, setFailedImage] = useState<string | null>(null)
+  const isList = view === 'conditions'
+  const job = JOBS.find(([key]) => key === profile.job_type)?.[1] ?? profile.job_type
+  const conditions = [VAT[profile.vat], profile.days ? `약 ${profile.days}일` : null, profile.revisions == null ? null : `포함 수정 ${profile.revisions}회`]
+    .filter((value): value is string => Boolean(value))
+
   return (
-    <>
-      <section className="cs-hero exp-hero">
-        <div className="exp-hero-head">
-          <div>
-            <p className="cs-eyebrow">클라이언트 · 1대1 전문가 찾기</p>
-            <h2>프로젝트에 맞는 전문가 찾기</h2>
-            <p>업무 분야와 예산·납기 조건을 비교한 뒤, 마음에 드는 전문가에게 바로 1대1 의뢰를 보낼 수 있어요.</p>
-          </div>
-          <span className="badge badge-green pf-badge-icon">
-            <ShieldCheck size={13} strokeWidth={2} aria-hidden="true" />
-            <span>가상 전문가·허위 후기 없음</span>
-          </span>
-        </div>
-        <search>
-          <ActionForm
-            title="전문가 검색"
-            label="조건으로 찾기"
-            showTitle={false}
-            onSubmit={async (d) => {
-              const params = new URLSearchParams()
-              for (const key of ['q', 'job', 'budget', 'due'])
-                if (str(d, key)) params.set(key, str(d, key))
-              setQuery(`?${params}`)
-              setExpertId('')
-            }}
-            className="cs-search exp-search-bar"
-          >
-            <Input
-              label="업무·이름 검색"
-              name="q"
-              placeholder="예: 브랜딩, 영상 편집"
-            />
-            <Select
-              label="업무 분야"
-              name="job"
-              options={[['', '전체 분야'], ...JOBS]}
-            />
-            <Input label="최대 예산 (원)" name="budget" type="number" min="0" />
-            <Input label="희망 납품일" name="due" type="date" />
-          </ActionForm>
-        </search>
-      </section>
-      <div className="cs-section-head exp-section-head">
-        <div>
-          <h2>공개된 전문가{experts.data ? ` (${experts.data.length})` : ''}</h2>
-          <p>
-            프리랜서가 직접 공개한 프로필입니다. 가격은 제시 조건이며 최종 견적은
-            별도 협의합니다.
-          </p>
-        </div>
-      </div>
-      <ErrorNotice error={experts.error} />
-      {experts.isPending && <p role="status">전문가를 불러오는 중…</p>}
-      <div className="cs-grid cs-expert-grid">
-        {experts.data?.map((p) => {
-          const isSelected = selected?.id === p.id
-          return (
-            <article className={`cs-card cs-expert exp-card${isSelected ? ' is-selected' : ''}`} key={p.id}>
-              {p.portfolio.find((w) => w.image_url) ? (
-                <img
-                  src={p.portfolio.find((w) => w.image_url)!.image_url!}
-                  alt={`${p.name}의 대표 작업`}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="cs-cover exp-cover">
-                  <span className="badge badge-info">
-                    {JOB_TYPE_LABELS[
-                      p.job_type as keyof typeof JOB_TYPE_LABELS
-                    ] ?? p.job_type}
-                  </span>
-                  <strong>{p.name.slice(0, 1)}</strong>
-                </div>
-              )}
-              <div className="cs-card-body exp-card-body">
-                <div className="exp-card-head">
-                  <h3>{p.name}</h3>
-                  <span className="badge badge-gray">
-                    {JOB_TYPE_LABELS[p.job_type as keyof typeof JOB_TYPE_LABELS] ?? p.job_type}
-                  </span>
-                </div>
-                <small className="exp-services">{p.services.join(' · ')}</small>
-                <p className="exp-headline">{p.headline}</p>
-                <div className="exp-price-row">
-                  <strong className="mono-num exp-price">
-                    {p.price_type === 'quote'
-                      ? '견적 협의'
-                      : `${money(p.price)}${p.price_type === 'from' ? '부터' : ''}`}
-                  </strong>
-                  <span className="muted small">
-                    {VAT[p.vat]} · 수정 {p.revisions}회 · {p.days ? `약 ${p.days}일` : '기간 협의'}
-                  </span>
-                </div>
-                <p className="exp-scope">{p.scope}</p>
-                <p className="field-hint exp-avail">
-                  <Calendar size={12} strokeWidth={2} aria-hidden="true" />
-                  <span>작업 가능: {p.available_from ?? '확인 필요'}</span>
-                </p>
-                {p.reasons && p.reasons.length > 0 && (
-                  <div className="exp-reasons">
-                    {p.reasons.map((r) => (
-                      <small key={r} className="cs-reason">
-                        {r}
-                      </small>
-                    ))}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className={isSelected ? 'btn btn-primary btn-block' : 'btn btn-secondary btn-block'}
-                  aria-expanded={isSelected}
-                  onClick={() => setExpertId(isSelected ? '' : p.id)}
-                >
-                  {isSelected ? '상세 닫기' : '프로필·포트폴리오 보기'}
-                </button>
-              </div>
-            </article>
-          )
-        })}
-      </div>
-      {!experts.isPending && !experts.error && !experts.data?.length && (
-        <div className="cs-empty">
-          <h3>조건에 맞는 공개 프로필이 없습니다</h3>
-          <p>
-            검색 조건을 바꾸거나 프리랜서가 프로필을 공개한 뒤 확인해 주세요.
-            가상 전문가와 후기는 등록하지 않았습니다.
-          </p>
-          <Link to="/client-profile" className="btn btn-primary btn-sm">내 프리랜서 프로필 작성하기</Link>
-        </div>
-      )}
-      {selected && (
-        <section className="cs-card cs-profile-detail exp-detail-panel">
-          <div className="exp-detail-head">
-            <div>
-              <span className="badge badge-green pf-badge-icon" style={{ marginBottom: 6 }}>
-                <CheckCircle2 size={12} strokeWidth={2.2} aria-hidden="true" />
-                <span>1대1 직접 의뢰 가능</span>
-              </span>
-              <h2>
-                {selected.name} · {selected.headline}
+    <Card className="group flex h-full flex-col p-0 max-sm:p-0 motion-safe:transition-shadow motion-safe:duration-200 hover:shadow-[inset_0_0_0_1px_var(--cb-line-2),var(--cb-shadow-pop)]">
+      <div className={cn('flex h-full min-w-0 flex-col gap-5 p-5 max-sm:p-4', isList && 'sm:flex-row sm:gap-6')}>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-start gap-4">
+            <div className="min-w-0 flex-1">
+              {job && <p className="text-xs font-medium text-[var(--cb-muted)]">{job}</p>}
+              <h2 className="mt-1 text-[19px] font-bold leading-snug tracking-[-.035em] text-[var(--cb-text)] [overflow-wrap:anywhere]">
+                {profile.headline || profile.name}
               </h2>
-            </div>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setExpertId('')}>
-              닫기
-            </button>
-          </div>
-          <div className="exp-detail-grid">
-            <div className="stack-sm">
-              <p className="cs-pre">{selected.bio}</p>
-              <dl className="cs-spec exp-spec-grid">
-                <div>
-                  <dt>제공 범위</dt>
-                  <dd>{selected.scope}</dd>
-                </div>
-                <div>
-                  <dt>제외 항목</dt>
-                  <dd>{selected.exclusions || '별도 확인'}</dd>
-                </div>
-                <div>
-                  <dt>원본 파일</dt>
-                  <dd>{selected.originals}</dd>
-                </div>
-                <div>
-                  <dt>사용 권한</dt>
-                  <dd>{selected.rights}</dd>
-                </div>
-              </dl>
-              <h3>포트폴리오</h3>
-              <div className="cs-grid">
-                {selected.portfolio.map((w, i) => (
-                  <article className="cs-card exp-work-card" key={i}>
-                    {w.image_url && (
-                      <img
-                        className="cs-work-image"
-                        src={w.image_url}
-                        alt={w.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                      />
-                    )}
-                    <h4>{w.title}</h4>
-                    <p>{w.description}</p>
-                    <p className="small">
-                      <strong>담당 범위:</strong> {w.contribution}
-                    </p>
-                    {w.client_name && <p className="muted small">고객: {w.client_name}</p>}
-                    {w.feedback && <blockquote>{w.feedback}</blockquote>}
-                    <a className="link-strong" href={w.url} target="_blank" rel="noopener noreferrer">
-                      <span>외부 작업 보기</span>
-                      <ExternalLink size={12} strokeWidth={2} aria-hidden="true" style={{ marginLeft: 4 }} />
-                    </a>
-                  </article>
-                ))}
-              </div>
-              {!selected.portfolio.length && <p className="muted">등록된 포트폴리오가 없습니다.</p>}
-            </div>
-            <div className="exp-inquiry-col">
-              {wid && canInquire && selected.id !== me.data?.id && (
-                <ActionForm
-                  key={selected.id}
-                  title="이 전문가에게 의뢰하기"
-                  label="의뢰 작성 중으로 저장"
-                  onSubmit={async (d) => {
-                    await cs('POST', `/workspaces/${wid}/inquiries`, {
-                      freelancer_id: selected.id,
-                      title: str(d, 'title'),
-                      purpose: str(d, 'purpose'),
-                      scope: str(d, 'scope'),
-                      deliverables: str(d, 'deliverables'),
-                      budget: str(d, 'budget') || null,
-                      due_date: str(d, 'due_date') || null,
-                      references: str(d, 'references'),
-                      send: d.has('send'),
-                    })
-                  }}
-                >
-                  <Input label="프로젝트 이름" name="title" required />
-                  <Area label="목적·사용처" name="purpose" required />
-                  <Area label="필요한 업무와 수량" name="scope" required />
-                  <Area
-                    label="받고 싶은 결과물·파일·사용 범위"
-                    name="deliverables"
-                    required
-                  />
-                  <Input
-                    label="예산 상한 (원)"
-                    name="budget"
-                    type="number"
-                    min="0"
-                  />
-                  <Input label="희망 납품일" name="due_date" type="date" />
-                  <Area
-                    label="참고 자료·아직 결정하지 못한 사항"
-                    name="references"
-                  />
-                  <Check
-                    label="저장과 동시에 전문가에게 의뢰 전송 (외부 이메일은 발송되지 않습니다)"
-                    name="send"
-                  />
-                </ActionForm>
-              )}
-              {!wid && <p className="notice">의뢰하려면 먼저 워크스페이스를 만들어 주세요.</p>}
-              {selected.id === me.data?.id && (
-                <div className="notice stack-xs">
-                  <p style={{ margin: 0 }}>내 공개 프로필입니다.</p>
-                  <Link to="/client-profile" className="btn btn-secondary btn-sm">내 프로필 수정</Link>
-                </div>
+              <p className="mt-1 text-[13px] font-medium text-[var(--cb-muted)] [overflow-wrap:anywhere]">{profile.name}</p>
+              {profile.services.length > 0 && (
+                <p className="mt-2 line-clamp-2 text-xs leading-5 text-[var(--cb-muted)]">{profile.services.join(', ')}</p>
               )}
             </div>
+            {image && image !== failedImage && (
+              <button
+                type="button"
+                className="fh-btn-motion h-24 w-24 shrink-0 rounded-2xl bg-[var(--cb-well)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cb-text)] max-sm:h-20 max-sm:w-20"
+                aria-label={`${caseStudy.title} 작업 사례 보기`}
+                aria-haspopup="dialog"
+                onClick={(event) => onOpen(event.currentTarget)}
+              >
+                <span className="block h-full w-full overflow-hidden rounded-[inherit]">
+                  <img
+                    src={image}
+                    alt={caseStudy.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-300 group-hover:scale-[1.06]"
+                    onError={() => setFailedImage(image)}
+                  />
+                </span>
+              </button>
+            )}
           </div>
-        </section>
-      )}
-    </>
+
+          {caseStudy && (
+            <div className="mt-5 min-w-0 border-t border-[var(--cb-line)] pt-4">
+              <p className="text-xs text-[var(--cb-muted)]">대표 작업</p>
+              <p className="mt-1 line-clamp-2 text-sm font-semibold leading-5 text-[var(--cb-text)] [overflow-wrap:anywhere]">{caseStudy.title}</p>
+              {caseStudy.contribution && (
+                <p className="mt-1 line-clamp-2 text-xs leading-5 text-[var(--cb-muted)] [overflow-wrap:anywhere]">{caseStudy.contribution}</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className={cn(
+          'mt-auto flex min-w-0 flex-col border-t border-[var(--cb-line)] pt-4',
+          isList && 'sm:mt-0 sm:w-[38%] sm:shrink-0 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0',
+        )}>
+          <strong className="text-lg font-bold tracking-[-.035em] text-[var(--cb-text)]">{formatExpertPrice(profile)}</strong>
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--cb-muted)]">
+            {conditions.map((condition) => <span key={condition}>{condition}</span>)}
+          </div>
+          {profile.scope && <p className="mt-3 line-clamp-2 text-xs leading-5 text-[var(--cb-muted)]">{profile.scope}</p>}
+          {profile.available_from && (
+            <p className="mt-2 text-xs text-[var(--cb-muted)]">{formatFullDate(profile.available_from)}부터 작업 가능</p>
+          )}
+          {!!profile.reasons?.length && (
+            <div className="mt-2 flex flex-wrap gap-1" aria-label="검색 조건과 일치하는 항목">
+              {profile.reasons.map((reason) => <Badge key={reason} tone="neutral">{reason}</Badge>)}
+            </div>
+          )}
+          <Button className="mt-4 w-full justify-between px-4" aria-haspopup="dialog" onClick={(event) => onOpen(event.currentTarget)}>
+            프로필·포트폴리오 보기 <ArrowUpRight size={15} aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+    </Card>
   )
 }
+
+export function ExpertsView({
+  wid,
+  workspaceChoices,
+  canInquire,
+  onCreateWorkspace,
+}: {
+  wid: string
+  workspaceChoices?: ExpertProfileDrawerProps['workspaceChoices']
+  canInquire: boolean
+  onCreateWorkspace?: (name: string) => Promise<void>
+}) {
+  const formRef = useRef<HTMLFormElement>(null)
+  const keywordId = useId()
+  const jobFilterId = useId()
+  const profileTrigger = useRef<HTMLButtonElement>(null)
+  const [query, setQuery] = useState('')
+  const [params, setParams] = useSearchParams()
+  const linkedExpert = params.get('expert') ?? ''
+  const [selectedId, setSelectedId] = useState('')
+  const [view, setView] = useState<ExpertViewMode>('work')
+  const reducedMotion = useReducedMotion()
+  const experts = useCS<Profile[]>(`/experts${query}`)
+  const selected = experts.data?.find((profile) => profile.id === (selectedId || linkedExpert))
+  const me = useMe()
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const params = new URLSearchParams()
+    for (const key of SEARCH_FIELDS) {
+      const value = str(form, key)
+      if (value) params.set(key, value)
+    }
+    const nextQuery = params.size > 0 ? `?${params}` : ''
+    if (nextQuery === query) void experts.refetch()
+    else setQuery(nextQuery)
+  }
+
+  function resetSearch() {
+    formRef.current?.reset()
+    setQuery('')
+  }
+
+  function closeProfile() {
+    setSelectedId('')
+    if (linkedExpert) {
+      const next = new URLSearchParams(params)
+      next.delete('expert')
+      setParams(next, { replace: true })
+    }
+    const trigger = profileTrigger.current
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+    })
+  }
+
+  return (
+    <div data-shadcn="" className="grid gap-4 font-sans text-[var(--cb-text)]">
+      <p className="text-sm text-[var(--cb-muted)]">비슷한 작업을 해본 사람을 찾고, 맡길 범위를 비교하세요.</p>
+      <Card className="overflow-hidden p-0 max-sm:p-0">
+        <div role="search">
+          <form ref={formRef} onSubmit={submitSearch}>
+            <div className="border-b border-[var(--cb-line)] px-5 pb-4 pt-5 max-sm:px-4">
+              <label htmlFor={keywordId} className="mb-2 block text-[13px] font-semibold">업무·이름·작업 사례 검색</label>
+              <div className="relative">
+                <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--cb-muted)]" aria-hidden="true" />
+                <input id={keywordId} name="q" type="search" maxLength={150} className={cn(SEARCH_INPUT, 'h-12 pl-10')} placeholder="예: 카페 브랜드 디자인, 예약 사이트" />
+              </div>
+            </div>
+            <div className="grid gap-3 px-5 py-4 sm:grid-cols-3 max-sm:px-4">
+              <div className="grid min-w-0 gap-1.5 text-xs font-semibold">
+                <label htmlFor={jobFilterId}>업무 분야</label>
+                <CustomSelect id={jobFilterId} name="job" size="sm" triggerClassName="h-11 rounded-xl px-3.5 text-[13px]">
+                  <option value="">전체 분야</option>
+                  {JOBS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </CustomSelect>
+              </div>
+              <label className="grid min-w-0 gap-1.5 text-xs font-semibold">
+                최대 예산 (원)
+                <input name="budget" type="number" min="0" inputMode="numeric" className={cn(SEARCH_INPUT, '[&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none')} placeholder="금액 입력" />
+              </label>
+              <label className="grid min-w-0 gap-1.5 text-xs font-semibold">
+                희망 납품일
+                <input name="due" type="date" className={SEARCH_INPUT} />
+              </label>
+            </div>
+            <div className="flex min-h-16 flex-wrap items-center justify-end gap-2 border-t border-[var(--cb-line)] px-5 py-3 max-sm:px-4">
+              <AnimatePresence initial={false}>
+                {query && (
+                  <motion.div initial={reducedMotion ? false : { opacity: 0, x: 6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 6 }} transition={{ duration: reducedMotion ? 0 : 0.16 }}>
+                    <Button variant="ghost" type="button" onClick={resetSearch}>조건 초기화</Button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <Button type="submit" variant="primary" className="min-w-32">
+                <Search size={15} aria-hidden="true" /> 조건으로 찾기
+              </Button>
+            </div>
+          </form>
+        </div>
+      </Card>
+
+      <div className="flex flex-wrap items-center justify-between gap-2.5 py-1">
+        <p className="text-sm font-semibold text-[var(--cb-text)]" aria-live="polite">
+          {experts.data ? `검색 결과 ${experts.data.length}건` : ''}
+        </p>
+        <div role="group" aria-label="목록 보기" className="flex flex-wrap items-center gap-1 rounded-full bg-[var(--cb-well)] p-1">
+          <Button size="sm" variant={view === 'work' ? 'secondary' : 'ghost'} aria-pressed={view === 'work'} onClick={() => setView('work')}>
+            <Grid2X2 size={14} aria-hidden="true" /> 작업 중심
+          </Button>
+          <Button size="sm" variant={view === 'conditions' ? 'secondary' : 'ghost'} aria-pressed={view === 'conditions'} onClick={() => setView('conditions')}>
+            <List size={14} aria-hidden="true" /> 조건 비교
+          </Button>
+        </div>
+      </div>
+
+      {experts.isError && (
+        <div className="grid justify-items-start gap-2">
+          <p className="field-error" role="alert">전문가를 잠시 불러올 수 없어요.</p>
+          <Button variant="secondary" disabled={experts.isFetching} onClick={() => void experts.refetch()}>다시 시도</Button>
+        </div>
+      )}
+      {experts.isPending && <p role="status" className="text-sm text-[var(--cb-muted)]">전문가를 불러오는 중…</p>}
+      {!experts.isPending && !experts.error && !experts.data?.length && (
+        <Card className="grid justify-items-start gap-2">
+          <h2 className="text-base font-semibold">{query ? '조건에 맞는 전문가가 없어요' : '공개된 포트폴리오가 있는 전문가가 아직 없어요'}</h2>
+          {query && <Button size="sm" onClick={resetSearch}>검색 조건 초기화</Button>}
+        </Card>
+      )}
+      {Boolean(experts.data?.length) && (
+        <motion.div layout={!reducedMotion} className={cn('grid gap-4', view === 'work' && 'sm:grid-cols-2 xl:grid-cols-3')}>
+          <AnimatePresence initial={false}>
+            {experts.data?.map((profile) => (
+              <motion.div key={profile.id} layout={!reducedMotion} className="min-w-0"
+                initial={reducedMotion ? false : { opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                whileHover={reducedMotion ? undefined : { y: -2 }}
+                transition={{ duration: reducedMotion ? 0 : 0.16 }}>
+                <ExpertCard profile={profile} view={view} onOpen={(trigger) => {
+                  profileTrigger.current = trigger
+                  setSelectedId(profile.id)
+                }} />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        </motion.div>
+      )}
+      {selected && (
+        <ExpertProfileDrawer
+          key={selected.id}
+          startInInquiry={selected.id === linkedExpert}
+          profile={selected}
+          wid={wid}
+          workspaceChoices={workspaceChoices}
+          canInquire={canInquire}
+          ownProfile={selected.id === me.data?.id}
+          onCreateWorkspace={onCreateWorkspace}
+          onClose={closeProfile}
+        />
+      )}
+    </div>
+  )
+}
+
+function parseWorkUrl(value: string) {
+  try {
+    return new URL(value)
+  } catch {
+    return null
+  }
+}
+
+function validateExternalWork(work: Work) {
+  const fields = [
+    { value: work.title, label: '작업명', max: 100, required: true },
+    { value: work.description, label: '작업 설명', max: 2000, required: true },
+    { value: work.contribution, label: '맡은 범위', max: 1000, required: true },
+    { value: work.client_name, label: '고객 이름', max: 100 },
+    { value: work.feedback, label: '고객 피드백', max: 1000 },
+  ]
+  for (const { value, label, max, required } of fields) {
+    if (required && !value) throw new Error(`${label} 항목을 입력해 주세요.`)
+    if ([...value].length > max) throw new Error(`${label} 항목은 ${max}자까지 입력할 수 있어요.`)
+  }
+  for (const { value, label, required } of [
+    { value: work.url, label: '작업 주소', required: true },
+    { value: work.image_url, label: '이미지 주소', required: false },
+  ]) {
+    if (!value && !required) continue
+    const url = value && parseWorkUrl(value)
+    if (!value || !url || !['http:', 'https:'].includes(url.protocol) || value.length > 2083) {
+      throw new Error(`${label}를 확인해 주세요. http 또는 https로 시작해야 해요.`)
+    }
+  }
+  if (!work.assets_consent) throw new Error('작업물 공개 권한을 확인해 주세요.')
+  if (work.client_name && !work.client_name_consent) throw new Error('고객 이름 공개 동의를 확인해 주세요.')
+  if (work.feedback && !work.feedback_consent) throw new Error('피드백 공개 동의를 확인해 주세요.')
+}
+
 export function ProfileEditor() {
   const profile = useCS<Profile | Record<string, never>>('/profile')
+  const cards = usePortfolio()
   const me = useMe()
   const [works, setWorks] = useState<Work[]>([])
   const [editingWorks, setEditingWorks] = useState(false)
   const [resetKey, setResetKey] = useState(0)
+  const [workIndex, setWorkIndex] = useState<number | null>(null)
   if (profile.isPending) return <p role="status">프로필을 불러오는 중…</p>
   if (profile.error) return <ErrorNotice error={profile.error} />
   const p = profile.data as Partial<Profile>
   const portfolio = editingWorks ? works : (p.portfolio ?? [])
+  const work = workIndex === null ? undefined : portfolio[workIndex]
+  const hasPublicCard = cards.data?.items.some((item) =>
+    item.status === 'ready' && item.visibility === 'public' && item.assets.filter((asset) => asset.is_photo).length >= 5,
+  ) ?? false
   return (
     <div className="cs-shell">
-      <p className="cs-eyebrow">성장 · 매칭</p>
       <h1>공개 프로필</h1>
-      <p>
-        직접 공개한 정보만 전문가 찾기에 나타납니다. 기존 프로젝트와 고객 파일은
-        자동으로 공개되지 않습니다.
-      </p>
       <nav className="period-segmented section-subnav" aria-label="포트폴리오·프로필 메뉴">
         <Link to="/portfolio" className="period-tab">
           검증 포트폴리오
@@ -316,6 +351,15 @@ export function ProfileEditor() {
           공개 프로필
         </Link>
       </nav>
+      {!cards.isPending && !hasPublicCard && (
+        <p className="alert" role="status">
+          전문가 찾기에 나타나려면 사진 파일 5장 이상이 포함된 포트폴리오 카드를 전체 공개해 주세요.{' '}
+          <Link to="/portfolio">포트폴리오 카드 만들기</Link>
+        </p>
+      )}
+      {p.published && !p.search_visible && hasPublicCard && (
+        <p className="alert" role="status">공개 상태를 새로 확인하려면 프로필을 다시 저장해 주세요.</p>
+      )}
       <div className="cs-two-columns">
         <section className="cs-card">
           <ActionForm
@@ -337,7 +381,7 @@ export function ProfileEditor() {
                 price_type: str(d, 'price_type'),
                 vat: str(d, 'vat'),
                 exclusions: str(d, 'exclusions'),
-                revisions: Number(str(d, 'revisions')),
+                revisions: str(d, 'revisions') === '' ? null : Number(str(d, 'revisions')),
                 days: str(d, 'days') ? Number(str(d, 'days')) : null,
                 available_from: str(d, 'available_from') || null,
                 originals: str(d, 'originals'),
@@ -405,7 +449,7 @@ export function ProfileEditor() {
               type="number"
               min="0"
               max="99"
-              value={p.revisions ?? 0}
+              value={p.revisions ?? ''}
             />
             <Input
               label="예상 작업일 수"
@@ -434,13 +478,11 @@ export function ProfileEditor() {
               required
             />
             <Check
-              label="이 프로필과 아래 작업을 전문가 찾기에 공개합니다"
+              label="검증 포트폴리오와 이 프로필을 전문가 찾기에 공개합니다"
               name="published"
               checked={p.published}
             />
-            <p className="field-hint">
-              작업을 추가·제거한 뒤 이 저장 버튼을 눌러야 반영됩니다.
-            </p>
+            <p className="field-hint">작업 변경 후 프로필 저장을 눌러 주세요.</p>
           </ActionForm>
         </section>
         <section className="cs-card">
@@ -450,12 +492,24 @@ export function ProfileEditor() {
               <h3>{w.title}</h3>
               <p>{w.description}</p>
               <p>본인 담당: {w.contribution}</p>
+              <button type="button" className="btn btn-secondary" onClick={() => {
+                setWorkIndex(i)
+                setResetKey((key) => key + 1)
+              }}>
+                작업 수정
+              </button>
               <button
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => {
                   setWorks(portfolio.filter((_, j) => j !== i))
                   setEditingWorks(true)
+                  if (workIndex === i) {
+                    setWorkIndex(null)
+                    setResetKey((key) => key + 1)
+                  } else if (workIndex !== null && workIndex > i) {
+                    setWorkIndex(workIndex - 1)
+                  }
                 }}
               >
                 프로필에서 제거
@@ -464,8 +518,9 @@ export function ProfileEditor() {
           ))}
           <ActionForm
             key={resetKey}
-            title="작업 추가"
-            label="목록에 추가 (프로필 저장 필요)"
+            title={work ? '작업 수정' : '작업 추가'}
+            label={work ? '목록에 수정 반영' : '목록에 추가'}
+            successLabel=""
             onSubmit={async (d) => {
               const w: Work = {
                 title: str(d, 'title'),
@@ -479,40 +534,41 @@ export function ProfileEditor() {
                 client_name_consent: d.has('client_name_consent'),
                 feedback_consent: d.has('feedback_consent'),
               }
-              if (
-                !w.assets_consent ||
-                (w.client_name && !w.client_name_consent) ||
-                (w.feedback && !w.feedback_consent)
-              )
-                throw new Error('공개 동의 확인 필요')
-              setWorks([...portfolio, w])
+              validateExternalWork(w)
+              if (workIndex === null && portfolio.length >= 20) throw new Error('외부 작업은 최대 20개까지 추가할 수 있어요.')
+              setWorks(workIndex === null ? [...portfolio, w] : portfolio.map((item, index) => index === workIndex ? w : item))
               setEditingWorks(true)
+              setWorkIndex(null)
               setResetKey((k) => k + 1)
             }}
           >
-            <Input label="작업명" name="title" required />
-            <Area label="작업 목적·결과물 설명" name="description" required />
-            <Area label="본인이 맡은 범위" name="contribution" required />
-            <Input label="공개 작업 URL" name="url" type="url" required />
-            <Input label="공개 이미지 URL (선택)" name="image_url" type="url" />
-            <Input label="고객 이름 (선택)" name="client_name" />
-            <Area label="고객 피드백 (선택)" name="feedback" />
+            <Input label="작업명" name="title" value={work?.title ?? undefined} required />
+            <Area label="작업 목적·결과물 설명" name="description" value={work?.description ?? undefined} required />
+            <Area label="본인이 맡은 범위" name="contribution" value={work?.contribution ?? undefined} required />
+            <Input label="공개 작업 URL" name="url" value={work?.url ?? undefined} type="url" required />
+            <Input label="공개 이미지 URL (선택)" name="image_url" value={work?.image_url ?? undefined} type="url" />
+            <Input label="고객 이름 (선택)" name="client_name" value={work?.client_name ?? undefined} />
+            <Area label="고객 피드백 (선택)" name="feedback" value={work?.feedback ?? undefined} />
             <Check
               label="작업물 공개 권한을 확인했습니다 (필수)"
-              name="assets_consent"
+              name="assets_consent" checked={work?.assets_consent}
             />
             <Check
               label="고객 이름 공개 허락을 받았습니다 (이름 입력 시 필수)"
-              name="client_name_consent"
+              name="client_name_consent" checked={work?.client_name_consent}
             />
             <Check
               label="피드백 공개 허락을 받았습니다 (피드백 입력 시 필수)"
-              name="feedback_consent"
+              name="feedback_consent" checked={work?.feedback_consent}
             />
+            {work && <button type="button" className="btn btn-secondary" onClick={() => {
+              setWorkIndex(null)
+              setResetKey((key) => key + 1)
+            }}>수정 취소</button>}
           </ActionForm>
         </section>
       </div>
-      <Link to="/client/experts">전문가 찾기에서 확인 →</Link>
+      <Link to="/client/experts">전문가 찾기에서 확인</Link>
     </div>
   )
 }

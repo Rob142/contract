@@ -14,6 +14,15 @@ export function invalidateActionQueues(qc: QueryClient) {
 
 export const cs = <T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown) =>
   api<T>(method, `/client-service${path}`, body)
+export async function uploadInquiryFiles(inquiryId: string, files: File[], onUploaded?: (file: File) => void): Promise<void> {
+  if (files.length > 10) throw new Error('참고 파일은 최대 10개까지 첨부할 수 있어요.')
+  for (const file of files) {
+    const upload = new FormData()
+    upload.append('file', file)
+    await cs('POST', `/inquiries/${inquiryId}/files`, upload)
+    onUploaded?.(file)
+  }
+}
 export const useCS = <T>(path: string, enabled = true) =>
   useQuery({
     queryKey: clientServiceKey(path),
@@ -43,11 +52,13 @@ export type Work = {
   assets_consent: boolean
   client_name_consent: boolean
   feedback_consent: boolean
+  verified?: boolean
 }
 export type Profile = {
   id: string
   name: string
   published?: boolean
+  search_visible?: boolean
   headline: string
   bio: string
   job_type: string
@@ -57,7 +68,7 @@ export type Profile = {
   price_type: string
   vat: string
   exclusions: string
-  revisions: number
+  revisions: number | null
   days: number | null
   available_from: string | null
   originals: string
@@ -171,7 +182,8 @@ export type QuotePayload = {
   scope: string
   deliverables: string
   exclusions: string
-  revisions: number
+  revisions: number | null
+  revision_policy?: 'unspecified' | 'rounds' | 'per_request'
   due_date: string
   client_due_date: string
   payment: string
@@ -223,6 +235,7 @@ export type Inquiry = {
     due_date: string | null
     references: string
   }
+  reference_files: { id: string; name: string; size: number; url: string }[]
   quotes: {
     id: string
     seq: number

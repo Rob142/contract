@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.db.models import Client, ClientInquiryMessage, ClientQuotePreparation, Project
 from app.db.session import get_sessionmaker
-from tests.test_client_service import PROFILE, P, actor, post, workspace
+from tests.test_client_service import PROFILE, P, actor, post, published_portfolio, workspace
 
 QUOTE_BODY = dict(
     amount="3300000",
@@ -26,6 +26,7 @@ def _setup_null_job_quote(client):
     provider, provider_id = actor(client, "nulljob@example.com", "client")
     buyer, buyer_id = actor(client, "buyer@example.com", "client")
     w = workspace(buyer, "Mono Studio")
+    published_portfolio(provider)
     assert provider.put(P + "/profile", json={**PROFILE, "published": True}).status_code == 200
     assert provider.get("/api/v1/users/me").json()["job_type"] is None
     inq = post(
@@ -57,10 +58,10 @@ def test_d0a_null_job_type_returns_explicit_error_and_atomic_rollback(client):
     assert err["details"]["preparation_state"] == "required"
     assert err["details"]["can_request"] is True
 
-    # Atomicity check: zero Client/Project created, inquiry still quoted
+    # Atomicity check: the existing portfolio project is the only project, inquiry still quoted
     with get_sessionmaker()() as db:
-        assert list(db.scalars(select(Client))) == []
-        assert list(db.scalars(select(Project))) == []
+        assert len(list(db.scalars(select(Client)))) == 1
+        assert len(list(db.scalars(select(Project)))) == 1
     detail = buyer.get(P + f"/inquiries/{iid}").json()
     assert detail["status"] == "quoted"
     assert detail["project_id"] is None

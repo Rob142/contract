@@ -9,11 +9,25 @@ from sqlalchemy import text
 from app.core.clock import today
 from app.db.session import get_engine
 from tests.conftest import register
-from tests.test_invoices import key, project_from_contract, stage_invoice, term_ids
+from tests.test_client_service import P
+from tests.test_invoices import connect_invoice_customer, key, project_from_contract, stage_invoice, term_ids
 from tests.test_projects import add_task, make_project
 from tests.test_sharing import anon, pub
 
 API = "/api/v1"
+
+
+def upload_portfolio_photos(client: TestClient, project_id: str, count: int = 5) -> list[str]:
+    ids = []
+    for number in range(count):
+        res = client.post(
+            f"{API}/projects/{project_id}/attachments/file",
+            files={"file": (f"work-{number}.png", io.BytesIO(b"\x89PNG\r\n\x1a\nimage"), "image/png")},
+            data={"kind": "deliverable"},
+        )
+        assert res.status_code == 201, res.text
+        ids.append(res.json()["id"])
+    return ids
 
 
 def paid_invoice(client: TestClient) -> dict:
@@ -169,9 +183,19 @@ def test_portfolio_visibility_consent_and_public_view(client: TestClient) -> Non
     assert res.status_code == 409 and res.json()["error"]["code"] == "portfolio_not_ready"
 
     res = client.patch(f"{API}/portfolio/{item['id']}", json={"status": "ready", "visibility": "link"})
+    assert res.status_code == 409 and res.json()["error"]["code"] == "portfolio_photos_required"
+    assert client.get(f"{API}/portfolio/{item['id']}").json()["visibility"] == "private"
+
+    photo_ids = upload_portfolio_photos(client, p["id"])
+    saved = client.patch(f"{API}/portfolio/{item['id']}", json={"asset_ids": [att_id, *photo_ids]})
+    assert saved.status_code == 200
+    res = client.patch(f"{API}/portfolio/{item['id']}", json={"status": "ready", "visibility": "link"})
     assert res.status_code == 200
     slug = res.json()["share_slug"]
     assert slug
+    assert sum(asset["is_photo"] for asset in res.json()["assets"]) == 5
+    removed = client.patch(f"{API}/portfolio/{item['id']}", json={"asset_ids": [att_id, *photo_ids[:4]]})
+    assert removed.status_code == 409
 
     visitor = anon(client)
     body = visitor.get(f"{API}/public/portfolio/{slug}").json()
@@ -214,6 +238,9 @@ def test_portfolio_rejects_foreign_assets_and_other_owners(client: TestClient) -
     item = client.post(
         f"{API}/portfolio", json={"project_id": p["id"], "title": "카드", "asset_ids": [att_id]}
     ).json()
+    photo_ids = upload_portfolio_photos(client, p["id"])
+    saved = client.patch(f"{API}/portfolio/{item['id']}", json={"asset_ids": [att_id, *photo_ids]})
+    assert saved.status_code == 200
     client.patch(f"{API}/portfolio/{item['id']}", json={"status": "ready", "visibility": "public"})
     slug = client.get(f"{API}/portfolio/{item['id']}").json()["share_slug"]
     assert (
@@ -239,16 +266,26 @@ def test_aggregated_won_totals_exceeding_14_digits(client: TestClient) -> None:
         == 422
     )
 
-    project, _ = project_from_contract(client)
+    project, _ = project_from_contract(client, amount="90000000000000", terms="선금 70%, 잔금 30%")
     pid = project["id"]
     terms = term_ids(client, pid)
     task = add_task(client, pid, "대규모 고정 단가 작업")
-    quote_res = client.post(
-        f"{API}/projects/{pid}/extra-quotes",
-        json={"title": "대규모 추가 견적", "amount": "60000000000000"},
-    )
-    assert quote_res.status_code == 201, quote_res.text
-    quote_id = quote_res.json()["id"]
+    customer = connect_invoice_customer(client, pid)
+
+    def create_quote(title: str) -> str:
+        quote_res = client.post(
+            f"{API}/projects/{pid}/extra-quotes",
+            json={"title": title, "amount": "60000000000000"},
+        )
+        assert quote_res.status_code == 201, quote_res.text
+        return quote_res.json()["id"]
+
+    quote_id = create_quote("초안용 추가 견적")
+    first_quote_id = create_quote("추가 견적 1")
+    second_quote_id = create_quote("추가 견적 2")
+    for approved_quote_id in (first_quote_id, second_quote_id):
+        approval = customer.post(f"{P}/extra-quotes/{approved_quote_id}/accept")
+        assert approval.status_code == 200, approval.text
 
     due = (today() + timedelta(days=7)).isoformat()
     sixty_t = "60000000000000"  # 14자리 최대권역 (60조원)
@@ -266,11 +303,17 @@ def test_aggregated_won_totals_exceeding_14_digits(client: TestClient) -> None:
 
     # 발행 인보이스 4건 (각 60조원, 합계 240조원 = 15자리)
     inv1 = create_and_issue(
-        {"kind": "extra", "description": "추가 항목 1", "unit_price": sixty_t},
+        {
+            "kind": "extra", "description": "추가 항목 1", "unit_price": sixty_t,
+            "extra_quote_id": first_quote_id,
+        },
         "추가 청구 1",
     )
     inv2 = create_and_issue(
-        {"kind": "extra", "description": "추가 항목 2", "unit_price": sixty_t},
+        {
+            "kind": "extra", "description": "추가 항목 2", "unit_price": sixty_t,
+            "extra_quote_id": second_quote_id,
+        },
         "추가 청구 2",
     )
     inv3 = create_and_issue(
@@ -323,7 +366,7 @@ def test_aggregated_won_totals_exceeding_14_digits(client: TestClient) -> None:
                         "kind": "payment_stage",
                         "description": "선금 초안",
                         "unit_price": sixty_t,
-                        "payment_term_id": terms["선금 50%"],
+                        "payment_term_id": terms["선금 70%"],
                     }
                 ],
             },
@@ -398,7 +441,7 @@ def test_aggregated_won_totals_exceeding_14_digits(client: TestClient) -> None:
     cands_res = client.get(f"{API}/projects/{pid}/billing-candidates")
     assert cands_res.status_code == 200, cands_res.text
     cands = cands_res.json()
-    term_cand = next(t for t in cands["payment_terms"] if t["payment_term_id"] == terms["선금 50%"])
+    term_cand = next(t for t in cands["payment_terms"] if t["payment_term_id"] == terms["선금 70%"])
     task_cand = next(t for t in cands["tasks"] if t["task_id"] == task["id"])
     quote_cand = next(q for q in cands["extra_quotes"] if q["extra_quote_id"] == quote_id)
     assert term_cand["drafted_amount"] == "120000000000000"

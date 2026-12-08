@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.clock import now_utc, today
@@ -42,8 +42,17 @@ from app.db.models import (
     User,
     WorkspaceMember,
 )
-from app.services.client_service import project_grant
-from app.services.invoices import allocated_by_extra_quote, to_won
+from app.services.client_service import can_manage_project, project_grant
+from app.services.invoices import (
+    allocated_by_extra_quote,
+    allocated_by_term,
+    current_successor,
+    issued_by_project_term,
+    payment_basis,
+    project_terms,
+    require_billing_open,
+    to_won,
+)
 
 ZERO = Decimal(0)
 OBLIGATION_STATUS_LABELS = {
@@ -70,6 +79,18 @@ def _parse_ratio_splits(payment_text: str) -> list[int]:
     nums = [int(n) for n in re.findall(r"\d+", payment_text or "")]
     if 2 <= len(nums) <= 5 and sum(nums) == 100 and all(n > 0 for n in nums):
         return nums
+    return []
+
+
+def _parse_amount_splits(payment_text: str, total: Decimal) -> list[tuple[str, Decimal]]:
+    """Read explicit won amounts only when every part adds up to the accepted quote."""
+    parts = [
+        (match.group(1).strip(" ,;/·"), Decimal(match.group(2).replace(",", "")))
+        for match in re.finditer(r"([^,;/·]+?)\s+(\d[\d,]*)\s*원", payment_text)
+    ]
+    if 2 <= len(parts) <= 5 and all(amount > ZERO for _, amount in parts):
+        if sum((amount for _, amount in parts), ZERO) == total:
+            return parts
     return []
 
 
@@ -186,21 +207,30 @@ def project_initial_scope_from_quote(
 
     # 3) Billing entitlements projected from payment split (deposit vs milestone_approval)
     splits = _parse_ratio_splits(payment_text)
+    amount_splits = _parse_amount_splits(payment_text, amount) if not splits else []
     if amount > ZERO:
-        if splits:
+        if splits or amount_splits:
             allocated = ZERO
-            for idx, pct in enumerate(splits, start=1):
-                part = (
-                    amount - allocated
-                    if idx == len(splits)
-                    else to_won(amount * Decimal(pct) / Decimal(100))
-                )
-                allocated += part
+            for idx in range(1, len(splits or amount_splits) + 1):
+                pct = splits[idx - 1] if splits else None
+                if pct is not None:
+                    part = (
+                        amount - allocated
+                        if idx == len(splits)
+                        else to_won(amount * Decimal(pct) / Decimal(100))
+                    )
+                    allocated += part
+                else:
+                    part = amount_splits[idx - 1][1]
                 is_deposit = idx == 1
                 label = (
-                    f"선금 ({pct}%)"
-                    if is_deposit
-                    else (f"잔금 ({pct}%)" if idx == len(splits) else f"{idx - 1}차 중도금 ({pct}%)")
+                    (
+                        f"선금 ({pct}%)"
+                        if is_deposit
+                        else (f"잔금 ({pct}%)" if idx == len(splits) else f"{idx - 1}차 중도금 ({pct}%)")
+                    )
+                    if pct is not None
+                    else (amount_splits[idx - 1][0] or ("선금" if is_deposit else "잔금"))
                 )
                 target_ob = (
                     None
@@ -234,6 +264,12 @@ def project_initial_scope_from_quote(
             )
     db.flush()
     return sv
+
+
+def _contract_entitlement_kind(term: PaymentTerm) -> str:
+    if term.stage == "deposit":
+        return "deposit"
+    return "milestone_approval" if payment_basis(term) else "manual"
 
 
 def project_initial_scope_from_contract(
@@ -300,9 +336,9 @@ def project_initial_scope_from_contract(
 
     base_ent_seq = _next_seq(db, BillingEntitlement, project.id)
     for offset, term in enumerate(payment_terms):
-        is_deposit = term.stage == "deposit"
+        kind = _contract_entitlement_kind(term)
         linked_ob = None
-        if not is_deposit and deliverable_obs:
+        if kind == "milestone_approval" and deliverable_obs:
             linked_ob = deliverable_obs[min(offset, len(deliverable_obs) - 1)]
         db.add(
             BillingEntitlement(
@@ -311,7 +347,7 @@ def project_initial_scope_from_contract(
                 obligation_id=linked_ob.id if linked_ob else None,
                 payment_term_id=term.id,
                 seq=base_ent_seq + offset,
-                kind="deposit" if is_deposit else "milestone_approval",
+                kind=kind,
                 label=term.label,
                 amount=term.amount,
                 due_date=term.due_date,
@@ -319,6 +355,108 @@ def project_initial_scope_from_contract(
         )
     db.flush()
     return sv
+
+
+def project_revised_contract_scope(
+    db: Session,
+    project: Project,
+    version: ContractVersion,
+    terms: list[PaymentTerm],
+    actor_id: UUID,
+) -> None:
+    previous = active_scope(db, project.id, lock=True)
+    if previous is None:
+        project_initial_scope_from_contract(db, project, version, terms, [], actor_id)
+        return
+
+    previous.status = "superseded"
+    scope = ScopeVersion(
+        project_id=project.id,
+        seq=_next_seq(db, ScopeVersion, project.id),
+        source_kind="contract_pdf",
+        source_id=version.id,
+        status="active",
+        total_amount=project.contract_amount,
+        included_revisions=project.included_revisions,
+        due_date=project.due_date,
+        client_due_date=previous.client_due_date,
+        scope_summary=previous.scope_summary,
+        exclusions=previous.exclusions,
+        payment_summary=" / ".join(f"{t.label} {t.amount:,}원" for t in terms),
+        rate_plan=dict(previous.rate_plan),
+        accepted_by=actor_id,
+        accepted_at=now_utc(),
+    )
+    db.add(scope)
+    db.flush()
+
+    carried: dict[UUID, list[BillingEntitlement]] = {}
+    for entitlement in db.scalars(
+        select(BillingEntitlement)
+        .outerjoin(ScopeVersion, ScopeVersion.id == BillingEntitlement.scope_version_id)
+        .where(BillingEntitlement.project_id == project.id, BillingEntitlement.payment_term_id.is_not(None))
+        .order_by(ScopeVersion.seq.desc().nulls_last(), BillingEntitlement.seq)
+    ):
+        if entitlement.payment_term_id is not None:
+            successor = current_successor(db, entitlement.payment_term_id, version.id)
+            if successor is not None:
+                carried.setdefault(successor, []).append(entitlement)
+
+    has_stage_allocation = (
+        select(BillingAllocation.id)
+        .where(
+            BillingAllocation.invoice_item_id == InvoiceItem.id,
+            BillingAllocation.payment_term_id.is_not(None),
+        )
+        .exists()
+    )
+    obligation = db.scalar(
+        select(ProjectObligation.id)
+        .where(ProjectObligation.project_id == project.id, ProjectObligation.kind == "deliverable")
+        .order_by(ProjectObligation.seq.desc())
+        .limit(1)
+    )
+    seq = _next_seq(db, BillingEntitlement, project.id)
+    for term in terms:
+        candidates = carried.get(term.id, [])
+        if candidates:
+            entitlement = candidates[0]
+        else:
+            entitlement = BillingEntitlement(project_id=project.id, seq=seq)
+            seq += 1
+            db.add(entitlement)
+        # Old invoice items without allocations use the entitlement as their original stage reference.
+        legacy_item = candidates and db.scalar(
+            select(InvoiceItem.id)
+            .where(InvoiceItem.entitlement_id == entitlement.id, ~has_stage_allocation)
+            .limit(1)
+        )
+        entitlement.scope_version_id = scope.id
+        if not legacy_item:
+            entitlement.payment_term_id = term.id
+        entitlement.kind = _contract_entitlement_kind(term)
+        entitlement.obligation_id = (
+            (entitlement.obligation_id or obligation) if entitlement.kind == "milestone_approval" else None
+        )
+        entitlement.label = term.label
+        entitlement.amount = term.amount
+        entitlement.due_date = term.due_date
+        for alias in candidates[1:]:
+            if alias.conflict_status == "blocked_external_conflict":
+                entitlement.conflict_status = alias.conflict_status
+                entitlement.conflict_note = alias.conflict_note
+                entitlement.external_conflict_amount = alias.external_conflict_amount
+            db.execute(
+                update(InvoiceItem)
+                .where(
+                    InvoiceItem.entitlement_id == alias.id,
+                    InvoiceItem.invoice_id.in_(
+                        select(Invoice.id).where(Invoice.project_id == project.id, Invoice.status == "draft")
+                    ),
+                )
+                .values(entitlement_id=entitlement.id)
+            )
+    db.flush()
 
 
 def allocated_by_entitlement(
@@ -353,28 +491,30 @@ def allocated_by_entitlement(
     return amounts
 
 
-def _billed_for_entitlement(
-    db: Session,
-    ent: BillingEntitlement,
-    ent_issued: dict[UUID, Decimal],
-    ent_drafted: dict[UUID, Decimal],
-) -> tuple[Decimal, Decimal]:
-    """Include legacy payment term allocations for term-based entitlements."""
-    issued = ent_issued.get(ent.id, ZERO)
-    drafted = ent_drafted.get(ent.id, ZERO)
-    if issued == ZERO and ent.payment_term_id is not None:
-        term_issued = db.scalar(
-            select(func.coalesce(func.sum(BillingAllocation.amount), 0))
-            .join(InvoiceItem, InvoiceItem.id == BillingAllocation.invoice_item_id)
-            .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
-            .where(
-                BillingAllocation.payment_term_id == ent.payment_term_id,
-                Invoice.status == "issued",
-                InvoiceItem.entitlement_id.is_(None),
+def projected_record_amounts(record: ProfessionalRecord) -> tuple[Decimal, Decimal]:
+    payload = record.payload
+    match record.kind:
+        case "interpreter_session":
+            return Decimal(payload.get("within_cap_amount") or payload.get("extra_amount") or "0"), Decimal(
+                payload.get("over_cap_amount") or "0"
             )
-        )
-        issued += Decimal(term_issued or 0)
-    return issued, drafted
+        case "delivery_log":
+            return Decimal(payload.get("extra_amount") or "0"), ZERO
+        case "advisory" if payload.get("entry_type") == "extra":
+            return ZERO, Decimal(payload.get("amount") or "0")
+        case _:
+            return ZERO, ZERO
+
+
+def professional_record_is_confirmed(record: ProfessionalRecord | None) -> bool:
+    if record is None or record.state not in ("verified", "accepted"):
+        return False
+    confirmed = record.history[-1] if record.history else {}
+    return (
+        confirmed.get("revision") == record.revision
+        and confirmed.get("state") == record.state
+        and confirmed.get("payload") == record.payload
+    )
 
 
 def compute_entitlement_eligibility(
@@ -386,16 +526,54 @@ def compute_entitlement_eligibility(
     ent_drafted: dict[UUID, Decimal] | None = None,
 ) -> dict[str, Any]:
     """R9: Deterministic server rule computing eligibility and actionable block reasons."""
-    if ent_issued is None:
-        ent_issued = allocated_by_entitlement(db, [ent.id], ("issued",))
-    if ent_drafted is None:
-        ent_drafted = allocated_by_entitlement(db, [ent.id], ("draft",))
-
-    billed, drafted = _billed_for_entitlement(db, ent, ent_issued, ent_drafted)
-    remaining = max(ent.amount - billed, ZERO)
+    limit = ent.amount
     reasons: list[dict[str, Any]] = []
+    term_id = None
+    term = None
+    if ent.payment_term_id is not None:
+        term_id = current_successor(db, ent.payment_term_id, project.contract_version_id)
+        if term_id is not None and term_id != ent.payment_term_id:
+            current_projection = db.scalars(
+                select(BillingEntitlement)
+                .join(ScopeVersion, ScopeVersion.id == BillingEntitlement.scope_version_id)
+                .where(
+                    BillingEntitlement.project_id == project.id,
+                    BillingEntitlement.payment_term_id.is_not(None),
+                    ScopeVersion.source_kind == "contract_pdf",
+                    ScopeVersion.source_id == project.contract_version_id,
+                )
+            )
+            if any(
+                other.id != ent.id and other.payment_term_id is not None
+                and current_successor(db, other.payment_term_id, project.contract_version_id) == term_id
+                for other in current_projection
+            ):
+                term_id = None
+    if term_id is not None:
+        terms = project_terms(db, project)
+        term = next(t for t in terms if t.id == term_id)
+        limit = min(limit, term.amount)
+        billed = issued_by_project_term(db, project, terms).get(term_id, ZERO)
+        drafted = allocated_by_term(db, [term_id], ("draft",)).get(term_id, ZERO)
+    else:
+        if ent_issued is None:
+            ent_issued = allocated_by_entitlement(db, [ent.id], ("issued",))
+        if ent_drafted is None:
+            ent_drafted = allocated_by_entitlement(db, [ent.id], ("draft",))
+        billed = ent_issued.get(ent.id, ZERO)
+        drafted = ent_drafted.get(ent.id, ZERO)
+        if ent.payment_term_id is not None:
+            reasons.append(
+                dict(
+                    code="stale_payment_term",
+                    message="이전 계약의 지급 단계입니다. 현재 계약에서 청구해 주세요.",
+                    actor_side="freelancer",
+                    target_id=ent.payment_term_id,
+                )
+            )
+    remaining = max(limit - billed, ZERO) if not reasons else ZERO
 
-    if remaining <= ZERO:
+    if remaining <= ZERO and not reasons:
         return dict(
             id=ent.id,
             seq=ent.seq,
@@ -404,7 +582,7 @@ def compute_entitlement_eligibility(
             amount=ent.amount,
             due_date=ent.due_date,
             obligation_id=ent.obligation_id,
-            payment_term_id=ent.payment_term_id,
+            payment_term_id=term_id or ent.payment_term_id,
             extra_quote_id=ent.extra_quote_id,
             change_proposal_id=ent.change_proposal_id,
             professional_record_id=ent.professional_record_id,
@@ -417,6 +595,26 @@ def compute_entitlement_eligibility(
             eligibility_status="exhausted",
             block_reasons=[],
             created_at=ent.created_at,
+        )
+
+    scope = db.get(ScopeVersion, ent.scope_version_id) if ent.scope_version_id else None
+    if (
+        project.contract_version_id is not None
+        and scope is not None
+        and scope.source_kind == "quote_acceptance"
+        and scope.status == "superseded"
+    ):
+        remaining = ZERO
+        reasons.append(
+            dict(
+                code="quote_replaced_by_contract",
+                message=(
+                    "계약서를 연결하면서 이전 견적의 청구 조건이 바뀌었어요. "
+                    "새 계약의 지급 단계로 청구해 주세요."
+                ),
+                actor_side="freelancer",
+                target_id=ent.id,
+            )
         )
 
     # 1) External PO/PDF conflict blocks ONLY the conflicting entitlement
@@ -434,11 +632,34 @@ def compute_entitlement_eligibility(
             )
         )
 
+    if ent.professional_record_id is not None:
+        record = db.get(ProfessionalRecord, ent.professional_record_id)
+        expected = ZERO
+        if record is not None:
+            within, over = projected_record_amounts(record)
+            expected = over if ent.change_proposal_id is not None else within
+        if not professional_record_is_confirmed(record) or ent.amount != expected:
+            reasons.append(
+                dict(
+                    code="performance_not_verified",
+                    message="최신 수행·실시 기록의 사실 확인이 완료되어야 청구할 수 있습니다.",
+                    actor_side="client",
+                    target_id=ent.professional_record_id,
+                )
+            )
+
+    # Older PDF projections assigned an approval right even to unconditional payment stages.
+    unconditional_contract_stage = (
+        scope is not None
+        and scope.source_kind == "contract_pdf"
+        and term is not None
+        and not payment_basis(term)
+    )
     # 2) Kind-specific evidence checks
     if ent.kind == "deposit":
         # Deposit does NOT require delivery approval (B-T07)
         pass
-    elif ent.kind == "milestone_approval":
+    elif ent.kind == "milestone_approval" and not unconditional_contract_stage:
         if ent.obligation_id is not None:
             ob = db.get(ProjectObligation, ent.obligation_id)
             if ob is not None and ob.status != "approved":
@@ -478,16 +699,6 @@ def compute_entitlement_eligibility(
                 )
             )
     elif ent.kind == "overtime_verified":
-        rec = db.get(ProfessionalRecord, ent.professional_record_id) if ent.professional_record_id else None
-        if rec is None or rec.state not in ("verified", "accepted"):
-            reasons.append(
-                dict(
-                    code="performance_not_verified",
-                    message="현장 수행 시간·실시 기록의 사실 확인이 완료되어야 청구할 수 있습니다.",
-                    actor_side="client",
-                    target_id=ent.professional_record_id,
-                )
-            )
         if ent.change_proposal_id is not None:
             cp = db.get(ChangeProposal, ent.change_proposal_id)
             if cp is None or cp.status != "accepted":
@@ -516,7 +727,7 @@ def compute_entitlement_eligibility(
         amount=ent.amount,
         due_date=ent.due_date,
         obligation_id=ent.obligation_id,
-        payment_term_id=ent.payment_term_id,
+        payment_term_id=term_id or ent.payment_term_id,
         extra_quote_id=ent.extra_quote_id,
         change_proposal_id=ent.change_proposal_id,
         professional_record_id=ent.professional_record_id,
@@ -560,8 +771,39 @@ def has_project_permission(
     if perm == "finance":
         return bool(grant.can_finance)
     if perm == "manage":
-        return wm.role in ("owner", "admin") and grant.can_manage
+        return can_manage_project(db, link, user_id)
     return False
+
+
+def require_work_open(project: Project) -> None:
+    if project.work_closed_at is not None:
+        raise conflict("work_closed", "업무를 다시 연 뒤 작업이나 합의 범위를 추가할 수 있습니다.")
+
+
+def checked_project_amount(amount: Decimal) -> Decimal:
+    if not amount.is_finite() or amount < ZERO or amount >= Decimal("100000000000000"):
+        raise AppError(422, "invalid_project_amount", "프로젝트 금액은 0원 이상이어야 합니다.")
+    return amount
+
+
+def require_unused_change_source(db: Session, project_id: UUID, kind: str, source_id: UUID) -> None:
+    if db.scalar(
+        select(ChangeProposal.id)
+        .where(
+            ChangeProposal.project_id == project_id,
+            ChangeProposal.source_kind == kind,
+            ChangeProposal.source_id == source_id,
+            ChangeProposal.status.in_(("proposed", "accepted")),
+        )
+        .limit(1)
+    ) or (kind == "revision_request" and db.scalar(
+        select(ExtraQuote.id)
+        .where(ExtraQuote.project_id == project_id, ExtraQuote.revision_request_id == source_id)
+        .limit(1)
+    )):
+        raise conflict(
+            "change_source_already_used", "이미 이 요청과 연결된 변경 제안이나 추가 견적이 있습니다."
+        )
 
 
 def apply_change_proposal_acceptance(
@@ -580,12 +822,27 @@ def apply_change_proposal_acceptance(
     if proposal.status != "proposed":
         raise conflict("change_already_decided", "이미 처리된 변경 제안입니다.")
 
+    professional_record = None
+    if proposal.source_kind in ("interpreter_overtime", "advisory_overage") and proposal.source_id:
+        professional_record = db.get(ProfessionalRecord, proposal.source_id)
+        if (
+            professional_record is None or professional_record.project_id != project.id
+            or not professional_record_is_confirmed(professional_record)
+            or projected_record_amounts(professional_record)[1] != proposal.amount_delta
+        ):
+            raise conflict("performance_not_verified", "최신 수행 기록을 먼저 확인해 주세요.")
+
     cur_scope = active_scope(db, project.id, lock=True)
     if cur_scope is None:
         cur_scope = ensure_baseline_scope(db, project, decider.id)
 
-    check_base = expected_base_scope_id or proposal.base_scope_version_id
-    if check_base is not None and cur_scope.id != check_base:
+    require_work_open(project)
+    if proposal.amount_delta:
+        require_billing_open(project)
+    check_base = proposal.base_scope_version_id
+    if cur_scope.id != check_base or (
+        expected_base_scope_id is not None and expected_base_scope_id != check_base
+    ):
         raise conflict(
             "scope_version_conflict",
             "이전 합의 범위가 이미 변경되었습니다. 최신 범위를 기준으로 다시 비교해 주세요.",
@@ -593,7 +850,7 @@ def apply_change_proposal_acceptance(
         )
 
     cur_scope.status = "superseded"
-    new_total = max(cur_scope.total_amount + proposal.amount_delta, ZERO)
+    new_total = checked_project_amount(cur_scope.total_amount + proposal.amount_delta)
     new_due = (
         cur_scope.due_date + timedelta(days=proposal.due_date_delta_days)
         if cur_scope.due_date is not None and proposal.due_date_delta_days != 0
@@ -610,7 +867,11 @@ def apply_change_proposal_acceptance(
         included_revisions=cur_scope.included_revisions,
         due_date=new_due,
         client_due_date=cur_scope.client_due_date,
-        scope_summary=proposal.after_scope or cur_scope.scope_summary,
+        scope_summary=(
+            cur_scope.scope_summary
+            if proposal.source_kind == "advisory_overage"
+            else proposal.after_scope or cur_scope.scope_summary
+        ),
         exclusions=cur_scope.exclusions,
         payment_summary=cur_scope.payment_summary,
         rate_plan=dict(cur_scope.rate_plan or {}),
@@ -666,6 +927,7 @@ def apply_change_proposal_acceptance(
                     scope_version_id=new_scope.id,
                     extra_quote_id=eq.id,
                     change_proposal_id=proposal.id,
+                    professional_record_id=professional_record.id if professional_record else None,
                     seq=_next_seq(db, BillingEntitlement, project.id),
                     kind="extra_change",
                     label=f"변경 합의 #{proposal.seq}: {proposal.title[:60]}",
@@ -673,6 +935,9 @@ def apply_change_proposal_acceptance(
                     due_date=new_due,
                 )
             )
+
+        else:
+            existing_ent.extra_quote_id = eq.id
 
     # Create a scoped task when change is not purely overtime cost adjustment
     if proposal.source_kind != "interpreter_overtime":
@@ -695,7 +960,7 @@ def apply_change_proposal_acceptance(
                 title=f"[변경 #{proposal.seq}] {proposal.title[:160]}",
                 label="변경 합의",
                 due_date=new_due,
-                client_visible=True,
+                client_visible=proposal.source_kind != "advisory_overage",
                 source="contract",
                 source_note=proposal.reason[:200] or None,
             )
@@ -779,6 +1044,10 @@ def compute_parallel_states(
     external_conflict = any(e["conflict_status"] == "blocked_external_conflict" for e in entitlement_rows)
     unbilled = eligible_total > ZERO or blocked_total > ZERO
     receivable_outstanding = receivable_total > ZERO
+    has_drafts = db.scalar(
+        select(Invoice.id).where(Invoice.project_id == project.id, Invoice.status == "draft").limit(1)
+    ) is not None
+    can_close_settlement = not (receivable_outstanding or unbilled or has_drafts)
 
     # Lifecycle status (non-linear)
     if project.closure_reason == "cancelled":
@@ -786,7 +1055,7 @@ def compute_parallel_states(
     elif project.closure_reason == "disputed":
         lifecycle = "suspended"
     elif project.work_closed_at is not None and (
-        project.settlement_closed_at is not None or (not receivable_outstanding and not unbilled)
+        project.settlement_closed_at is not None or can_close_settlement
     ):
         lifecycle = "closed"
     elif project.work_closed_at is not None:
@@ -836,7 +1105,7 @@ def compute_parallel_states(
         ),
         closure_readiness=dict(
             can_close_work=len(blockers) == 0,
-            can_close_settlement=receivable_total == ZERO,
+            can_close_settlement=can_close_settlement,
             open_obligations_count=len(open_obligations) + len(open_sessions),
             pending_changes_count=sum(1 for p in proposals if p.status == "proposed"),
             unbilled_amount=str(eligible_total + blocked_total),
@@ -882,6 +1151,29 @@ def engine_summary_out(db: Session, project: Project, viewer: User) -> dict[str,
             .order_by(ChangeProposal.seq.desc())
         )
     )
+    private_advisory_ids = {
+        p.id for p in proposals if not can_finance and p.source_kind == "advisory_overage"
+    }
+    private_advisory_summaries = sorted(
+        {
+            fragment for p in proposals if p.id in private_advisory_ids
+            for fragment in (p.after_scope, p.title, p.reason) if fragment
+        },
+        key=len,
+        reverse=True,
+    )
+
+    def public_scope(value: str) -> str:
+        for private in private_advisory_summaries:
+            value = value.replace(private, "")
+        return value.strip()
+    private_advisory_scopes = {
+        p.applied_scope_version_id
+        for p in proposals
+        if p.id in private_advisory_ids and p.applied_scope_version_id is not None
+    }
+    obligations = [o for o in obligations if o.scope_version_id not in private_advisory_scopes]
+    proposals = [p for p in proposals if p.id not in private_advisory_ids]
     entitlements = list(
         db.scalars(
             select(BillingEntitlement)
@@ -932,7 +1224,7 @@ def engine_summary_out(db: Session, project: Project, viewer: User) -> dict[str,
             )
 
     advisory_ledger: dict[str, Any] | None = None
-    if project.job_type == "consulting":
+    if can_finance and project.job_type == "consulting":
         rp = scopes[0].rate_plan if scopes else {}
         allowance_sessions = int(rp.get("included_sessions") or 0)
         allowance_minutes = int(rp.get("included_minutes") or 0)
@@ -997,13 +1289,13 @@ def engine_summary_out(db: Session, project: Project, viewer: User) -> dict[str,
                 id=s.id,
                 seq=s.seq,
                 source_kind=s.source_kind,
-                source_id=s.source_id,
+                source_id=s.source_id if s.source_id not in private_advisory_ids else None,
                 status=s.status,
                 total_amount=str(s.total_amount) if can_finance else None,
                 included_revisions=s.included_revisions,
                 due_date=s.due_date,
                 client_due_date=s.client_due_date,
-                scope_summary=s.scope_summary,
+                scope_summary=public_scope(s.scope_summary),
                 exclusions=s.exclusions,
                 payment_summary=s.payment_summary if can_finance else "",
                 rate_plan=s.rate_plan if can_finance else {},
@@ -1036,10 +1328,11 @@ def engine_summary_out(db: Session, project: Project, viewer: User) -> dict[str,
                 seq=p.seq,
                 base_scope_version_id=p.base_scope_version_id,
                 title=p.title,
-                reason=p.reason,
-                before_scope=p.before_scope,
-                after_scope=p.after_scope,
+                reason=p.reason if can_finance or p.source_kind != "photo_overage" else "",
+                before_scope=public_scope(p.before_scope),
+                after_scope=public_scope(p.after_scope),
                 amount_delta=str(p.amount_delta) if can_finance else None,
+                has_amount_change=bool(p.amount_delta and Decimal(p.amount_delta) != 0),
                 due_date_delta_days=p.due_date_delta_days,
                 counts_as_revision=p.counts_as_revision,
                 work_started_before_agreement=p.work_started_before_agreement,
@@ -1126,6 +1419,7 @@ def validate_entitlement_for_invoice(
     requested_amount: Decimal,
     *,
     lock: bool = False,
+    check_requirements: bool = True,
 ) -> BillingEntitlement:
     """R9/R10: Verify entitlement belongs to project, is eligible, and won't be over-billed."""
     stmt = select(BillingEntitlement).where(
@@ -1138,7 +1432,9 @@ def validate_entitlement_for_invoice(
     if ent is None:
         raise AppError(422, "invalid_entitlement", "the billing entitlement does not belong to this project")
     check = compute_entitlement_eligibility(db, project, ent)
-    if check["eligibility_status"] == "blocked":
+    if check["eligibility_status"] == "blocked" and (
+        check_requirements or any(r["code"] == "quote_replaced_by_contract" for r in check["block_reasons"])
+    ):
         raise conflict(
             "entitlement_blocked",
             check["block_reasons"][0]["message"]

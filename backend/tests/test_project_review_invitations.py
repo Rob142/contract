@@ -195,7 +195,7 @@ def test_accept_keeps_existing_workspace_role_and_grant(client, role):
         grant = db.scalar(select(ClientProjectMember).where(ClientProjectMember.user_id == UUID(uid)))
         assert grant.can_review is (role != "viewer") and grant.can_finance is True
         assert grant.can_terms is (role == "owner")
-        assert grant.can_manage is True
+        assert grant.can_manage is False
 
 
 def test_review_invite_management_is_scoped(client):
@@ -229,11 +229,12 @@ def test_review_invite_management_is_scoped(client):
         for method, kwargs in ((blocked.get, {}), (blocked.post, {"json": dict(email=EMAIL)})):
             denied = method(direct, **kwargs)
             assert denied.status_code == 404 and denied.json() == method(missing_project, **kwargs).json()
+            assert denied.json()["error"]["code"] == "project_not_found"
         denied = blocked.delete(revoke)
         assert denied.status_code == 404 and denied.json() == blocked.delete(missing_invite).json()
     by_manager = post(manager, review_invitations(pid), dict(email=EMAIL))
     assert manager.delete(f"{P}/invitations/{by_manager['id']}").status_code == 200
-    post(manager, f"/projects/{pid}/members", dict(user_id=admin_id))
+    post(manager, f"/projects/{pid}/members", dict(user_id=admin_id, can_manage=True))
     assert admin.delete(revoke).status_code == 200
     by_admin = post(admin, review_invitations(pid), dict(email=EMAIL))
     token = by_admin["token"]
@@ -267,7 +268,7 @@ def test_unavailable_review_invites_match_unknown_token(client, condition):
     issuer, issuer_id = actor(client, "issuer@example.com")
     recipient, _ = actor(client, EMAIL)
     team(owner, wid, issuer, "issuer@example.com", role="admin")
-    post(owner, f"/projects/{pid}/members", dict(user_id=issuer_id))
+    post(owner, f"/projects/{pid}/members", dict(user_id=issuer_id, can_manage=True))
     invite = post(issuer, review_invitations(pid), dict(email=EMAIL))
     token = invite["token"]
     hidden = recipient.post(PREVIEW, json=dict(token="unknown-invitation-token"))
@@ -466,10 +467,10 @@ def test_review_only_grant_cannot_submit_material_or_propose_changes(client, can
     unchanged_material = next(row for row in unchanged["obligations"] if row["id"] == material["id"])
     assert unchanged_material["status"] == "requested"
 
-    # Both a regular legacy participant and a reviewer explicitly granted terms can still write.
+    # Both a regular participant and a reviewer can still write with explicit terms authority.
     regular, regular_id = actor(client, "regular@example.com")
     team(manager, wid, regular, "regular@example.com")
-    post(manager, f"/projects/{pid}/members", dict(user_id=regular_id))
+    post(manager, f"/projects/{pid}/members", dict(user_id=regular_id, can_terms=True))
     post(manager, f"/projects/{pid}/members", dict(user_id=uid, can_terms=True))
     for allowed in (regular, recipient):
         assert allowed.post(material_url, json=dict(note="Logo attached")).status_code == 200

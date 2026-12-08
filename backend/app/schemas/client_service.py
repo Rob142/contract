@@ -52,6 +52,7 @@ class ProjectMemberIn(Input):
     can_review: bool = False
     can_terms: bool = False
     approver: bool = False
+    can_manage: bool | None = None
 
 
 class PublicationIn(Input):
@@ -124,7 +125,7 @@ class ProfileIn(Input):
     price_type: Literal["fixed", "from", "quote"] = "quote"
     vat: Literal["excluded", "included", "not_applicable"] = "excluded"
     exclusions: str = Field(default="", max_length=1000)
-    revisions: int = Field(default=0, ge=0, le=99)
+    revisions: int | None = Field(default=None, ge=0, le=99)
     days: int | None = Field(default=None, ge=1, le=365)
     available_from: date | None = None
     originals: str = Field(default="별도 협의", max_length=300)
@@ -159,12 +160,23 @@ class QuoteIn(Input):
     scope: str = Field(min_length=1, max_length=3000)
     deliverables: str = Field(min_length=1, max_length=2000)
     exclusions: str = Field(min_length=1, max_length=1000)
-    revisions: int = Field(ge=0, le=99)
+    revisions: int | None = Field(default=None, ge=0, le=99)
+    revision_policy: Literal["unspecified", "rounds", "per_request"] = "unspecified"
     due_date: date
     client_due_date: date
     payment: str = Field(min_length=1, max_length=2000)
     rights: str = Field(min_length=1, max_length=1000)
     originals: str = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def revision_terms(self) -> Self:
+        if self.revisions is not None and self.revision_policy == "unspecified":
+            self.revision_policy = "rounds"
+        if self.revision_policy == "rounds" and self.revisions is None:
+            raise ValueError("포함 수정 회차를 입력해 주세요")
+        if self.revision_policy == "per_request" and self.revisions is not None:
+            raise ValueError("요청마다 협의하는 견적은 포함 회차를 입력하지 않습니다")
+        return self
 
 
 class QuoteAcceptIn(Input):

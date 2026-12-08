@@ -17,6 +17,8 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.services.ai_credits import refund_credits
+
 logger = logging.getLogger(__name__)
 
 
@@ -153,7 +155,10 @@ def finish_job(
         text(
             """
             UPDATE analysis_jobs
-               SET status = :status, finished_at = now(), stage = NULL,
+               SET status = CASE WHEN :status = 'failed'
+                                      AND cancel_requested_at IS NOT NULL
+                                 THEN 'cancelled' ELSE :status END,
+                   finished_at = now(), stage = NULL,
                    lease_expires_at = NULL, error_code = :code, error_message = :error
              WHERE id = :id AND run_id = :run_id AND status = 'running'
             """
@@ -172,6 +177,7 @@ def requeue_job(db: Session, job: ClaimedJob, error_code: str, error: str) -> bo
                SET status = 'queued', run_id = NULL, lease_expires_at = NULL, stage = NULL,
                    error_code = :code, error_message = :error
              WHERE id = :id AND run_id = :run_id AND status = 'running' AND attempts < max_attempts
+               AND cancel_requested_at IS NULL
             """
         ),
         {"id": job.id, "run_id": job.run_id, "code": error_code, "error": error},
@@ -186,30 +192,42 @@ def reap_expired(db: Session) -> int:
             """
             WITH expired AS (
               UPDATE analysis_jobs
-                 SET status = CASE WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END,
-                     finished_at = CASE WHEN attempts < max_attempts THEN NULL ELSE now() END,
+                 SET status = CASE WHEN cancel_requested_at IS NOT NULL THEN 'cancelled'
+                                   WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END,
+                     finished_at = CASE WHEN attempts < max_attempts
+                                             AND cancel_requested_at IS NULL
+                                        THEN NULL ELSE now() END,
                      run_id = NULL, lease_expires_at = NULL, stage = NULL,
                      error_code = 'lease_expired',
                      error_message = 'worker stopped responding'
-               WHERE status = 'running' AND lease_expires_at < now()
-              RETURNING id, status, kind, contract_version_id
+               WHERE (status = 'running' AND lease_expires_at < now())
+                  OR (status = 'queued' AND cancel_requested_at IS NOT NULL)
+              RETURNING id, status, kind, contract_version_id, owner_id, input
             )
             , failed_extract AS (
               UPDATE contract_versions v
-                 SET status = 'failed', failure_reason = 'worker_stopped'
+                 SET status = 'failed',
+                     failure_reason = CASE WHEN e.status = 'cancelled' THEN 'cancelled'
+                                           ELSE 'worker_stopped' END
                 FROM expired e
-               WHERE e.status = 'failed' AND e.kind = 'extract' AND v.id = e.contract_version_id
+               WHERE e.status IN ('failed', 'cancelled') AND e.kind = 'extract'
+                 AND v.id = e.contract_version_id
               RETURNING v.id
             ), failed_analyze AS (
               UPDATE contract_versions v
-                 SET status = COALESCE(j.input->>'previous_status', 'ready')
-                FROM expired e JOIN analysis_jobs j ON j.id = e.id
-               WHERE e.status = 'failed' AND e.kind = 'analyze' AND v.id = e.contract_version_id
+                 SET status = COALESCE(e.input->>'previous_status', 'ready')
+                FROM expired e
+               WHERE e.status IN ('failed', 'cancelled') AND e.kind = 'analyze'
+                 AND v.id = e.contract_version_id
               RETURNING v.id
             )
-            SELECT id FROM failed_extract UNION ALL SELECT id FROM failed_analyze
+            SELECT id, owner_id, kind FROM expired
+             WHERE status IN ('failed', 'cancelled') ORDER BY owner_id, id
             """
         )
     ).all()
+    for row in rows:
+        if row.kind == "analyze":
+            refund_credits(db, row.owner_id, row.id)
     db.commit()
     return len(rows)

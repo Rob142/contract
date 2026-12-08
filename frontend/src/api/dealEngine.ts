@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { meKey } from './auth'
 import { api, ApiError } from './client'
 import { actionQueueKey, clientServiceKey, cs, invalidateActionQueues, type InvitePreview } from './clientService'
+import { invoiceKeys } from './invoices'
 import { keys } from './projects'
+import { sharingKeys } from './sharing'
+import type { components } from './schema'
 
 export interface BlockReason {
   code: string
@@ -146,6 +150,10 @@ export interface DealEngineSummary {
       receivable_outstanding: boolean
       overdue_review: boolean
     }
+    closure_readiness?: {
+      can_close_work: boolean
+      can_close_settlement: boolean
+    }
     money_summary: {
       contract_total: string
       eligible_to_bill_total: string
@@ -168,6 +176,7 @@ export interface ActionQueueItem {
   title: string
   detail: string
   target_id: string
+  payment_term_id?: string | null
   version_ref: string
   required_action: string
   is_overdue: boolean
@@ -233,6 +242,50 @@ export interface AiDraftsResponse {
     total_estimated_cost_krw: string
   } | null
 }
+
+export interface AiCreditLedgerItem {
+  id: string
+  delta: number
+  balance_after: number
+  action_kind: string
+  label: string
+  project_id: string | null
+  note: string
+  created_at: string
+}
+
+export interface AiCreditSummary {
+  balance: number
+  initial_grant: number
+  costs: Record<string, number>
+  has_server_ai: boolean
+  active_model: string | null
+  using_personal_key: boolean
+  ledger: AiCreditLedgerItem[]
+}
+
+export interface AiChatLink {
+  label: string
+  href: string
+}
+
+export type AiChatExecutedAction = components['schemas']['AiChatActionOut']
+export type AiProjectDraft = components['schemas']['AiProjectDraftOut']
+export type AiProjectDraftTask = components['schemas']['AiProjectDraftTaskOut']
+export type AiProjectDraftApplyIn = components['schemas']['AiProjectDraftApplyIn']
+export type AiProjectDraftApplyOut = components['schemas']['AiProjectDraftApplyOut']
+
+export interface AiChatResponse {
+  reply: string
+  mode: 'llm' | 'rule_fallback'
+  model_id: string
+  credits_used: number
+  credits_remaining: number
+  links: AiChatLink[]
+  executed_actions?: AiChatExecutedAction[]
+}
+
+export const aiCreditsKey = ['ai-credits'] as const
 
 export interface EmailVerificationStatus {
   email: string
@@ -349,15 +402,30 @@ export function useCreateChangeProposal(projectId: string) {
 
 export function useDecideChangeProposal(projectId: string) {
   const qc = useQueryClient()
+  const summaryKey = ['deal-engine', projectId]
   return useMutation({
     mutationFn: ({ proposalId, decision }: { proposalId: string; decision: 'accepted' | 'rejected' | 'withdrawn' }) =>
       api<DealEngineSummary>('POST', `/projects/${projectId}/engine/change-proposals/${proposalId}/decide`, {
         decision,
       }),
-    onSuccess: (data) => {
-      qc.setQueryData(['deal-engine', projectId], data)
-      void invalidateActionQueues(qc)
-      void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] })
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        return qc.invalidateQueries({ queryKey: summaryKey })
+      }
+    },
+    onSuccess: async (data) => {
+      qc.setQueryData(summaryKey, data)
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: summaryKey }),
+        qc.invalidateQueries({ queryKey: keys.projects }),
+        qc.invalidateQueries({ queryKey: keys.dashboard }),
+        qc.invalidateQueries({ queryKey: clientServiceKey(`/projects/${projectId}`) }),
+        qc.invalidateQueries({ queryKey: sharingKeys.revisions(projectId) }),
+        qc.invalidateQueries({ queryKey: ['public'] }),
+        qc.invalidateQueries({ queryKey: invoiceKeys.all }),
+        qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
+        invalidateActionQueues(qc),
+      ])
     },
   })
 }
@@ -380,9 +448,14 @@ export function useCloseWork(projectId: string) {
   return useMutation({
     mutationFn: (body: { reason: 'normal' | 'cancelled' | 'disputed'; note: string }) =>
       api<DealEngineSummary>('POST', `/projects/${projectId}/engine/close-work`, body),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
-      void invalidateActionQueues(qc)
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: keys.projects }),
+        qc.invalidateQueries({ queryKey: keys.dashboard }),
+        qc.invalidateQueries({ queryKey: clientServiceKey(`/projects/${projectId}`) }),
+        invalidateActionQueues(qc),
+      ])
     },
   })
 }
@@ -392,9 +465,14 @@ export function useCloseSettlement(projectId: string) {
   return useMutation({
     mutationFn: (body: { reason: 'normal' | 'cancelled' | 'disputed'; note: string }) =>
       api<DealEngineSummary>('POST', `/projects/${projectId}/engine/close-settlement`, body),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       qc.setQueryData(['deal-engine', projectId], data)
-      void invalidateActionQueues(qc)
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: keys.projects }),
+        qc.invalidateQueries({ queryKey: keys.dashboard }),
+        qc.invalidateQueries({ queryKey: clientServiceKey(`/projects/${projectId}`) }),
+        invalidateActionQueues(qc),
+      ])
     },
   })
 }
@@ -445,22 +523,102 @@ export function useUpdateAiSettings(projectId: string) {
   })
 }
 
-export function useGenerateAiDraft(projectId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: { event_kind: AiEventKind; source_text?: string | null }) =>
-      api<AiDraft>('POST', `/projects/${projectId}/ai/drafts/generate`, body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
+export function useAiCredits(enabled = true) {
+  return useQuery({
+    queryKey: aiCreditsKey,
+    queryFn: () => api<AiCreditSummary>('GET', '/ai/credits'),
+    enabled,
+    staleTime: 15_000,
   })
 }
 
-export function useExtractBrief(projectId: string) {
+export function useAiChat() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ file, sourceText }: { file?: File | null; sourceText?: string }) => {
+    mutationFn: (body: {
+      message: string
+      project_id?: string | null
+      history?: { role: 'user' | 'assistant'; content: string }[]
+    }) => api<AiChatResponse>('POST', '/ai/chat', body),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: aiCreditsKey })
+      if (data.executed_actions && data.executed_actions.length > 0) {
+        void qc.invalidateQueries({ queryKey: ['personal-calendar'] })
+        void qc.invalidateQueries({ queryKey: ['project-calendar'] })
+        void qc.invalidateQueries({ queryKey: keys.dashboard })
+        void qc.invalidateQueries({ queryKey: keys.projects })
+        for (const act of data.executed_actions) {
+          if (act.project_id) {
+            void qc.invalidateQueries({ queryKey: keys.tasks(act.project_id) })
+          }
+        }
+      }
+    },
+  })
+}
+
+export function useGenerateAiDraft(defaultProjectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ projectId = defaultProjectId, ...body }: {
+      projectId?: string
+      event_kind: AiEventKind
+      source_text?: string | null
+    }) =>
+      api<AiDraft>('POST', `/projects/${projectId}/ai/drafts/generate`, body),
+    onSuccess: (_, { projectId = defaultProjectId }) => {
+      void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] })
+      void qc.invalidateQueries({ queryKey: aiCreditsKey })
+    },
+  })
+}
+
+export function useCreateProjectDraft() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ file, sourceText }: { file?: File | null; sourceText?: string }) => {
+      const form = new FormData()
+      if (file) form.append('file', file)
+      const text = sourceText?.trim()
+      if (text) form.append('source_text', text)
+      return api<AiProjectDraft>('POST', '/ai/project-draft', form)
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: aiCreditsKey })
+    },
+  })
+}
+
+export function useApplyProjectDraft() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: AiProjectDraftApplyIn) =>
+      api<AiProjectDraftApplyOut>('POST', '/ai/project-draft/apply', body),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: keys.projects }),
+      qc.invalidateQueries({ queryKey: keys.clients }),
+      qc.invalidateQueries({ queryKey: keys.dashboard }),
+      qc.invalidateQueries({ queryKey: ['personal-calendar'] }),
+      qc.invalidateQueries({ queryKey: ['project-calendar'] }),
+      qc.invalidateQueries({ queryKey: ['client-service'] }),
+      invalidateActionQueues(qc),
+    ]),
+  })
+}
+
+export function useExtractBrief(defaultProjectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ projectId = defaultProjectId, file, sourceText, fromContract }: {
+      projectId?: string
+      file?: File | null
+      sourceText?: string
+      fromContract?: boolean
+    }) => {
       const form = new FormData()
       if (file) form.append('file', file)
       if (sourceText?.trim()) form.append('source_text', sourceText.trim())
+      if (fromContract) form.append('from_contract', 'true')
       const res = await fetch(`/api/v1/projects/${projectId}/ai/extract-brief`, {
         method: 'POST',
         credentials: 'same-origin',
@@ -474,7 +632,10 @@ export function useExtractBrief(projectId: string) {
       }
       return data as AiDraft
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
+    onSuccess: (_, { projectId = defaultProjectId }) => {
+      void qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] })
+      void qc.invalidateQueries({ queryKey: aiCreditsKey })
+    },
   })
 }
 
@@ -501,12 +662,18 @@ export function useUpdateAiDraft(projectId: string) {
   })
 }
 
-export function useApplyAiDraft(projectId: string) {
+export function useApplyAiDraft(defaultProjectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ draftId, selected_item_ids }: { draftId: string; selected_item_ids?: string[] }) =>
-      api('POST', `/projects/${projectId}/ai/drafts/${draftId}/apply`, { selected_item_ids }),
-    onSuccess: () => Promise.all([
+    mutationFn: ({ draftId, projectId = defaultProjectId, selected_item_ids }: {
+      draftId: string
+      projectId?: string
+      selected_item_ids?: string[]
+    }) =>
+      api<{ created_task_ids: string[] }>(
+        'POST', `/projects/${projectId}/ai/drafts/${draftId}/apply`, { selected_item_ids },
+      ),
+    onSuccess: (_, { projectId = defaultProjectId }) => Promise.all([
       qc.invalidateQueries({ queryKey: ['ai-drafts', projectId] }),
       qc.invalidateQueries({ queryKey: ['deal-engine', projectId] }),
       // The projects prefix below refetches active task queries as well.
@@ -561,7 +728,7 @@ export function useConfirmEmailVerification() {
       api<{ email: string; email_verified: boolean }>('POST', '/auth/email-verification/confirm', { token }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['email-verification-status'] })
-      void qc.invalidateQueries({ queryKey: ['auth', 'me'] })
+      void qc.invalidateQueries({ queryKey: meKey })
     },
   })
 }

@@ -36,7 +36,7 @@ export function RequireAuth() {
   if (me.isPending) return <FullScreenLoading />
   if (me.isError) return <FullScreenError error={me.error} onRetry={() => void me.refetch()} />
   if (!me.data) {
-    const next = encodeURIComponent(location.pathname + location.search)
+    const next = encodeURIComponent(location.pathname + location.search + location.hash)
     return <Navigate to={`/login?next=${next}`} replace />
   }
   return <AppLayout user={me.data} />
@@ -46,12 +46,13 @@ export function RequireAuth() {
 export function GuestOnly() {
   const me = useMe()
   const [searchParams] = useSearchParams()
+  const next = searchParams.get('next')
 
   if (me.isPending) return <FullScreenLoading />
   if (me.data)
     return (
       <Navigate
-        to={safeNextPath(searchParams.get('next'), me.data.preferred_mode === 'client' ? '/client' : '/dashboard')}
+        to={safeNextPath(next, me.data.preferred_mode === 'client' ? '/client' : '/dashboard')}
         replace
       />
     )

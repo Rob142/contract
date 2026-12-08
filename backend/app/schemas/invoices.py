@@ -208,10 +208,11 @@ class InvoiceUpdate(InvoiceIn):
     version: datetime | None = None
 
 
-class IssueIn(BaseModel):
+class IssueInvoiceIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     due_date: date | None = None
+    version: int | None = Field(default=None, description="InvoiceDetail.issue_version")
 
 
 class CancelIn(BaseModel):
@@ -243,6 +244,7 @@ class PaymentOut(BaseModel):
 
 
 class InvoiceItemOut(BaseModel):
+    basis_confirmation_required: bool = False
     id: UUID
     position: int
     kind: ItemKind
@@ -292,6 +294,7 @@ class InvoiceDetail(InvoiceSummary):
     cancelled_at: datetime | None
     cancel_reason: str | None
     version: datetime
+    issue_version: int = Field(description="Draft revision token for IssueInvoiceIn.version")
 
 
 class InvoiceKpis(BaseModel):

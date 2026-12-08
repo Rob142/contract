@@ -2,7 +2,8 @@
 
 import mimetypes
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
@@ -140,6 +141,32 @@ def add_file(
     db: Session = Depends(get_db),
     storage: FileStorage = Depends(get_storage),
 ) -> AttachmentOut:
+    with store_file_attachment(
+        db, storage, user, project_id, file, kind=kind, title=title, task_id=task_id,
+        invoice_id=invoice_id, doc_type=doc_type, issued_on=issued_on, amount=amount, memo=memo,
+    ) as (attachment, stored):
+        db.commit()
+    return to_out(attachment, stored)
+
+
+@contextmanager
+def store_file_attachment(
+    db: Session,
+    storage: FileStorage,
+    user: User,
+    project_id: UUID,
+    file: UploadFile,
+    *,
+    kind: AttachmentKind,
+    title: str | None = None,
+    task_id: UUID | None = None,
+    invoice_id: UUID | None = None,
+    doc_type: DocType | None = None,
+    issued_on: date | None = None,
+    amount: Decimal | None = None,
+    memo: str | None = None,
+    authorize: Callable[[], None] | None = None,
+) -> Iterator[tuple[Attachment, StoredFile]]:
     get_owned_project(db, user.id, project_id)
     _check_task(db, user, project_id, task_id)
     _check_invoice(db, user, project_id, invoice_id)
@@ -161,6 +188,8 @@ def add_file(
     try:
         with storage.open(stored.object_key) as saved:
             validate_app_package(ext, saved)
+        if authorize is not None:
+            authorize()
         enforce_user_storage_quota(db, user.id, stored.size_bytes)
         mime = mimetypes.guess_type(filename)[0] or "application/octet-stream"
         row = StoredFile(
@@ -188,13 +217,12 @@ def add_file(
             memo=(memo or "").strip() or None,
         )
         db.add(att)
-        db.commit()
+        db.flush()
+        yield att, row
     except Exception:
         db.rollback()
         storage.delete(stored.object_key)
         raise
-    db.refresh(att)
-    return to_out(att, row)
 
 
 @router.patch("/attachments/{attachment_id}", response_model=AttachmentOut)

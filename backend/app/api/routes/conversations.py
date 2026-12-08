@@ -14,14 +14,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session_token
-from app.api.routes.attachments import add_file
+from app.api.routes.attachments import store_file_attachment
 from app.core.errors import AppError, not_found
 from app.core.security import token_digest
 from app.core.storage import FileStorage, get_storage
 from app.db.models import Attachment, Project, ProjectChatSession, ProjectMessage, Task, User, UserSession
 from app.db.session import get_db, get_sessionmaker
 from app.schemas.client_service import ChatActionIn, MessageIn, ProjectMessageIn, RequestTaskIn
-from app.services.client_service import project_access, required
+from app.services.client_service import client_can_see_task, lock_project_access, project_access, required
+from app.services.deal_engine import require_work_open
 from app.services.projects import next_position
 
 router = APIRouter(prefix="/client-service/projects", tags=["client-conversations"])
@@ -35,7 +36,7 @@ def session_state(chat: ProjectChatSession) -> str:
     return chat.state
 
 
-def message_out(db: Session, message: ProjectMessage) -> dict[str, Any]:
+def message_out(db: Session, message: ProjectMessage, *, owner: bool) -> dict[str, Any]:
     task = db.get(Task, message.task_id) if message.task_id else None
     attachment = db.get(Attachment, message.attachment_id) if message.attachment_id else None
     return dict(
@@ -46,7 +47,8 @@ def message_out(db: Session, message: ProjectMessage) -> dict[str, Any]:
         actor_side=message.actor_side,
         body=message.body,
         created_at=message.created_at,
-        task=dict(id=task.id, title=task.title, status=task.status, due_date=task.due_date) if task else None,
+        task=dict(id=task.id, title=task.title, status=task.status, due_date=task.due_date)
+        if task and (owner or client_can_see_task(db, task)) else None,
         attachment=dict(id=attachment.id, title=attachment.title, has_file=bool(attachment.file_id))
         if attachment
         else None,
@@ -85,7 +87,7 @@ def payload(db: Session, pid: UUID, uid: UUID) -> dict[str, Any]:
         sessions=[out(c) for c in chats],
         can_write=writable,
         messages=[
-            message_out(db, x)
+            message_out(db, x, owner=is_freelancer)
             for x in db.scalars(
                 select(ProjectMessage)
                 .where(ProjectMessage.project_id == pid)
@@ -255,6 +257,7 @@ def task_from_request(
     if message is None or message.project_id != pid or message.session_id is not None:
         raise not_found("request")
     if message.task_id is None:
+        require_work_open(p)
         task = Task(
             project_id=pid,
             title=body.title,
@@ -280,35 +283,24 @@ def upload_material(
     db: Session = Depends(get_db),
     storage: FileStorage = Depends(get_storage),
 ) -> dict:
-    p, _, _ = project_access(db, pid, user.id, write=True)
+    p, _, _ = project_access(db, pid, user.id, write=True, lock_member=False)
     # Storage belongs to the project owner; message authorship remains the actual uploader.
     owner = required(db, User, p.owner_id)
-    attachment = add_file(
-        project_id=pid,
-        file=file,
-        kind="other",
-        title=None,
-        task_id=None,
-        invoice_id=None,
-        doc_type=None,
-        issued_on=None,
-        amount=None,
-        memo=None,
-        user=owner,
-        db=db,
-        storage=storage,
-    )
-    # Recheck after the upload transaction: removed members cannot publish a file message.
-    project_access(db, pid, user.id, write=True)
-    db.add(
-        ProjectMessage(
-            project_id=pid,
-            actor_id=user.id,
-            actor_name=user.name,
-            actor_side="freelancer" if p.owner_id == user.id else "client",
-            body=note.strip() or "자료를 전달했습니다.",
-            attachment_id=attachment.id,
+    def authorize() -> None:
+        lock_project_access(db, pid, user.id)
+
+    with store_file_attachment(
+        db, storage, owner, pid, file, kind="other", authorize=authorize,
+    ) as (attachment, _):
+        db.add(
+            ProjectMessage(
+                project_id=pid,
+                actor_id=user.id,
+                actor_name=user.name,
+                actor_side="freelancer" if p.owner_id == user.id else "client",
+                body=note.strip() or "자료를 전달했습니다.",
+                attachment_id=attachment.id,
+            )
         )
-    )
-    db.commit()
+        db.commit()
     return payload(db, pid, user.id)

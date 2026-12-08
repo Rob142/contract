@@ -1,6 +1,8 @@
+import { hashKey } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
+import { CustomSelect } from '@/components/ui/custom-select'
 import { useContract } from '../api/contracts'
 import { messageOf } from '../api/messages'
 import { useProject } from '../api/projects'
@@ -41,7 +43,7 @@ function Change({ label, from, to }: { label: string; from: string; to: string }
   )
 }
 
-function RevisionForm({ projectId, draft }: { projectId: string; draft: RevisionDraft }) {
+function RevisionForm({ projectId, draft, draftChanged }: { projectId: string; draft: RevisionDraft; draftChanged: boolean }) {
   const navigate = useNavigate()
   const revise = useReviseContract(projectId)
   const [idempotencyKey] = useState(newIdempotencyKey)
@@ -90,7 +92,7 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!valid) return
+    if (!valid || revise.isPending) return
     revise.mutate(
       {
         idempotencyKey,
@@ -120,7 +122,7 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
       <div className="page-head">
         <div>
           <p className="page-eyebrow">
-            <Link to={`/projects/${projectId}`}>프로젝트</Link> / 수정 계약 반영
+            <Link to={`/projects/${projectId}`}>프로젝트</Link>
           </p>
           <h1 className="page-title">수정 계약 반영</h1>
           <p className="page-desc">
@@ -149,6 +151,10 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
         <Change label="이미 청구" from={formatWon(carriedTotal.toString())} to={formatWon(carriedTotal.toString())} />
       </div>
 
+      {draftChanged && (
+        <p className="notice" role="status">수정 계약 초안이 바뀌었어요. 바뀐 내용을 다시 확인해 주세요.</p>
+      )}
+
       {revise.isError && (
         <div className="alert alert-error" role="alert" style={{ marginBottom: 20 }}>
           {messageOf(revise.error)}
@@ -172,7 +178,7 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
                     </strong>
                     <span className="muted small">
                       청구 {formatWon(o.billed)}
-                      {o.drafted !== '0' && ` · 초안 ${formatWon(o.drafted)} (새 단계로 옮겨져요)`}
+                      {o.drafted !== '0' && ` · 초안 ${formatWon(o.drafted)} 이동 예정`}
                     </span>
                     <span className="small">
                       {o.invoices.map((inv, i) => (
@@ -187,8 +193,8 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
                   </div>
                   <label className="field carry-select">
                     <span className="field-label">이어 붙일 새 단계</span>
-                    <select
-                      className="input"
+                    <CustomSelect
+                      size="sm"
                       value={carry[o.term_id] ?? ''}
                       onChange={(e) => setCarry((c) => ({ ...c, [o.term_id]: e.target.value }))}
                     >
@@ -198,7 +204,7 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
                           {t.label}
                         </option>
                       ))}
-                    </select>
+                    </CustomSelect>
                   </label>
                 </li>
               ))}
@@ -233,8 +239,8 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
               return (
                 <li key={t.key}>
                   <div className="term-row-head">
-                    <select
-                      className="input input-sm"
+                    <CustomSelect
+                      size="sm"
                       aria-label="지급 단계"
                       value={t.stage}
                       onChange={(e) => setTerm(i, { stage: e.target.value as Stage })}
@@ -244,7 +250,7 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
                           {o.label}
                         </option>
                       ))}
-                    </select>
+                    </CustomSelect>
                     <input
                       className="input input-sm"
                       aria-label="단계 이름"
@@ -253,7 +259,7 @@ function RevisionForm({ projectId, draft }: { projectId: string; draft: Revision
                       onChange={(e) => setTerm(i, { label: e.target.value })}
                     />
                     {terms.length > 1 && (
-                      <button type="button" className="icon-button" aria-label="단계 삭제" onClick={() => removeTerm(i)}>
+                      <button type="button" className="icon-button fh-btn-danger-trace" aria-label="단계 삭제" onClick={() => removeTerm(i)}>
                         ×
                       </button>
                     )}
@@ -316,6 +322,11 @@ export function RevisionPage() {
   // 주소에 버전이 없으면 계약의 최신 버전을 반영한다
   const versionId = searchParams.get('version') ?? (contract.data ? contract.data.version_id : null)
   const draft = useRevisionDraft(projectId, versionId)
+  const draftKey = draft.data ? hashKey([projectId, draft.data]) : null
+  const [seenDraft, setSeenDraft] = useState<{ projectId: string; key: string; changed: boolean } | null>(null)
+  if (draftKey && seenDraft?.key !== draftKey) {
+    setSeenDraft({ projectId, key: draftKey, changed: seenDraft?.projectId === projectId })
+  }
 
   if (project.isPending || (contractId && contract.isPending)) return <Loading />
   if (project.isError) return <LoadError error={project.error} onRetry={() => void project.refetch()} />
@@ -351,5 +362,5 @@ export function RevisionPage() {
       </div>
     )
   }
-  return <RevisionForm projectId={projectId} draft={draft.data} />
+  return <RevisionForm key={draftKey} projectId={projectId} draft={draft.data} draftChanged={seenDraft?.changed ?? false} />
 }

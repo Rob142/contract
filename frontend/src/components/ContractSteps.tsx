@@ -46,7 +46,7 @@ export function ContractSteps({
           : confirmed
             ? '빠진 조건·위험한 조항을 찾아줘요'
             : '조건 확인을 마치면 열려요',
-      action: hasAnalysis ? { to: `/contracts/${contract.id}/analysis`, label: '결과 보기' } : undefined,
+      action: hasAnalysis ? { to: `/contracts/${contract.id}`, label: '결과 보기' } : undefined,
     },
     {
       title: '프로젝트',

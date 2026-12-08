@@ -1,4 +1,5 @@
 import type { JobType, LlmMode } from '../api/auth'
+import type { Profile } from '../api/clientService'
 
 export const JOB_TYPE_LABELS: Record<JobType, string> = {
   design: '디자이너',
@@ -37,8 +38,16 @@ export function todayLine(date: Date = new Date()): string {
 
 /** 로그인 후 돌아갈 경로. 외부 주소로 보내는 열린 리다이렉트를 막는다. */
 export function safeNextPath(next: string | null, fallback = '/dashboard'): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return fallback
-  return next
+  if (!next?.startsWith('/') || next.startsWith('//')) return fallback
+  // eslint-disable-next-line no-control-regex -- URLs can normalize away ASCII control characters.
+  if (/[\s\x00-\x1f\\]/.test(next)) return fallback
+
+  const origin = 'https://local.invalid'
+  try {
+    return new URL(next, origin).origin === origin ? next : fallback
+  } catch {
+    return fallback
+  }
 }
 
 /** 칸반·카드용 짧은 직업군 이름 */
@@ -72,6 +81,11 @@ export function formatWon(value: string | number | null | undefined): string {
   return value === null || value === undefined || value === '' ? '—' : `${groupDigits(value)}원`
 }
 
+export function formatExpertPrice(profile: Pick<Profile, 'price_type' | 'price'>): string {
+  if (profile.price_type === 'quote' || profile.price == null) return '견적 협의'
+  return `${formatWon(profile.price)}${profile.price_type === 'from' ? '부터' : ''}`
+}
+
 /** 입력란의 금액 문자열에서 숫자만 남긴다 ("1,000,000원" → "1000000") */
 export function digitsOnly(input: string): string {
   return input.replace(/\D/g, '').replace(/^0+(?=\d)/, '')
@@ -82,6 +96,16 @@ export const MAX_AMOUNT_DIGITS = 14
 /** 금액 입력값을 숫자만으로 정규화하고 최대 자릿수로 자른다. */
 export function normalizeAmountDigits(input: string, maxDigits = MAX_AMOUNT_DIGITS): string {
   return digitsOnly(input).slice(0, maxDigits)
+}
+
+/** 검증할 때까지 부호와 소수점을 입력란에 그대로 남긴다. */
+export function normalizeInvoiceAmount(input: string): string {
+  return invoiceAmountError(input) ? input : normalizeAmountDigits(input)
+}
+
+export function invoiceAmountError(input: string): string | undefined {
+  if (/[-−]/.test(input)) return '금액에 마이너스 기호를 넣을 수 없어요.'
+  if (input.includes('.')) return '금액은 소수점 없이 원 단위로 입력해 주세요.'
 }
 
 // ---------------------------------------------------------------- 날짜 (YYYY-MM-DD 문자열을 시간대 변환 없이 다룬다)

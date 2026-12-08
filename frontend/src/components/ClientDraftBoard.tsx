@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type SetStateAction } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { useMe } from '../api/auth'
@@ -49,7 +49,9 @@ function DraftCard({ projectId, userId, draft, choiceId, canApprove, refresh }: 
   const [submitKey, setSubmitKey] = useState(() => {
     try { return localStorage.getItem(keyStorage) ?? newKey() } catch { return newKey() }
   })
+  const writing = useRef(false)
   const updatePins = (next: SetStateAction<DraftPin[]>) => {
+    if (writing.current) return
     setPins(next)
     setSubmitKey(newKey())
   }
@@ -71,7 +73,7 @@ function DraftCard({ projectId, userId, draft, choiceId, canApprove, refresh }: 
     ...pins.map((pin, index) => ({ key: pin.key, number: draft.pins.length + index + 1, x: pin.x, y: pin.y, label: pin.body, pending: true })),
   ]
   const addPin = (x: number, y: number) => {
-    if (pins.length >= 20) return
+    if (writing.current || !canApprove || pins.length >= 20) return
     const key = newKey()
     updatePins((current) => [...current, { key, x, y, body: '' }])
     setActive(key)
@@ -79,7 +81,8 @@ function DraftCard({ projectId, userId, draft, choiceId, canApprove, refresh }: 
   }
   const send = async (event: FormEvent) => {
     event.preventDefault()
-    if (!canApprove || !pins.length || pins.some((pin) => !pin.body.trim()) || busy) return
+    if (!canApprove || !pins.length || pins.some((pin) => !pin.body.trim()) || writing.current) return
+    writing.current = true
     setBusy(true)
     setError(null)
     try {
@@ -93,21 +96,25 @@ function DraftCard({ projectId, userId, draft, choiceId, canApprove, refresh }: 
     } catch (cause) {
       setError(cause)
     } finally {
+      writing.current = false
       setBusy(false)
     }
   }
   const choose = async () => {
+    if (!canApprove || writing.current) return
     if (!confirmChoice) return setConfirmChoice(true)
+    writing.current = true
     setBusy(true)
     setError(null)
     try {
       await cs('POST', `/projects/${projectId}/drafts/${draft.id}/choose`, {})
       await refresh()
       setConfirmChoice(false)
-      setNotice('선택 기록을 저장했습니다. 최종 납품 승인은 별도로 진행합니다.')
+      setNotice('시안을 선택했습니다.')
     } catch (cause) {
       setError(cause)
     } finally {
+      writing.current = false
       setBusy(false)
     }
   }
@@ -116,7 +123,7 @@ function DraftCard({ projectId, userId, draft, choiceId, canApprove, refresh }: 
       src={`/api/v1/client-service/projects/${projectId}/attachments/${draft.id}/file?preview=true`}
       alt={draft.title}
       pins={marks}
-      onPick={canApprove ? addPin : undefined}
+      onPick={canApprove && !busy ? addPin : undefined}
       activeKey={active}
       onSelect={setActive}
     /> : <p className="field-hint">이미지 파일에서 핀 의견을 사용할 수 있습니다.</p>}
@@ -124,17 +131,16 @@ function DraftCard({ projectId, userId, draft, choiceId, canApprove, refresh }: 
     {!!draft.pins.length && <ol className="pin-list">{draft.pins.map((pin) => <li key={pin.id}>
       <span><strong>{pin.number}.</strong> {pin.body}</span><span className="muted small">{pin.resolved_at ? '반영 완료' : '확인 중'}</span>
     </li>)}</ol>}
-    {canApprove && <div className="draft-actions">
-      {choiceId !== draft.id && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void choose()}>{confirmChoice ? '이 시안으로 선택 확정' : '이 시안 선택'}</button>}
-      {draft.is_image && <span className="field-hint">이미지를 눌러 핀을 추가하세요.</span>}
+    {canApprove && choiceId !== draft.id && <div className="draft-actions">
+      <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void choose()}>{confirmChoice ? '이 시안으로 선택 확정' : '이 시안 선택'}</button>
     </div>}
     {canApprove && draft.is_image && !!pins.length && <form onSubmit={(event) => void send(event)} className="stack-sm">
-      <p className="field-hint">작성 중인 핀은 이 브라우저에 임시 저장됩니다. 최대 20개를 한 번에 보내면 수정 요청 1회로 기록됩니다.</p>
+      <p className="field-hint">최대 20개의 핀을 한 번에 수정 요청 1회로 보낼 수 있습니다.</p>
       <ol className="pin-list">{pins.map((pin, index) => <li key={pin.key}>
         <div className="inline-add">
           <strong>{draft.pins.length + index + 1}.</strong>
-          <input className="input" aria-label={`${index + 1}번 핀 의견`} value={pin.body} maxLength={300} onFocus={() => setActive(pin.key)} onChange={(event) => updatePins((current) => current.map((item) => item.key === pin.key ? { ...item, body: event.target.value } : item))} />
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => updatePins((current) => current.filter((item) => item.key !== pin.key))}>삭제</button>
+          <input className="input" aria-label={`${index + 1}번 핀 의견`} value={pin.body} disabled={busy} maxLength={300} onFocus={() => setActive(pin.key)} onChange={(event) => updatePins((current) => current.map((item) => item.key === pin.key ? { ...item, body: event.target.value } : item))} />
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => updatePins((current) => current.filter((item) => item.key !== pin.key))}>삭제</button>
         </div>
       </li>)}</ol>
       <button type="submit" className="btn btn-primary btn-sm" disabled={busy || pins.some((pin) => !pin.body.trim())}>{pins.length}개를 수정 요청 1회로 제출</button>
@@ -161,7 +167,7 @@ export function ClientDraftBoard({ projectId, canApprove }: { projectId: string;
   const userId = me.data.id
   return <section className="cs-card" aria-label="시안 선택과 핀 검수">
     <h3>시안 선택·핀 검수</h3>
-    <p className="cs-note">시안 선택은 최종 납품 승인이 아닙니다. 승인자로 지정된 고객이 핀 묶음을 공식 수정 요청으로 보낼 수 있습니다.</p>
+    <p className="cs-note">승인자는 시안을 선택하거나 이미지에 핀을 꽂아 수정 요청을 보낼 수 있습니다.</p>
     <div className="cs-grid">{board.data.drafts.map((draft) => <DraftCard key={draft.id} projectId={projectId} userId={userId} draft={draft} choiceId={board.data?.choice?.attachment_id ?? null} canApprove={canApprove} refresh={refresh} />)}</div>
     {board.data.choice && <p className="field-hint">최근 선택: {board.data.choice.draft_title} · {board.data.choice.chooser_name}</p>}
   </section>

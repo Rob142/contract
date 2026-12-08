@@ -23,6 +23,22 @@ function check(name, fn) {
   }
 }
 
+check('Portfolio mockups follow the five uploaded photos rule', () => {
+  const growth = SPEC.flows.find(flow => flow.id === 'flow-5');
+  const cards = growth.screens.find(screen => screen.id === 'F5-01').blocks.find(block => block.type === 'cardGrid').cards;
+  for (const card of cards) {
+    assert.equal(typeof card.photoCount, 'number', `${card.title}: photo count missing`);
+    if (card.statusBadge.text !== '비공개') {
+      assert(card.photoCount >= 5, `${card.title}: public card has fewer than five photos`);
+    }
+  }
+  const publicPage = growth.screens.find(screen => screen.id === 'F5-04').blocks.find(block => block.type === 'publicPortfolio');
+  assert(publicPage.photos.length >= 5, 'Public portfolio gallery needs five photos');
+  assert(cards.some(card => card.photoCount < 5 && card.footerAction.target === 'OV-PORTFOLIO-PHOTOS-REQUIRED'), 'Missing blocked draft example');
+  assert(growth.overlays.some(overlay => overlay.id === 'OV-PORTFOLIO-PHOTOS-REQUIRED'), 'Missing photo shortage guidance');
+  return `${cards.length} cards and ${publicPage.photos.length} public gallery photos checked`;
+});
+
 // 1. Route coverage check (all 27 requested views / 28 route paths)
 check('All 27 views (28 routes) present with 0 gaps', () => {
   const routes = new Set();

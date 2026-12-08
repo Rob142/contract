@@ -194,11 +194,11 @@ describe('거래 엔진 AI 초안', () => {
     ])
 
     const quote = card(quoteDraft.summary)
-    for (const label of ['A-02 견적·조건 초안', '견적 조건', '모델 test-model', '입력 1,234 · 출력 0 토큰', '예상 비용 1,234.50원']) {
+    for (const label of ['A-02 견적·조건 초안', '견적 조건', '공자 AI 초안', '입력 1,234 · 출력 0 토큰', '예상 비용 1,234.50원']) {
       expect(quote.textContent).toContain(label)
     }
     const material = card(staleDraft.summary)
-    for (const label of ['A-03 자료 누락 확인', '자료 보완 요청', '모델 미제공', '토큰 미제공']) {
+    for (const label of ['A-03 자료 누락 확인', '자료 보완 요청', '공자 기본 초안', '토큰 미제공']) {
       expect(material.textContent).toContain(label)
     }
     const meeting = card(meetingDraft.summary)

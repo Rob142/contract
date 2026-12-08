@@ -19,6 +19,7 @@ from app.db.models import AnalysisJob
 from app.db.session import get_sessionmaker
 from app.extraction.extractor import ExtractionCancelledError
 from app.extraction.ocr import OcrError, get_ocr_engine
+from app.services.ai_credits import refund_credits
 from app.services.notifications import email_available, send_next, sync_notifications
 from app.worker.analyze_job import run_analyze
 from app.worker.extract_job import PermanentJobError, mark_version, run_extract
@@ -48,6 +49,7 @@ def _restore_analysis_status(db: Session, job: ClaimedJob) -> None:
     row = db.get(AnalysisJob, job.id)
     previous = (row.input or {}).get("previous_status", "ready") if row else "ready"
     mark_version(db, job.contract_version_id, previous)
+    refund_credits(db, job.owner_id, job.id)
 
 
 def process(job: ClaimedJob) -> None:
@@ -64,7 +66,7 @@ def process_extract(job: ClaimedJob) -> None:
         try:
             run_extract(db, job, settings, get_storage(), ocr)
             logger.info("job %s succeeded", job.id)
-        except ExtractionCancelledError:
+        except (ExtractionCancelledError, JobCancelledError):
             db.rollback()
             if finish_job(db, job, "cancelled"):
                 mark_version(db, job.contract_version_id, "failed", "cancelled")

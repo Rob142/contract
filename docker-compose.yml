@@ -14,6 +14,15 @@ x-backend-env: &backend-env
   FH_SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
   FH_SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
   FH_APP_BASE_URL: ${APP_BASE_URL:-}
+  FH_AI_MODEL: ${AI_MODEL:-}
+  FH_AI_API_KEY: ${AI_API_KEY:-}
+  FH_AI_API_BASE: ${AI_API_BASE:-}
+  FH_GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  FH_GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+  FH_OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  FH_OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+  FH_ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  FH_ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-5}
   TZ: Asia/Seoul
   # 윈도우에서는 코드 수정이 컨테이너에 알림으로 전달되지 않아 폴링으로 감지한다 (.env의 FILE_POLLING=true)
   WATCHFILES_FORCE_POLLING: ${FILE_POLLING:-false}

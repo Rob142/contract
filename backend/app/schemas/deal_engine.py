@@ -151,3 +151,34 @@ class EntitlementOut(BaseModel):
     eligibility_status: Literal["eligible", "blocked", "partially_billed", "exhausted"]
     block_reasons: list[BlockReasonOut]
     created_at: datetime
+
+
+class ChangeProposalOut(BaseModel):
+    id: UUID
+    seq: int
+    base_scope_version_id: UUID | None
+    title: str
+    reason: str
+    before_scope: str
+    after_scope: str
+    amount_delta: str | None
+    has_amount_change: bool = False
+    due_date_delta_days: int
+    counts_as_revision: bool
+    work_started_before_agreement: bool
+    source_kind: str
+    source_id: UUID | None
+    extra_quote_id: UUID | None
+    status: str
+    proposed_by: UUID | None
+    decided_by: UUID | None
+    decided_at: datetime | None
+    applied_scope_version_id: UUID | None
+    applied_at: datetime | None
+    created_at: datetime
+
+
+class EngineSummaryOut(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    change_proposals: list[ChangeProposalOut]

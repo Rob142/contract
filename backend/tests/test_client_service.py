@@ -1,5 +1,6 @@
 """End-to-end client MVP tests against isolated migrated PostgreSQL."""
 
+import io
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -58,6 +59,30 @@ def project(c):
     )
     assert r.status_code == 201, r.text
     return r.json()["id"]
+
+
+def published_portfolio(c, project_id=None):
+    project_id = project_id or project(c)
+    photo_ids = []
+    for number in range(5):
+        response = c.post(
+            f"/api/v1/projects/{project_id}/attachments/file",
+            files={"file": (f"case-{number}.png", io.BytesIO(b"\x89PNG\r\n\x1a\nimage"), "image/png")},
+            data={"kind": "deliverable"},
+        )
+        assert response.status_code == 201, response.text
+        photo_ids.append(response.json()["id"])
+    created = c.post(
+        "/api/v1/portfolio",
+        json={"project_id": project_id, "title": "Brand goods", "asset_ids": photo_ids},
+    )
+    assert created.status_code == 201, created.text
+    published = c.patch(
+        f"/api/v1/portfolio/{created.json()['id']}",
+        json={"status": "ready", "visibility": "public"},
+    )
+    assert published.status_code == 200, published.text
+    return published.json()
 
 
 def connected(client):
@@ -130,7 +155,7 @@ def test_admin_and_owner_still_need_project_grant(client):
     assert b.get(P + f"/workspaces/{w}/projects").json() == []
     assert b.get(P + f"/projects/{p}").status_code == 404
     assert b.get(P + f"/projects/{p}/members").status_code == 404
-    post(a, f"/projects/{p}/members", dict(user_id=bid))
+    post(a, f"/projects/{p}/members", dict(user_id=bid, can_manage=True))
     r = b.get(P + f"/projects/{p}").json()
     assert r["contract_amount"] is None and r["can_finance"] is False
     assert r["can_manage"] is True
@@ -248,15 +273,79 @@ def test_tasks_are_private_until_published(client):
 
 
 def test_marketplace_opt_in_and_separate_publication_consents(client):
-    f, _ = actor(client, "f@example.com", "freelancer")
+    f, fid = actor(client, "f@example.com", "freelancer")
     a, _ = actor(client, "a@example.com")
     assert f.put(P + "/profile", json={**PROFILE, "published": False}).status_code == 200
     assert a.get(P + "/experts").json() == []
+    assert a.get(P + "/experts", params={"q": "External work"}).json() == []
+    blocked = f.put(P + "/profile", json={**PROFILE, "published": True})
+    assert blocked.status_code == 409 and blocked.json()["error"]["code"] == "public_portfolio_required"
+    card = published_portfolio(f)
     assert f.put(P + "/profile", json={**PROFILE, "published": True}).status_code == 200
     assert len(a.get(P + "/experts?q=굿즈&job=design&budget=3300000").json()) == 1
+    listed = a.get(P + "/experts").json()[0]
+    assert listed["portfolio"][0]["verified"] is True
+    assert listed["portfolio"][0]["url"] == f"/p/{card['share_slug']}"
+    assert a.get(listed["portfolio"][0]["image_url"]).status_code == 200
+    assert a.get(P + f"/experts/{listed['id']}").status_code == 200
+    for query in ("External work", "Brand goods", "Graphics only"):
+        assert len(a.get(P + "/experts", params={"q": query}).json()) == 1
     assert a.get(P + "/experts?budget=3000000").json() == []
     invalid = {**PROFILE, "portfolio": [{**PROFILE["portfolio"][0], "client_name": "Secret"}]}
     assert f.put(P + "/profile", json=invalid).status_code == 422
+    f.patch(f"/api/v1/portfolio/{card['id']}", json={"visibility": "private"})
+    assert a.get(P + "/experts").json() == []
+    assert a.get(P + f"/experts/{listed['id']}").status_code == 404
+    w = workspace(a)
+    inquiry = a.post(
+        P + f"/workspaces/{w}/inquiries",
+        json={
+            "freelancer_id": fid,
+            "title": "Brand goods",
+            "purpose": "Launch",
+            "scope": "Graphics",
+            "deliverables": "Five images",
+        },
+    )
+    assert inquiry.status_code == 404
+
+
+def test_inquiry_reference_file_is_saved_and_visible_to_both_sides(client):
+    freelancer, freelancer_id = actor(client, "reference-freelancer@example.com", "freelancer")
+    customer, _ = actor(client, "reference-customer@example.com")
+    outsider, _ = actor(client, "reference-outsider@example.com")
+    published_portfolio(freelancer)
+    assert freelancer.put(P + "/profile", json={**PROFILE, "published": True}).status_code == 200
+    wid = workspace(customer)
+    created = customer.post(
+        P + f"/workspaces/{wid}/inquiries",
+        json=dict(
+            freelancer_id=freelancer_id,
+            title="브랜드 디자인",
+            purpose="신제품 출시",
+            scope="로고 1개",
+            deliverables="PNG 파일",
+            references="참고 색상은 파란색",
+        ),
+    )
+    assert created.status_code == 201, created.text
+    inquiry_id = created.json()["id"]
+    path = P + f"/inquiries/{inquiry_id}/files"
+    content = b"\x89PNG\r\n\x1a\nreference"
+    uploaded = customer.post(path, files={"file": ("reference.png", io.BytesIO(content), "image/png")})
+    assert uploaded.status_code == 201, uploaded.text
+    reference = uploaded.json()["reference_files"][0]
+    assert reference["name"] == "reference.png"
+    assert customer.get(P + f"/inquiries/{inquiry_id}").json()["reference_files"][0]["id"] == reference["id"]
+    assert customer.get(reference["url"]).content == content
+    assert freelancer.get(reference["url"]).status_code == 404
+    assert outsider.get(reference["url"]).status_code == 404
+    assert customer.post(P + f"/inquiries/{inquiry_id}/send").status_code == 200
+    assert freelancer.get(reference["url"]).content == content
+    freelancer_view = freelancer.get(P + f"/inquiries/{inquiry_id}").json()
+    assert freelancer_view["reference_files"][0]["name"] == "reference.png"
+    late_upload = customer.post(path, files={"file": ("late.png", io.BytesIO(content), "image/png")})
+    assert late_upload.status_code == 404
 
 
 def test_inquiry_quote_versions_contract_and_tenant_isolation(client):
@@ -264,6 +353,7 @@ def test_inquiry_quote_versions_contract_and_tenant_isolation(client):
     a, aid = actor(client, "a@example.com")
     x, _ = actor(client, "x@example.com")
     w = workspace(a)
+    published_portfolio(f)
     assert f.put(P + "/profile", json={**PROFILE, "published": True}).status_code == 200
     i = post(
         a,

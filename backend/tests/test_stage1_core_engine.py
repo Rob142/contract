@@ -5,7 +5,17 @@ from decimal import Decimal
 
 import pytest
 
-from tests.test_client_service import PROFILE, P, actor, connected, delivery, post, workspace
+from tests.test_client_service import (
+    PROFILE,
+    P,
+    actor,
+    connected,
+    delivery,
+    post,
+    published_portfolio,
+    workspace,
+)
+from tests.test_invoices import confirmed_contract, key
 
 QUOTE_40_30_30 = dict(
     amount="6000000",
@@ -22,7 +32,7 @@ QUOTE_40_30_30 = dict(
 )
 
 
-def _setup_quote_project(client):
+def _setup_quote_project(client, payment: str = "40/30/30"):
     f, fid = actor(client, "eng-f@example.com", "freelancer")
     c, cid = actor(client, "eng-c@example.com", "client")
     # Set freelancer issuer info for invoice issuing
@@ -39,6 +49,7 @@ def _setup_quote_project(client):
         == 200
     )
     w = workspace(c, "Mono Corp")
+    published_portfolio(f)
     assert f.put(P + "/profile", json={**PROFILE, "published": True}).status_code == 200
     inq = post(
         c,
@@ -53,7 +64,7 @@ def _setup_quote_project(client):
             send=True,
         ),
     )
-    quoted = post(f, f"/inquiries/{inq['id']}/quotes", QUOTE_40_30_30)
+    quoted = post(f, f"/inquiries/{inq['id']}/quotes", {**QUOTE_40_30_30, "payment": payment})
     qid = quoted["quotes"][0]["id"]
     rev = quoted["quotes"][0]["preparation"]["readiness_revision"]
     acc = post(c, f"/quotes/{qid}/accept", dict(readiness_revision=rev))
@@ -63,6 +74,88 @@ def _setup_quote_project(client):
         json=dict(title="Build v1", kind="deliverable", url="https://example.com/v1"),
     ).json()["id"]
     return f, fid, c, cid, w, pid, att
+
+
+def test_quote_invoice_is_credited_when_contract_is_linked(client):
+    freelancer, _, customer, _, _, project_id, _ = _setup_quote_project(client)
+    deposit = freelancer.get(f"/api/v1/projects/{project_id}/engine").json()["entitlements"][0]
+    invoice = freelancer.post(
+        f"/api/v1/projects/{project_id}/engine/entitlements/{deposit['id']}/draft-invoice",
+        json={},
+    )
+    assert invoice.status_code == 201, invoice.text
+    invoice_id = invoice.json()["id"]
+    issued = freelancer.post(f"/api/v1/invoices/{invoice_id}/issue", json={}, headers=key())
+    assert issued.status_code == 200, issued.text
+    pdf = customer.get(f"{P}/projects/{project_id}/invoices/{invoice_id}/pdf")
+    assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
+    outsider, _ = actor(client, "eng-outsider@example.com", "client")
+    assert outsider.get(f"{P}/projects/{project_id}/invoices/{invoice_id}/pdf").status_code == 404
+
+    contract_id = confirmed_contract(freelancer, amount="6000000", terms="선금 50%, 잔금 50%")
+    draft = freelancer.post(f"/api/v1/contracts/{contract_id}/project-draft").json()
+    linked = freelancer.post(
+        f"/api/v1/contracts/{contract_id}/project",
+        json=dict(
+            project_id=project_id,
+            name=draft["name"],
+            job_type=draft["job_type"],
+            start_date=draft["start_date"],
+            due_date=draft["due_date"],
+            contract_amount=draft["contract_amount"],
+            payment_terms=[
+                {k: term[k] for k in ("stage", "label", "ratio", "amount", "requirement")}
+                for term in draft["payment_terms"]
+            ],
+        ),
+        headers=key(),
+    )
+    assert linked.status_code == 200, linked.text
+    candidates = freelancer.get(f"/api/v1/projects/{project_id}/billing-candidates").json()
+    terms = candidates["payment_terms"]
+    assert terms[0]["billed_amount"] == "2400000"
+    assert terms[0]["carried_amount"] == "2400000"
+    assert terms[0]["remaining_amount"] == "600000"
+    old_milestone = next(ent for ent in candidates["entitlements"] if ent["amount"] == "1800000")
+    assert old_milestone["eligibility_status"] == "blocked"
+    assert any(reason["code"] == "quote_replaced_by_contract" for reason in old_milestone["block_reasons"])
+    detail = freelancer.get(f"/api/v1/projects/{project_id}").json()
+    assert detail["payment_terms"][0]["billed_amount"] == "2400000"
+
+    duplicate = freelancer.post(
+        "/api/v1/invoices",
+        json=dict(
+            project_id=project_id,
+            title="중복 선금",
+            due_date=(date.today() + timedelta(days=7)).isoformat(),
+            items=[dict(
+                kind="payment_stage",
+                description="선금",
+                unit_price="3000000",
+                payment_term_id=terms[0]["payment_term_id"],
+                basis_confirmed=True,
+            )],
+        ),
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "over_billed"
+
+
+def test_accepted_quote_uses_explicit_won_payment_stages(client):
+    freelancer, _, _, _, _, project_id, _ = _setup_quote_project(
+        client, payment="착수 시 2,400,000원, 최종 승인 후 3,600,000원"
+    )
+    from app.services.deal_engine import _parse_amount_splits
+
+    assert _parse_amount_splits(
+        "착수 시 2,400,000원, 최종 승인 후 3,600,000원", Decimal("6000000")
+    ) == [("착수 시", Decimal("2400000")), ("최종 승인 후", Decimal("3600000"))]
+    assert _parse_amount_splits("착수 시 2,400,000원, 잔금 3,000,000원", Decimal("6000000")) == []
+    entitlements = freelancer.get(f"/api/v1/projects/{project_id}/engine").json()["entitlements"]
+    assert [(ent["label"], ent["kind"], ent["amount"]) for ent in entitlements] == [
+        ("착수 시", "deposit", "2400000"),
+        ("최종 승인 후", "milestone_approval", "3600000"),
+    ]
 
 
 @pytest.mark.parametrize("permission", ["can_review", "can_terms"])
@@ -646,6 +739,18 @@ def test_stage1_subsequent_version_and_split_work_settlement_closure(client):
         ).status_code
         == 201
     )
+    # A paid receivable alone cannot close settlement while other rights remain.
+    assert f.post(f"/api/v1/projects/{pid}/engine/close-settlement", json={}).status_code == 409
+    for right in (eng["entitlements"][0], eng["entitlements"][2]):
+        draft = f.post(f"/api/v1/projects/{pid}/engine/entitlements/{right['id']}/draft-invoice", json={})
+        assert draft.status_code == 201, draft.text
+        invoice_id = draft.json()["id"]
+        assert f.post(f"/api/v1/invoices/{invoice_id}/issue", json={}, headers=key()).status_code == 200
+        assert f.post(
+            f"/api/v1/invoices/{invoice_id}/payments",
+            json=dict(amount=right["amount"], paid_on=date.today().isoformat(), method="bank_transfer"),
+            headers=key(),
+        ).status_code == 201
     settled = f.post(f"/api/v1/projects/{pid}/engine/close-settlement", json=dict(reason="normal"))
     assert settled.status_code == 200
     assert settled.json()["states"]["lifecycle"] == "closed"
@@ -669,37 +774,32 @@ def test_stage1_entitlement_draft_edit_preserves_entitlement_id_and_limit(client
     ).json()
     assert draft["items"][0]["entitlement_id"] == m1_id
 
-    # Edit draft preserving entitlement_id (same flow as InvoiceFormPage)
-    edited = f.put(
-        f"/api/v1/invoices/{draft['id']}",
-        json=dict(
-            project_id=pid,
-            title="수정된 1차 청구",
-            due_date=draft["due_date"],
-            items=[
-                dict(
-                    kind="extra",
-                    description=draft["items"][0]["description"],
-                    quantity="1",
-                    unit_price="2500000",  # exceeds 1,800,000 entitlement limit
-                    entitlement_id=draft["items"][0]["entitlement_id"],
-                    basis_note=draft["items"][0]["basis_note"],
-                    basis_confirmed=True,
-                )
-            ],
-            tax_amount="0",
-            withholding_amount="0",
-            version=draft["version"],
-        ),
+    body = dict(
+        project_id=pid,
+        title="수정된 1차 청구",
+        due_date=draft["due_date"],
+        items=[
+            dict(
+                kind="extra",
+                description=draft["items"][0]["description"],
+                quantity="1",
+                unit_price="2500000",
+                entitlement_id=m1_id,
+                basis_note=draft["items"][0]["basis_note"],
+                basis_confirmed=True,
+            )
+        ],
+        version=draft["version"],
     )
-    assert edited.status_code == 200, edited.text
-    assert edited.json()["items"][0]["entitlement_id"] == m1_id
-
-    # Over-billing the linked entitlement must still be blocked on issue!
-    over = f.post(
-        f"/api/v1/invoices/{draft['id']}/issue",
-        json={},
-        headers={"Idempotency-Key": "ent-edit-over-0001"},
-    )
+    url = f"/api/v1/invoices/{draft['id']}"
+    over = f.put(url, json=body)
     assert over.status_code == 409
     assert over.json()["error"]["code"] == "over_billed"
+
+    body["items"][0]["unit_price"] = "1800000"
+    edited = f.put(url, json=body)
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["items"][0]["entitlement_id"] == m1_id
+    issued = f.post(f"{url}/issue", json={}, headers=key())
+    assert issued.status_code == 200, issued.text
+    assert issued.json()["subtotal"] == "1800000"

@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
+import { CustomSelect } from '@/components/ui/custom-select'
 import { useMe, type JobType } from '../api/auth'
 import { ApiError } from '../api/client'
 import { useCreateProjectFromContract, useProjectDraft, type ProjectDraft } from '../api/invoices'
 import { messageOf } from '../api/messages'
-import { useClients, useProjects } from '../api/projects'
+import { useClients, useProjects, type ProjectSummary } from '../api/projects'
 import { AmountField } from '../components/AmountField'
 import { CREATION_JOB_TYPE_HINT, CREATION_JOB_TYPE_OPTIONS, DefaultJobTypeCheckbox, useSaveDefaultJobType } from '../components/CreationJobType'
 import { SelectField, TextField } from '../components/Field'
@@ -29,10 +30,8 @@ import { newIdempotencyKey } from '../lib/idempotency'
 import { parseWonBigInt } from '../lib/invoiceCalc'
 import { forgetLinkTarget, recallLinkTarget } from '../lib/linkTarget'
 
-const NEW_CLIENT = '__new__'
-
 type Term = { stage: Stage; label: string; amount: string; requirement: string }
-type TaskRow = { title: string; label: string; due_date: string }
+type TaskRow = { title: string; label: string; due_date: string; source: string | null }
 
 const NEW_PROJECT = ''
 
@@ -60,6 +59,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
 
   const [name, setName] = useState(draft.name)
   const [clientChoice, setClientChoice] = useState(draft.client_id ?? '')
+  const [addingClient, setAddingClient] = useState(false)
   const [newClientName, setNewClientName] = useState('')
   const [jobType, setJobType] = useState<JobType | ''>(draft.job_type)
   const [startDate, setStartDate] = useState(draft.start_date ?? '')
@@ -79,19 +79,22 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
       requirement: t.requirement ?? '',
     })),
   )
-  const [tasks, setTasks] = useState<TaskRow[]>(() => draft.tasks.map((t) => ({ title: t.title, label: t.label ?? '', due_date: t.due_date ?? '' })))
-  const [termsChecked, setTermsChecked] = useState(false)
+  const [tasks, setTasks] = useState<TaskRow[]>(() =>
+    initialProjectId ? [] : draft.tasks.map((task) => ({
+      title: task.title,
+      label: task.label ?? '',
+      due_date: task.due_date ?? '',
+      source: JSON.stringify([task.label, task.title]),
+    })),
+  )
+  const [confirmedTerms, setConfirmedTerms] = useState<{ amount: string; terms: Term[] } | null>(null)
   const [singlePayment, setSinglePayment] = useState(false)
 
   // 프로젝트 화면에서 넘어온 경우: 목록을 받은 뒤 한 번만 그 프로젝트 값으로 채운다
   const [prefilled, setPrefilled] = useState(!initialProjectId)
   if (!prefilled && projects.isSuccess) {
     setPrefilled(true)
-    if (target) {
-      setName(target.name)
-      if (startFits(target.start_date)) setStartDate(target.start_date!)
-      if (!draft.due_date && target.due_date) setDueDate(target.due_date)
-    }
+    applyTargetDefaults(target)
   }
 
   if (initialProjectId && projects.isPending) return <Loading />
@@ -99,22 +102,25 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
 
   const termsTotal = terms.reduce((sum, t) => sum + parseWonBigInt(t.amount), 0n)
   const totalMatches = termsTotal === parseWonBigInt(amount)
-  const isNewClient = (clients.data?.length ?? 0) === 0 || clientChoice === NEW_CLIENT
-  const effectiveClientId = clientChoice && clientChoice !== NEW_CLIENT ? clientChoice : (clients.data?.[0]?.id ?? '')
+  const clientOptions = clients.data ?? []
+  const isNewClient = clientOptions.length === 0 || addingClient
+  const effectiveClientId = clientOptions.find((client) => client.id === clientChoice)?.id ?? ''
   const clientOk = linking || (isNewClient ? newClientName.trim() !== '' : effectiveClientId !== '')
+  const termsChecked = confirmedTerms?.amount === amount && confirmedTerms.terms === terms
 
-  // 프로젝트 시작일이 계약 납기보다 늦으면 가져오지 않는다 (그대로 두면 저장할 수 없는 조합이 된다)
-  function startFits(start: string | null | undefined) {
-    return Boolean(start) && (!draft.due_date || start! <= draft.due_date)
+  function applyTargetDefaults(project: ProjectSummary | undefined) {
+    const due = draft.due_date ?? project?.due_date ?? ''
+    const start = [project?.start_date, draft.start_date].find((date) => date && (!due || date <= due))
+    setName(project?.name ?? draft.name)
+    setStartDate(start ?? '')
+    setDueDate(due)
   }
 
   const chooseTarget = (id: string) => {
     setTargetId(id)
     const p = linkable.find((x) => x.id === id)
-    // 연결할 때는 프로젝트의 이름·일정을 기본값으로, 계약에 납기가 있으면 그것을 쓴다
-    setName(p ? p.name : draft.name)
-    if (p && startFits(p.start_date)) setStartDate(p.start_date!)
-    if (p && !draft.due_date && p.due_date) setDueDate(p.due_date)
+    if (p) setTasks((rows) => rows.filter((task) => task.source === null))
+    applyTargetDefaults(p)
   }
   const datesOk = !startDate || !dueDate || dueDate >= startDate
   // 버튼이 왜 안 눌리는지 바로 보이게 한다
@@ -129,6 +135,9 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
   })
   if (!jobType) problems.push({ message: CREATION_JOB_TYPE_HINT, targetId: 'project-job-type' })
   const valid = problems.length === 0
+  const availableTasks = draft.tasks.filter((candidate) =>
+    !tasks.some((task) => task.source === JSON.stringify([candidate.label, candidate.title])),
+  )
   const saving = create.isPending || defaultJob.isPending
 
   const setTerm = (i: number, patch: Partial<Term>) => setTerms((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)))
@@ -185,16 +194,16 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
       <div className="page-head">
         <div>
           <p className="page-eyebrow">
-            <Link to={`/contracts/${contractId}`}>계약서</Link> / {linking ? '프로젝트에 연결' : '프로젝트 만들기'}
+            <Link to={`/contracts/${contractId}`}>계약서</Link>
           </p>
           <h1 className="page-title">
             {replacing ? '프로젝트의 계약서 교체' : linking ? '기존 프로젝트에 계약 연결' : '계약 정보로 프로젝트 만들기'}
           </h1>
-          <p className="page-desc">
-            {linking
-              ? '프로젝트의 작업은 그대로 두고, 확인한 계약 조건(금액·납기·지급 단계)을 붙여요.'
-              : '확인한 계약 조건으로 만든 초안이에요. 확인하고 수정한 뒤 프로젝트를 생성하세요.'}
-          </p>
+          {linking && (
+            <p className="page-desc">
+              프로젝트의 작업은 그대로 두고, 확인한 계약 조건(금액·납기·지급 단계)을 붙여요.
+            </p>
+          )}
         </div>
         <div className="head-actions">
           {problems.length > 0 && (
@@ -221,14 +230,6 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
         </div>
       </div>
 
-      <ol className="stepper" aria-label="진행 단계">
-        <li className="done">1 계약 확인</li>
-        <li className="current" aria-current="step">
-          2 프로젝트 초안 확인
-        </li>
-        <li>3 프로젝트 시작</li>
-      </ol>
-
       {problems.length > 0 && (
         <div className="notice form-problems" role="status" style={{ marginBottom: 20 }}>
           <p>
@@ -236,7 +237,11 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
           </p>
           <ul>
             {problems.map((p) => (
-              <li key={p.message}>{p.message}</li>
+              <li key={p.message}>
+                <button type="button" className="link-button" onClick={() => scrollAndFocusTarget(p.targetId, 'terms-title')}>
+                  {p.message}
+                </button>
+              </li>
             ))}
           </ul>
         </div>
@@ -285,7 +290,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
               <TextField id="project-name" label="프로젝트명" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} fieldClassName="span-2" />
               {linking ? (
                 <TextField label="거래처" value={target!.client.name} readOnly disabled />
-              ) : (clients.data?.length ?? 0) === 0 ? (
+              ) : clientOptions.length === 0 ? (
                 <TextField
                   id="project-client"
                   label="거래처 이름"
@@ -293,7 +298,6 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                   value={newClientName}
                   onChange={(e) => setNewClientName(e.target.value)}
                   maxLength={100}
-                  hint="처음 등록하는 거래처예요. 저장하면 다음 프로젝트부터 목록에서 고를 수 있어요."
                   error={!newClientName.trim() ? '거래처 이름을 입력해 주세요.' : undefined}
                 />
               ) : (
@@ -302,23 +306,20 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                   <div className="period-segmented" style={{ marginBottom: 6 }}>
                     <button
                       type="button"
-                      className={clientChoice !== NEW_CLIENT ? 'period-tab is-active' : 'period-tab'}
-                      onClick={() => {
-                        const first = clients.data?.[0]?.id
-                        if (first) setClientChoice(first)
-                      }}
+                      className={addingClient ? 'period-tab' : 'period-tab is-active'}
+                      onClick={() => setAddingClient(false)}
                     >
                       기존 거래처
                     </button>
                     <button
                       type="button"
-                      className={clientChoice === NEW_CLIENT ? 'period-tab is-active' : 'period-tab'}
-                      onClick={() => setClientChoice(NEW_CLIENT)}
+                      className={addingClient ? 'period-tab is-active' : 'period-tab'}
+                      onClick={() => setAddingClient(true)}
                     >
                       새 거래처 입력
                     </button>
                   </div>
-                  {clientChoice === NEW_CLIENT ? (
+                  {addingClient ? (
                     <TextField
                       id="project-client"
                       label="새 거래처 이름"
@@ -332,14 +333,25 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                     <SelectField
                       id="project-client"
                       label="등록된 거래처"
-                      options={(clients.data ?? []).map((c) => ({ value: c.id, label: c.name }))}
+                      options={[
+                        { value: '', label: '거래처 선택' },
+                        ...clientOptions.map((c) => ({ value: c.id, label: c.name })),
+                      ]}
                       value={effectiveClientId}
                       onChange={(e) => setClientChoice(e.target.value)}
                     />
                   )}
                 </div>
               )}
-              <SelectField id="project-job-type" label="직업군" options={CREATION_JOB_TYPE_OPTIONS} value={jobType} onChange={(e) => setJobType(e.target.value as JobType | '')} hint={!jobType ? CREATION_JOB_TYPE_HINT : undefined} required />
+              <SelectField
+                id="project-job-type"
+                label="직업군 · 프로젝트 기본 양식"
+                options={CREATION_JOB_TYPE_OPTIONS}
+                value={jobType}
+                onChange={(e) => setJobType(e.target.value as JobType | '')}
+                hint={jobType ? '디자인과 개발을 함께 맡았다면 작업마다 분류를 지정할 수 있어요.' : CREATION_JOB_TYPE_HINT}
+                required
+              />
               {!linking && me.data?.job_type === null && <DefaultJobTypeCheckbox checked={saveAsDefault} onChange={setSaveAsDefault} />}
               <TextField label="시작일" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
               <TextField
@@ -376,7 +388,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                             if (checked) setDraftDeliveryDate('')
                           }}
                         />
-                        <span>초안 전달 의무 없음</span>
+                        <span>초안 전달 없음</span>
                       </label>
                     </>
                   )}
@@ -406,13 +418,47 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
               <h2 id="tasks-title" className="card-title">
                 작업 초안
               </h2>
-              <button type="button" className="link-button" onClick={() => setTasks((ts) => [...ts, { title: '', label: '', due_date: '' }])}>
+              <button type="button" className="link-button" disabled={tasks.length >= 50} onClick={() => setTasks((ts) => [...ts, { title: '', label: '', due_date: '', source: null }])}>
                 + 작업 추가
               </button>
             </div>
-            {tasks.length === 0 ? (
+            {!linking && availableTasks.length > 0 && (
+              <div className="stack-sm">
+                <p className="muted small">계약서에서 찾은 작업이에요. 필요한 것만 추가하고 이름과 일정을 조정하세요.</p>
+                <ul className="pick-list">
+                  {availableTasks.map((candidate) => {
+                    const source = JSON.stringify([candidate.label, candidate.title])
+                    return (
+                      <li key={source} className="flex min-w-0 items-center justify-between gap-3">
+                        <div className="min-w-0 break-words">
+                          <strong>{candidate.title}</strong>
+                          {candidate.label && <div className="muted small">{candidate.label}</div>}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm shrink-0"
+                          disabled={tasks.length >= 50}
+                          aria-label={`${candidate.title} 추가`}
+                          onClick={() =>
+                            setTasks((current) => [...current, {
+                              title: candidate.title,
+                              label: candidate.label ?? '',
+                              due_date: candidate.due_date ?? '',
+                              source,
+                            }])
+                          }
+                        >
+                          추가
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
+            {tasks.length === 0 ? (linking || draft.tasks.length === 0) && (
               <p className="muted" style={{ margin: 0 }}>
-                시작할 작업을 추가하세요. 계약서에서 작업을 추정하는 기능은 AI 분석과 함께 제공돼요. 지금 비워 두고 나중에 칸반에서 추가해도 돼요.
+                작업을 추가하거나, 프로젝트를 만든 뒤 보드에서 추가할 수 있어요.
               </p>
             ) : (
               <ul className="edit-rows">
@@ -421,7 +467,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                     <input className="input" aria-label="작업명" placeholder="작업명" value={t.title} maxLength={200} onChange={(e) => setTask(i, { title: e.target.value })} />
                     <input className="input input-sm" aria-label="분류" placeholder="분류" value={t.label} maxLength={20} onChange={(e) => setTask(i, { label: e.target.value })} />
                     <input className="input input-sm" aria-label="마감일" type="date" value={t.due_date} onChange={(e) => setTask(i, { due_date: e.target.value })} />
-                    <button type="button" className="icon-button" aria-label="작업 삭제" onClick={() => setTasks((ts) => ts.filter((_, j) => j !== i))}>
+                    <button type="button" className="icon-button fh-btn-danger-trace" aria-label="작업 삭제" onClick={() => setTasks((ts) => ts.filter((_, j) => j !== i))}>
                       ×
                     </button>
                   </li>
@@ -436,10 +482,10 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
             <h2 className="card-title">연결된 계약서</h2>
             <p style={{ margin: '0 0 4px', fontWeight: 600, overflowWrap: 'anywhere' }}>{draft.contract_title}</p>
             <p className="muted small" style={{ margin: '0 0 12px' }}>
-              원본 v{draft.version_no} · 확인 완료
+              v{draft.version_no}
             </p>
             <Link to={`/contracts/${contractId}`} className="link-strong">
-              계약서 다시 보기 ↗
+              계약서 다시 보기
             </Link>
           </section>
 
@@ -482,15 +528,11 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                     완료 후 일시 지급
                   </button>
                 </div>
-                <p className="field-hint" style={{ marginBottom: 10 }}>
-                  선택하면 금액이 자동으로 입력돼요. 계약 내용에 맞게 수정해 주세요.
-                </p>
               </>
             )}
             <datalist id="payment-requirements">
               <option value="계약 체결 후" /><option value="착수 전" /><option value="중간 결과물 승인 후" /><option value="최종 검수 완료 후" /><option value="납품 후 7일 이내" /><option value="납품 후 30일 이내" />
             </datalist>
-            <p className="field-hint">지급 요건은 목록에서 고르거나 직접 입력할 수 있어요.</p>
             <ul className="term-rows">
               {terms.map((t, i) => {
                 const stageName = STAGE_OPTIONS.find((option) => option.value === t.stage)?.label ?? ''
@@ -499,8 +541,8 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                   <li key={i}>
                     {!singlePayment && (
                       <div className={showLabel ? 'term-row-head' : 'term-row-head is-standard'}>
-                        <select
-                          className="input input-sm"
+                        <CustomSelect
+                          size="sm"
                           aria-label="지급 단계"
                           value={t.stage}
                           onChange={(e) => {
@@ -519,7 +561,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                               {o.label}
                             </option>
                           ))}
-                        </select>
+                        </CustomSelect>
                         {showLabel && (
                           <input
                             id={`term-label-${i}`}
@@ -531,7 +573,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                           />
                         )}
                         {terms.length > 1 && (
-                          <button type="button" className="icon-button" aria-label="단계 삭제" onClick={() => setTerms((ts) => ts.filter((_, j) => j !== i))}>
+                          <button type="button" className="icon-button fh-btn-danger-trace" aria-label="단계 삭제" onClick={() => setTerms((ts) => ts.filter((_, j) => j !== i))}>
                             ×
                           </button>
                         )}
@@ -539,7 +581,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                     )}
                     <AmountField id={`term-amount-${i}`} label="금액" value={t.amount} onChange={(v) => setTerm(i, { amount: v })} />
                     <TextField
-                      label="지급 요건"
+                      label="지급 기준"
                       list="payment-requirements"
                       placeholder="예: 검수 완료 후"
                       value={t.requirement}
@@ -562,11 +604,11 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
             </button>
             <p className={totalMatches ? 'field-hint' : 'field-error'} style={{ margin: '14px 0 8px' }}>
               단계 합계 {formatWon(termsTotal.toString())} / 계약 금액 {formatWon(parseWonBigInt(amount).toString())}
-              {!totalMatches && ' — 합계가 같아야 해요'}
+              {!totalMatches && '. 합계가 같아야 해요'}
             </p>
             <label className="checkbox">
-              <input id="terms-confirm" type="checkbox" checked={termsChecked} onChange={(e) => setTermsChecked(e.target.checked)} />
-              지급 조건을 확인했습니다
+              <input id="terms-confirm" type="checkbox" checked={termsChecked} onChange={(e) => setConfirmedTerms(e.target.checked ? { amount, terms } : null)} />
+              청구 단계별 금액과 청구할 시점을 확인했습니다
             </label>
           </section>
 
@@ -579,7 +621,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
   )
 }
 
-/** 07 계약 정보로 프로젝트 만들기 (AI 작업 추정 없이 확인값으로 초안을 만든다) */
+/** 07 계약 정보로 프로젝트 만들기 */
 export function ContractProjectPage() {
   const { contractId = '' } = useParams()
   const [searchParams] = useSearchParams()

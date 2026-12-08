@@ -98,18 +98,19 @@ def test_pins_become_one_revision_request(client: TestClient) -> None:
     assert req["body"] == "[시안 핀 피드백] 메인 시안\n1) 로고 조금 더 크게\n2) 이 파란색 더 어둡게"
 
     shown = visitor.get(pub(token)).json()
-    assert shown["revision"]["used"] == 1
+    assert shown["revision"]["used"] == 0
+    assert shown["revision_requests"][0]["round_no"] is None
     got = shown["drafts"][0]["pins"]
     assert [(g["number"], g["x"], g["y"], g["revision_seq"]) for g in got] == [
         (1, 12.5, 30.0, 1),
         (2, 80.0, 75.25, 1),
     ]
 
-    # 두 번째 묶음은 포함 횟수(1회)를 넘으므로 초과로 표시된다
+    # 핀 의견은 회차로 묶기 전까지 횟수에 포함되지 않는다.
     second = visitor.post(
         pub(token, f"/drafts/{draft['id']}/pins"), json={"pins": [{"x": 50, "y": 50, "body": "여백"}]}
     )
-    assert second.json()["over_limit"] is True
+    assert second.json()["over_limit"] is False
     assert [g["number"] for g in visitor.get(pub(token)).json()["drafts"][0]["pins"]] == [1, 2, 3]
 
     # 작업자가 핀을 "반영 완료"로 표시한다

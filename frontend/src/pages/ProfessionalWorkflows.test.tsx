@@ -101,6 +101,6 @@ describe('project feature selection', () => {
       </QueryClientProvider>,
     )
     expect(html).toContain('운영 인수인계 v1')
-    expect(html).toContain('현장·사실 확인 완료')
+    expect(html).toContain('진행 확인 완료')
   })
 })

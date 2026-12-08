@@ -9,3 +9,22 @@ TERM_LINEAGE_CTE = """
           FROM payment_term_successions s JOIN lineage l ON s.successor_term_id = l.term_id
     )
 """
+
+# Explicit payment allocations take precedence over the legacy entitlement link.
+_ITEM_AMOUNTS_CTE = """
+    , item_amounts AS (
+        SELECT l.root_id, l.term_id, ba.invoice_item_id, ba.amount
+          FROM lineage l JOIN billing_allocations ba ON ba.payment_term_id = l.term_id
+        UNION ALL
+        SELECT l.root_id, l.term_id, ii.id, ii.amount
+          FROM lineage l
+          JOIN billing_entitlements be ON be.payment_term_id = l.term_id
+          JOIN invoice_items ii ON ii.entitlement_id = be.id
+         WHERE NOT EXISTS (
+             SELECT 1 FROM billing_allocations ba
+              WHERE ba.invoice_item_id = ii.id AND ba.payment_term_id IS NOT NULL
+         )
+    )
+"""
+
+TERM_BILLING_ITEMS_CTE = TERM_LINEAGE_CTE + _ITEM_AMOUNTS_CTE

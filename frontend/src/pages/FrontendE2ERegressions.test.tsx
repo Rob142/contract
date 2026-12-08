@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it } from 'vitest'
 
 import { meKey } from '../api/auth'
@@ -10,7 +10,7 @@ import { actionQueueKey, clientServiceKey, invalidateActionQueues, inquiryAction
 import { invoiceKeys, type BillingCandidates, type BillingEntitlement } from '../api/invoices'
 import { keys } from '../api/projects'
 import { DealEnginePanel } from '../components/DealEnginePanel'
-import { ClientInvitePage } from './ClientServicePage'
+import { ClientHome, ClientInvitePage, ClientServicePage } from './ClientServicePage'
 import { InvoiceFormPage } from './InvoiceFormPage'
 
 const projectId = 'project'
@@ -120,7 +120,7 @@ describe('브라우저에서 발견한 초대 회귀', () => {
       staleTime: 0,
     })).rejects.toMatchObject({ status: 404 })
     const html = renderPage(qc, inviteUrl, <ClientInvitePage />)
-    expect(html).toContain('이 초대를 열 수 없습니다.')
+    expect(html).toContain('이 초대를 열 수 없습니다')
     expect(html).toContain('내 작업 공간 보기')
     expect(html).toContain('다른 계정으로 로그인')
     expect(html).not.toContain('직전에 수락한 초대가 있습니다')
@@ -187,4 +187,33 @@ it('F04 거래 변경 후 두 액션 큐의 실제 캐시 키를 무효화한다
   await invalidateActionQueues(qc)
   expect(qc.getQueryState(['action-queue'])?.isInvalidated).toBe(true)
   expect(qc.getQueryState(['client-service', '/inquiry-actions'])?.isInvalidated).toBe(true)
+})
+
+describe('의뢰 공간 경로', () => {
+  function clientWithWorkspace() {
+    const qc = queryClient()
+    qc.setQueryData(meKey, { id: 'client' })
+    qc.setQueryData(clientServiceKey('/workspaces'), [{ id: 'existing', name: '기존 공간', role: 'owner' }])
+    qc.setQueryData(clientServiceKey('/workspaces/existing/projects'), [])
+    return qc
+  }
+
+  it('모르는 의뢰 섹션은 시작 화면으로 연결되는 404를 표시한다', () => {
+    const html = renderPage(clientWithWorkspace(), '/client/unknown', (
+      <Routes><Route path="/client/:section" element={<ClientServicePage />} /></Routes>
+    ))
+    expect(html).toContain('페이지를 찾을 수 없어요')
+    expect(html).toContain('href="/"')
+  })
+
+  it.each(['/client?new=1', '/client/team?new=1'])('%s 에서 기존 공간이 있어도 생성 폼을 연다', (path) => {
+    const html = renderPage(clientWithWorkspace(), path, (
+      <Routes>
+        <Route path="/client" element={<ClientHome />} />
+        <Route path="/client/:section" element={<ClientServicePage />} />
+      </Routes>
+    ))
+    expect(html).toContain('새 의뢰 공간 만들기')
+    expect(html).toContain('기업·팀 또는 개인 이름')
+  })
 })

@@ -34,8 +34,25 @@ from app.schemas.contracts import (
     PageText,
     VersionRef,
 )
+from app.schemas.invoices import TaskDraftIn
 
 FIELD_ORDER = ("contract_amount", "final_due_date", "payment_terms", "revision_count")
+
+_SCOPE_LABELS = {
+    "디자인": "디자인",
+    "design": "디자인",
+    "개발": "개발",
+    "development": "개발",
+    "납품물": "납품",
+    "산출물": "납품",
+    "deliverables": "납품",
+    "업무 범위": "업무",
+    "요구사항": "업무",
+}
+_SCOPE_LINE = re.compile(
+    rf"\s*(?:[-•]\s*|\d+[.)]\s*)?({'|'.join(_SCOPE_LABELS)})\s*[:：]\s*(\S.*?)\s*",
+    re.IGNORECASE,
+)
 
 STATUS_GROUPS: dict[str, tuple[str, ...]] = {
     "processing": ("uploaded", "extracting", "analyzing"),
@@ -128,10 +145,20 @@ def job_out(job: AnalysisJob) -> JobOut:
 
 
 def get_owned_contract(
-    db: Session, owner_id: UUID, contract_id: UUID
+    db: Session, owner_id: UUID, contract_id: UUID, *, lock: bool = False
 ) -> tuple[Contract, ContractVersion, str | None]:
+    if lock:
+        owned_id = db.scalar(
+            select(Contract.id)
+            .where(Contract.id == contract_id, Contract.owner_id == owner_id)
+            .with_for_update()
+        )
+        if owned_id is None:
+            raise not_found("contract")
     stmt, _ = summary_select(owner_id)
-    row = db.execute(stmt.where(Contract.id == contract_id)).one_or_none()
+    row = db.execute(
+        stmt.where(Contract.id == contract_id).execution_options(populate_existing=lock)
+    ).one_or_none()
     if row is None:
         raise not_found("contract")
     return row[0], row[1], row[2]
@@ -186,6 +213,37 @@ def latest_text_version(db: Session, version_id: UUID) -> ContractTextVersion | 
         .order_by(ContractTextVersion.version_no.desc())
         .limit(1)
     ).scalar_one_or_none()
+
+
+def suggest_contract_tasks(db: Session, version_id: UUID) -> list[TaskDraftIn]:
+    """Copy explicitly labelled work from the current text without assigning dates or inventing tasks."""
+    text_version = latest_text_version(db, version_id)
+    return contract_text_tasks(db, text_version.id) if text_version else []
+
+
+def contract_text_tasks(db: Session, text_version_id: UUID) -> list[TaskDraftIn]:
+    blocks = db.scalars(
+        select(ContractTextBlock.text)
+        .where(ContractTextBlock.text_version_id == text_version_id)
+        .order_by(ContractTextBlock.page_no, ContractTextBlock.position)
+    )
+    suggestions: dict[tuple[str, str], TaskDraftIn] = {}
+    for block in blocks:
+        for line in block.splitlines():
+            match = _SCOPE_LINE.fullmatch(line)
+            if match is None:
+                continue
+            heading, title = match.groups()
+            title = " ".join(title.split())
+            if len(title) > 200:
+                continue
+            label = _SCOPE_LABELS[heading.casefold()]
+            key = (label, title.casefold())
+            if key not in suggestions:
+                suggestions[key] = TaskDraftIn(title=title, label=label)
+            if len(suggestions) == 50:
+                return list(suggestions.values())
+    return list(suggestions.values())
 
 
 def build_detail(db: Session, owner_id: UUID, contract_id: UUID) -> ContractDetail:

@@ -36,6 +36,7 @@ const owned: ProjectDetail = {
   version: '2026-11-18T00:00:00Z',
   payment_terms: [],
   included_revisions: 2,
+  revision_policy: 'rounds',
   contract_id: null,
 }
 const shared: ClientProject = {
@@ -66,8 +67,10 @@ function setup(owner = true) {
   qc.setQueryData(['projects', 'detail', 'project'], owned)
   qc.setQueryData(['projects', 'tasks', 'project'], [])
   qc.setQueryData(['client-service', '/projects/project'], { ...shared, owner })
-  qc.setQueryData(['client-service', '/projects/project/owner-attachments'], [])
   qc.setQueryData(['sharing', 'attachments', 'project', 'all'], [])
+  qc.setQueryData(['sharing', 'attachments', 'project', 'deliverable'], [
+    { id: 'mock-screen', title: '기존 시안 파일' },
+  ])
   qc.setQueryData(['client-service', '/projects/project/conversation'], {
     current: {
       id: 'chat',
@@ -85,9 +88,11 @@ function setup(owner = true) {
   })
   return qc
 }
-function ownerPage(tab: string) {
+function ownerPage(tab: string, project = owned) {
+  const queryClient = setup()
+  queryClient.setQueryData(['projects', 'detail', 'project'], project)
   return renderToStaticMarkup(
-    <QueryClientProvider client={setup()}>
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[`/projects/project?tab=${tab}`]}>
         <Routes>
           <Route element={<Outlet context={user} />}>
@@ -99,6 +104,24 @@ function ownerPage(tab: string) {
   )
 }
 describe('paired project actions', () => {
+  it('shows the unpaid balance separately from the contract amount still to issue', () => {
+    const term = { due_date: null, requirement: null, carried_amount: '0' }
+    const html = ownerPage('kanban', {
+      ...owned,
+      has_contract: true,
+      contract_amount: '3000000',
+      billed_amount: '1200000',
+      paid_amount: '1200000',
+      payment_terms: [
+        { ...term, id: 'deposit', seq: 1, stage: 'deposit', label: '선금 40%', amount: '1200000', billing_status: 'paid', billed_amount: '1200000', invoice_id: 'issued-invoice' },
+        { ...term, id: 'balance', seq: 2, stage: 'balance', label: '잔금 60%', amount: '1800000', billing_status: 'draft', billed_amount: '0', invoice_id: 'draft-invoice' },
+      ],
+    })
+
+    expect(html).toMatch(/청구 후 미수금<\/span><strong[^>]*>0원/)
+    expect(html).toMatch(/아직 청구할 금액<\/span><strong[^>]*>1,800,000원/)
+  })
+
   it('exposes the client chat request and accept/decline actions in the freelancer page', () => {
     const html = ownerPage('conversation')
     expect(html).toContain('수락하고 채팅 시작')
@@ -118,12 +141,15 @@ describe('paired project actions', () => {
     expect(html).toContain('요청 취소')
     expect(html).not.toContain('수락하고 채팅 시작')
   })
-  it('puts upload, submission and review history in the freelancer delivery section', () => {
+  it('lets a freelancer add files, add links or choose existing files in the review request form', () => {
     const html = ownerPage('deliveries')
     expect(html).toContain('결과물·증빙')
-    expect(html).toContain('고객에게 결과물 제출')
-    expect(html).toContain('결과물 제출·새 버전 전달')
-    expect(html).not.toContain('클라이언트 협업 · MVP')
+    const request = html.split('aria-label="검수 요청"')[1]?.split('</form>')[0]
+    expect(request).toContain('검수에 추가할 파일')
+    expect(request).toContain('링크 추가')
+    expect(request).toContain('기존 시안 파일')
+    expect(request).toContain('검수 요청 보내기')
+    expect(html).not.toContain('첨부 목록 새로고침')
   })
   it('links delivery submission to obligations and exposes review classify controls', () => {
     const qc = setup(true)
@@ -256,7 +282,7 @@ describe('paired project actions', () => {
       </QueryClientProvider>,
     )
     expect(delivHtml).toContain('v1 승인')
-    expect(delivHtml).toContain('수정 요청 제출 · 1회 기록')
+    expect(delivHtml).toContain('수정 요청 보내기')
 
     const finHtml = renderToStaticMarkup(
       <QueryClientProvider client={qc}>

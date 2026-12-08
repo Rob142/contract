@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react'
 
 import type { PhotoSource } from '../api/sharing'
 
@@ -210,7 +210,7 @@ export function PhotoPreviewGallery({
                 </strong>
                 <p className="muted small" style={{ margin: 0 }}>
                   {safeZoomIndex + 1} / {previewFiles.length}
-                  {formatKb(zoomed.preview_size_bytes) ? ` · ${formatKb(zoomed.preview_size_bytes)} 경량 미리보기` : ''}
+                  {formatKb(zoomed.preview_size_bytes) ? ` · ${formatKb(zoomed.preview_size_bytes)}` : ''}
                 </p>
               </div>
               <div className="row" style={{ gap: 6 }}>
@@ -248,10 +248,7 @@ export function PhotoPreviewGallery({
                     }
                     onClick={() => onToggle(`${zoomed.source}/${zoomed.filename}`)}
                   >
-                    <Check size={14} strokeWidth={2.2} aria-hidden="true" />
-                    <span>
-                      {selectedLabels.has(`${zoomed.source}/${zoomed.filename}`) ? '선택 해제' : '이 컷 선택'}
-                    </span>
+                    {selectedLabels.has(`${zoomed.source}/${zoomed.filename}`) ? '선택 해제' : '이 컷 선택'}
                   </button>
                 )}
                 <button

@@ -5,6 +5,7 @@
 """
 
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
@@ -30,14 +31,16 @@ from app.schemas.revision import (
     CarryIn,
     InvoiceRef,
     NewTermDraft,
+    NewTermIn,
     OldTerm,
     RevisionDraft,
     RevisionIn,
     VersionInfo,
 )
 from app.services.contracts import confirmed_revision_count, confirmed_values
-from app.services.invoices import allocated_by_term, project_terms
-from app.services.lineage import TERM_LINEAGE_CTE
+from app.services.deal_engine import project_revised_contract_scope
+from app.services.invoices import issued_quote_base_items, project_terms
+from app.services.lineage import TERM_BILLING_ITEMS_CTE
 from app.services.payment_terms import parse_payment_terms
 from app.services.sharing import recompute_over_limit
 
@@ -84,16 +87,15 @@ def _term_invoices(db: Session, term_ids: list[UUID]) -> dict[UUID, list[Invoice
         return {}
     rows = db.execute(
         text(
-            TERM_LINEAGE_CTE  # noqa: S608 - 상수 조각만 이어 붙인다
+            TERM_BILLING_ITEMS_CTE  # noqa: S608 - static SQL
             + """
-            SELECT l.root_id, i.id, i.invoice_no, i.status, sum(ba.amount) AS amount
-              FROM lineage l
-              JOIN billing_allocations ba ON ba.payment_term_id = l.term_id
-              JOIN invoice_items ii ON ii.id = ba.invoice_item_id
+            SELECT a.root_id, i.id, i.invoice_no, i.status, sum(a.amount) AS amount
+              FROM item_amounts a
+              JOIN invoice_items ii ON ii.id = a.invoice_item_id
               JOIN invoices i ON i.id = ii.invoice_id
-             WHERE i.status <> 'cancelled'
-             GROUP BY l.root_id, i.id, i.invoice_no, i.status, i.created_at
-             ORDER BY i.created_at
+             WHERE i.status IN ('draft', 'issued')
+             GROUP BY a.root_id, i.id, i.invoice_no, i.status, i.created_at
+             ORDER BY i.created_at, i.id
             """
         ),
         {"ids": term_ids},
@@ -106,10 +108,7 @@ def _term_invoices(db: Session, term_ids: list[UUID]) -> dict[UUID, list[Invoice
 
 def _old_terms(db: Session, project: Project) -> list[OldTerm]:
     terms = project_terms(db, project)
-    ids = [t.id for t in terms]
-    issued = allocated_by_term(db, ids, ("issued",))
-    drafted = allocated_by_term(db, ids, ("draft",))
-    invoices = _term_invoices(db, ids)
+    invoices = _term_invoices(db, [t.id for t in terms])
     return [
         OldTerm(
             term_id=t.id,
@@ -117,8 +116,8 @@ def _old_terms(db: Session, project: Project) -> list[OldTerm]:
             stage=t.stage,
             label=t.label,
             amount=t.amount,
-            billed=issued.get(t.id, ZERO),
-            drafted=drafted.get(t.id, ZERO),
+            billed=sum((ref.amount for ref in invoices[t.id] if ref.status == "issued"), ZERO),
+            drafted=sum((ref.amount for ref in invoices[t.id] if ref.status == "draft"), ZERO),
             invoices=invoices.get(t.id, []),
             must_carry=bool(invoices.get(t.id)),
         )
@@ -126,9 +125,21 @@ def _old_terms(db: Session, project: Project) -> list[OldTerm]:
     ]
 
 
-def propose_carry(old_terms: list[OldTerm], new_terms: list[NewTermDraft]) -> list[CarryIn]:
-    """같은 단계·같은 순서 → 같은 단계 → 남은 한도가 가장 큰 단계 순으로 제안한다."""
-    room = {t.key: t.amount for t in new_terms}
+def propose_carry(
+    old_terms: list[OldTerm], new_terms: list[NewTermDraft], quote_billed: Decimal = ZERO
+) -> list[CarryIn]:
+    """견적 청구액을 먼저 반영하고, 같은 종류와 순서의 단계를 우선 제안한다."""
+    issued: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    drafted: dict[str, Decimal] = defaultdict(lambda: ZERO)
+
+    def fits(candidate: NewTermDraft, old: OldTerm) -> bool:
+        key = candidate.key
+        issued[key] += old.billed
+        drafted[key] += old.drafted
+        _, fits_all = _quote_credit_load(new_terms, issued, drafted, quote_billed)
+        issued[key] -= old.billed
+        drafted[key] -= old.drafted
+        return fits_all
     by_stage: dict[str, list[NewTermDraft]] = defaultdict(list)
     for t in new_terms:
         by_stage[t.stage].append(t)
@@ -140,14 +151,14 @@ def propose_carry(old_terms: list[OldTerm], new_terms: list[NewTermDraft]) -> li
     for o in old_terms:
         if not o.must_carry:
             continue
-        need = o.billed + o.drafted
         same = by_stage.get(o.stage, [])
         index = old_by_stage[o.stage].index(o)
         candidates = ([same[index]] if index < len(same) else []) + same + new_terms
-        target = next((c for c in candidates if room[c.key] >= need), None)
+        target = next((c for c in candidates if fits(c, o)), None)
         if target is None:
-            target = max(new_terms, key=lambda c: room[c.key])
-        room[target.key] -= need
+            continue
+        issued[target.key] += o.billed
+        drafted[target.key] += o.drafted
         carry.append(CarryIn(from_term_id=o.term_id, to_key=target.key))
     return carry
 
@@ -191,9 +202,28 @@ def build_draft(db: Session, project: Project, version_id: UUID) -> RevisionDraf
         project_version=project.updated_at,
         old_terms=old,
         new_terms=new_terms,
-        proposed_carry=propose_carry(old, new_terms),
+        proposed_carry=propose_carry(
+            old, new_terms, sum((amount for amount, _ in issued_quote_base_items(db, project)), ZERO)
+        ),
         payment_terms_text=values.get("payment_terms"),
     )
+
+
+def _quote_credit_load(
+    terms: Sequence[NewTermDraft | NewTermIn],
+    issued: dict[str, Decimal],
+    drafted: dict[str, Decimal],
+    quote_billed: Decimal,
+) -> tuple[dict[str, Decimal], bool]:
+    load = {}
+    for term in terms:
+        billed = issued.get(term.key, ZERO)
+        credit = min(max(term.amount - billed, ZERO), quote_billed)
+        load[term.key] = billed + credit + drafted.get(term.key, ZERO)
+        quote_billed -= credit
+    if quote_billed:
+        return load, False
+    return load, all(load[t.key] <= t.amount for t in terms)
 
 
 def apply_revision(db: Session, user_id: UUID, project: Project, body: RevisionIn) -> None:
@@ -232,7 +262,8 @@ def apply_revision(db: Session, user_id: UUID, project: Project, body: RevisionI
             {"stages": not_needed, "unknown": unknown},
         )
 
-    carried_total = sum((o.billed + o.drafted for o in old.values()), ZERO)
+    quote_billed = sum((amount for amount, _ in issued_quote_base_items(db, project)), ZERO)
+    carried_total = quote_billed + sum((o.billed + o.drafted for o in old.values()), ZERO)
     if carried_total > body.contract_amount:
         raise AppError(
             422,
@@ -240,16 +271,20 @@ def apply_revision(db: Session, user_id: UUID, project: Project, body: RevisionI
             "the new contract amount is lower than what has already been billed",
             {"billed": str(carried_total), "contract_amount": str(body.contract_amount)},
         )
-    load: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    issued_load: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    draft_load: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for tid, key in carry_map.items():
-        load[key] += old[tid].billed + old[tid].drafted
+        issued_load[key] += old[tid].billed
+        draft_load[key] += old[tid].drafted
+    load, fits = _quote_credit_load(body.payment_terms, issued_load, draft_load, quote_billed)
+
     terms_by_key = {t.key: t for t in body.payment_terms}
     over = [
         {"stage": terms_by_key[k].label, "amount": str(terms_by_key[k].amount), "carried": str(v)}
         for k, v in load.items()
         if v > terms_by_key[k].amount
     ]
-    if over:
+    if not fits:
         raise AppError(422, "carry_exceeds_term", "carried billing exceeds the new stage amount", over)
 
     # 반영할 버전의 단계는 아직 청구된 적이 없어야 한다 (있으면 다른 흐름에서 쓰인 것)
@@ -265,6 +300,7 @@ def apply_revision(db: Session, user_id: UUID, project: Project, body: RevisionI
 
     now = now_utc()
     new_ids: dict[str, UUID] = {}
+    new_terms: list[PaymentTerm] = []
     for seq, term in enumerate(body.payment_terms, start=1):
         row = PaymentTerm(
             contract_version_id=target.id,
@@ -281,6 +317,7 @@ def apply_revision(db: Session, user_id: UUID, project: Project, body: RevisionI
         db.add(row)
         db.flush()
         new_ids[term.key] = row.id
+        new_terms.append(row)
 
     for tid, key in carry_map.items():
         db.add(
@@ -300,25 +337,47 @@ def apply_revision(db: Session, user_id: UUID, project: Project, body: RevisionI
     project.due_date = body.due_date
     if new_included is not None:
         project.included_revisions = new_included
+        project.revision_policy = "rounds"
     elif old_included is not None:
         project.included_revisions = None
+        project.revision_policy = "unspecified"
     db.flush()
     recompute_over_limit(db, project)
 
     # 옛 단계를 가리키던 초안 배분은 이어진 새 단계로 옮긴다 (초안은 고칠 수 있는 문서)
-    draft_items = (
-        select(InvoiceItem.id)
-        .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
-        .where(Invoice.status == "draft", Invoice.project_id == project.id)
-    )
     for tid, key in carry_map.items():
+        rows = db.execute(
+            text(
+                TERM_BILLING_ITEMS_CTE  # noqa: S608 - static SQL
+                + """
+                SELECT DISTINCT a.invoice_item_id, a.term_id, i.id AS invoice_id
+                  FROM item_amounts a
+                  JOIN invoice_items ii ON ii.id = a.invoice_item_id
+                  JOIN invoices i ON i.id = ii.invoice_id
+                 WHERE i.status = 'draft' AND i.project_id = :project_id
+                """
+            ),
+            {"ids": [tid], "project_id": project.id},
+        ).all()
+        if not rows:
+            continue
+        item_ids = {row.invoice_item_id for row in rows}
+        old_term_ids = {row.term_id for row in rows}
+        invoice_ids = {row.invoice_id for row in rows}
+        db.execute(update(Invoice).where(Invoice.id.in_(invoice_ids)).values(updated_at=now))
+        db.execute(
+            update(InvoiceItem).where(InvoiceItem.id.in_(item_ids)).values(basis_confirmed_at=None)
+        )
         db.execute(
             update(BillingAllocation)
             .where(
-                BillingAllocation.payment_term_id == tid, BillingAllocation.invoice_item_id.in_(draft_items)
+                BillingAllocation.payment_term_id.in_(old_term_ids),
+                BillingAllocation.invoice_item_id.in_(item_ids),
             )
             .values(payment_term_id=new_ids[key])
         )
+
+    project_revised_contract_scope(db, project, target, new_terms, user_id)
 
     record_audit(
         db,

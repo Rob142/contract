@@ -1,12 +1,4 @@
-"""쿠키 인증용 CSRF 방어: SameSite=Lax 쿠키 + 상태 변경 요청의 Origin 검사.
-
-브라우저는 교차 출처 POST에 항상 Origin을 붙인다. 다음 중 하나면 통과시킨다.
-- 같은 출처: Origin의 host:port가 요청의 Host 헤더와 같다
-  (프론트 개발 서버가 Host를 그대로 넘기므로 localhost든 LAN IP든 같은 주소로 접속하면 맞는다)
-- 허용 목록(FH_ALLOWED_ORIGINS)에 있는 Origin
-Origin·Referer가 모두 없는 요청(서버 간 호출, 테스트 도구)은 쿠키를 자동으로 싣는
-브라우저 요청이 아니므로 통과시킨다.
-"""
+"""Validate the source of browser requests that change state."""
 
 from urllib.parse import urlsplit
 
@@ -18,18 +10,31 @@ from app.core.config import get_settings
 from app.core.errors import error_body
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+LOCAL_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
 
 
-def _origin_of(url: str) -> str:
-    parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.netloc}"
-
-
-def is_allowed_origin(source: str, host: str | None) -> bool:
-    if source in get_settings().allowed_origins:
-        return True
-    netloc = urlsplit(source).netloc.lower()
-    return bool(host) and netloc == (host or "").lower()
+def is_allowed_origin(source: str, host: str | None, scheme: str, *, referer: bool = False) -> bool:
+    try:
+        parts = urlsplit(source)
+    except ValueError:
+        return False
+    if (
+        parts.scheme not in {"http", "https"}
+        or parts.scheme != scheme
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+    ):
+        return False
+    if not referer and (parts.path or parts.query or parts.fragment):
+        return False
+    origin = f"{parts.scheme}://{parts.netloc.lower()}"
+    settings = get_settings()
+    return (
+        parts.netloc.lower() == (host or "").lower()
+        or origin in settings.allowed_origins
+        or (settings.environment in ("local", "test") and origin in LOCAL_ORIGINS)
+    )
 
 
 class OriginCheckMiddleware(BaseHTTPMiddleware):
@@ -37,8 +42,17 @@ class OriginCheckMiddleware(BaseHTTPMiddleware):
         if request.method not in SAFE_METHODS:
             origin = request.headers.get("origin")
             referer = request.headers.get("referer")
-            source = origin or (_origin_of(referer) if referer else None)
-            if source is not None and not is_allowed_origin(source, request.headers.get("host")):
+            fetch_site = request.headers.get("sec-fetch-site")
+            browser = fetch_site is not None or request.headers.get("user-agent", "").startswith("Mozilla/")
+            has_cookie = get_settings().session_cookie_name in request.cookies
+            # The reverse proxy supplies the public scheme when it terminates TLS.
+            scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
+            source = origin if origin is not None else referer
+            untrusted = (
+                source is not None
+                and not is_allowed_origin(source, request.headers.get("host"), scheme, referer=origin is None)
+            )
+            if fetch_site == "cross-site" or untrusted or (source is None and browser and has_cookie):
                 return JSONResponse(
                     error_body("csrf_rejected", "request origin is not allowed"), status_code=403
                 )

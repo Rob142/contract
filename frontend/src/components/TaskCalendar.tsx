@@ -6,6 +6,7 @@ export type CalendarEntry = {
   id: string
   title: string
   dueDate: string
+  time?: string
   endsOn?: string
   subtitle?: string
   status?: 'todo' | 'doing' | 'done'
@@ -23,6 +24,8 @@ export function TaskCalendar({
   onAdd,
   onDateSelect,
   loading = false,
+  showCount = true,
+  emptyMessage,
   entryLabel = '작업',
 }: {
   month: string
@@ -34,6 +37,8 @@ export function TaskCalendar({
   onDateSelect?: (date: string) => void
   entryLabel?: string
   loading?: boolean
+  showCount?: boolean
+  emptyMessage?: string
 }) {
   const id = useId()
   const cells = monthCells(month)
@@ -77,11 +82,11 @@ export function TaskCalendar({
           </button>
         </div>
       </div>
-      <p className="field-hint" role="status">
+      {(loading || showCount) && <p className="field-hint" role="status">
         {loading
           ? '일정을 불러오는 중이에요.'
-          : `이 달의 ${entryLabel} ${count}개 · 항목을 누르면 상세를 확인할 수 있어요.`}
-      </p>
+          : count === 0 && emptyMessage ? emptyMessage : `이 달의 ${entryLabel} ${count}건`}
+      </p>}
       <div className="calendar-scroll" tabIndex={0} role="region" aria-label={`${label} 마감 일정 달력`}>
         <table className="calendar-table" aria-labelledby={id}>
           <caption className="calendar-caption">날짜별 {entryLabel}</caption>
@@ -120,6 +125,7 @@ export function TaskCalendar({
                           const text = (
                             <>
                               <span className="calendar-event-title">{entry.title}</span>
+                              {entry.time && <span className="calendar-event-subtitle">{entry.time}</span>}
                               {entry.subtitle && <span className="calendar-event-subtitle">{entry.subtitle}</span>}
                               <span className="calendar-event-state">
                                 {entry.status ? STATUS[entry.status] : '마감'}
@@ -128,7 +134,7 @@ export function TaskCalendar({
                             </>
                           )
                           const className = `calendar-event${entry.status === 'done' ? ' is-complete' : overdue ? ' is-overdue' : ''}`
-                          const accessibleName = `${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''} · ${entry.dueDate}${entry.endsOn && entry.endsOn !== entry.dueDate ? `부터 ${entry.endsOn}까지` : '까지'}${entry.status ? ` · ${STATUS[entry.status]}` : ''}`
+                          const accessibleName = `${entry.title}${entry.time ? ` · ${entry.time}` : ''}${entry.subtitle ? ` · ${entry.subtitle}` : ''} · ${entry.dueDate}${entry.endsOn && entry.endsOn !== entry.dueDate ? `부터 ${entry.endsOn}까지` : '까지'}${entry.status ? ` · ${STATUS[entry.status]}` : ''}`
                           return (
                             <li key={entry.id}>
                               {entry.href ? (

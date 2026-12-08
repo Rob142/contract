@@ -132,6 +132,7 @@ def test_authenticated_client_submits_one_revision_for_multiple_image_pins(clien
     assert f.post(P + f"/projects/{pid}/drafts/{aid}/pins", json=body, headers=headers).status_code == 404
     submitted = a.post(P + f"/projects/{pid}/drafts/{aid}/pins", json=body, headers=headers)
     assert submitted.status_code == 201, submitted.text
+    assert submitted.json()["task_id"] is None and submitted.json()["round_no"] == 1
     repeated = a.post(P + f"/projects/{pid}/drafts/{aid}/pins", json=body, headers=headers)
     assert repeated.status_code == 201 and repeated.json()["id"] == submitted.json()["id"]
     pins = f.get(P + f"/projects/{pid}/drafts").json()["drafts"][0]["pins"]

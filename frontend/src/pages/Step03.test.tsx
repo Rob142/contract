@@ -99,6 +99,20 @@ afterEach(async () => {
 })
 
 describe('직군 없이 회원가입', () => {
+  it('opens each consent document without submitting or changing the selected consent', async () => {
+    await render('/register', <RegisterPage />)
+    const terms = control('[필수] 이용약관 동의', 'input') as HTMLInputElement
+    const privacy = control('[필수] 개인정보 수집·이용 동의', 'input') as HTMLInputElement
+    await act(async () => control('이용약관 보기', 'button').click())
+    expect(host.querySelector('dialog[open] h2')?.textContent).toBe('이용약관')
+    await act(async () => host.querySelector<HTMLButtonElement>('dialog button[aria-label="닫기"]')?.click())
+    await act(async () => control('수집·이용 안내 보기', 'button').click())
+    expect(host.querySelector('dialog[open] h2')?.textContent).toBe('개인정보 수집·이용 안내')
+    expect(terms.checked).toBe(false)
+    expect(privacy.checked).toBe(false)
+    expect(postCalls()).toHaveLength(0)
+  })
+
   it.each([
     ['일을 받기 · 내 프리랜서 업무 시작', '/dashboard', false],
     ['나중에 선택', '/dashboard', false],
@@ -156,17 +170,66 @@ describe('첫 프로젝트 직군 선택', () => {
     await check(() => expect(host.querySelector('#project-job-type')).toBeInstanceOf(HTMLSelectElement))
     const jobSelect = host.querySelector<HTMLSelectElement>('#project-job-type')!
     const submit = control('확인하고 프로젝트 생성', 'button') as HTMLButtonElement
-    await act(async () => control('지급 조건을 확인했습니다', 'input').click())
+    await act(async () => control('청구 단계별 금액과 청구할 시점을 확인했습니다', 'input').click())
     expect(submit.disabled).toBe(false)
     await act(async () => choose('직업군', ''))
     expect(submit.disabled).toBe(true)
     expect(host.querySelector('.form-problems li')?.textContent).toBe(CREATION_JOB_TYPE_HINT)
     jobSelect.scrollIntoView = vi.fn()
     await act(async () => control('미확정 1건 남음', 'button').click())
-    expect(document.activeElement).toBe(jobSelect)
+    const jobTypeCombobox = host.querySelector('button[role="combobox"][aria-label="직업군 · 프로젝트 기본 양식"]')
+    expect(document.activeElement).toBe(jobTypeCombobox)
     await act(async () => choose('직업군', 'dev'))
     expect(host.querySelector('.form-problems')).toBeNull()
     expect(submit.disabled).toBe(false)
+  })
+
+  it('계약서 작업을 미리 채우고 확인 화면에 남긴 편집 작업만 저장한다', async () => {
+    const draft: ProjectDraft = {
+      contract_id: 'contract', contract_title: '웹 계약', version_no: 1, name: '웹사이트 제작',
+      client_id: null, job_type: 'design', start_date: null, due_date: null, contract_amount: '100000',
+      payment_terms_text: null, payment_terms: [{ stage: 'balance', label: '잔금', amount: '100000', requirement: null, seq: 1 }],
+      tasks: [
+        { title: '모바일 시안', label: '디자인', due_date: null },
+        { title: '반응형 웹 구현', label: '개발', due_date: null },
+      ],
+      linked_project_id: null,
+    }
+    qc.setQueryData(meKey, { job_type: 'design' })
+    qc.setQueryData(keys.clients, [{ id: 'unrelated', name: '다른 거래처' }, { id: 'client', name: '계약 거래처' }])
+    qc.setQueryData(keys.projectList('all'), { items: [] })
+    fetchMock.mockImplementation(async (url) => {
+      if (url === '/api/v1/contracts/contract/project-draft') return Response.json(draft)
+      if (url === '/api/v1/contracts/contract/project') return Response.json({ id: 'new-project' })
+      throw new Error(String(url))
+    })
+    await render('/contracts/contract/project', <Routes>
+      <Route path="/contracts/:contractId/project" element={<ContractProjectPage />} />
+      <Route path="/projects/:id" element={<p>생성 완료</p>} />
+    </Routes>)
+    await check(() => expect(host.querySelector('#project-client')).toBeInstanceOf(HTMLSelectElement))
+    const submit = control('확인하고 프로젝트 생성', 'button') as HTMLButtonElement
+    await act(async () => control('청구 단계별 금액과 청구할 시점을 확인했습니다', 'input').click())
+    expect(submit.disabled).toBe(true)
+    const taskFields = host.querySelectorAll<HTMLInputElement>('.edit-rows input[aria-label="작업명"]')
+    expect([...taskFields].map((field) => field.value)).toEqual(['모바일 시안', '반응형 웹 구현'])
+    await act(async () => {
+      choose('등록된 거래처', 'client')
+      taskFields[0]!.closest('li')?.querySelector<HTMLButtonElement>('button[aria-label="작업 삭제"]')?.click()
+    })
+    const taskTitle = host.querySelector<HTMLInputElement>('input[aria-label="작업명"]')!
+    expect(taskTitle.value).toBe('반응형 웹 구현')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(taskTitle, '반응형 웹 구현 및 확인')
+      taskTitle.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => submit.click())
+    await check(() => expect(host.querySelector('output')?.dataset.location).toBe('/projects/new-project'))
+    const createRequest = postCalls().find(([url]) => url === '/api/v1/contracts/contract/project')
+    expect(JSON.parse(String(createRequest?.[1]?.body))).toMatchObject({
+      client_id: 'client',
+      tasks: [{ title: '반응형 웹 구현 및 확인', label: '개발', due_date: null }],
+    })
   })
 
   it.each([false, true])('기본 직군 저장 선택 %s에 맞춰 생성 후 PATCH를 보낸다', async (remember) => {
@@ -183,7 +246,7 @@ describe('첫 프로젝트 직군 선택', () => {
     </Routes>)
     const checkbox = control('이 직군을 내 기본 직군으로도 저장', 'input') as HTMLInputElement
     expect(checkbox.checked).toBe(false)
-    expect(host.textContent).toContain('이 프로젝트의 업무 종류를 선택해 주세요')
+    expect(host.textContent).toContain('이 프로젝트의 직군을 선택해 주세요')
     await act(async () => {
       input('프로젝트명', '첫 프로젝트')
       input('거래처 이름', '거래처')
@@ -201,6 +264,31 @@ describe('첫 프로젝트 직군 선택', () => {
       : [['/api/v1/projects', 'POST']])
     expect(JSON.parse(String(postCalls()[0]?.[1]?.body))).toMatchObject({ job_type: 'design' })
     if (remember) expect(JSON.parse(String(postCalls()[1]?.[1]?.body))).toEqual({ job_type: 'design' })
+  })
+
+  it('수정 횟수를 정하지 않아도 프로젝트를 만들 수 있다', async () => {
+    qc.setQueryData(keys.clients, [])
+    qc.setQueryData(meKey, { job_type: 'design' })
+    fetchMock.mockImplementation(async (url, request) => {
+      if (request?.method === 'POST') return Response.json({ id: 'new-project' })
+      if (url === '/api/v1/clients') return Response.json([])
+      throw new Error(String(url))
+    })
+    await render('/projects', <Routes>
+      <Route path="/projects" element={<NewProjectDialog defaultJobType="design" onClose={() => {}} />} />
+      <Route path="/projects/:id" element={<p>생성 완료</p>} />
+    </Routes>)
+    expect(host.textContent).toContain('계약 조건과 작업 세부 사항')
+    expect(host.querySelector('input[name="revision-policy"]:checked')).toHaveProperty('value', 'unspecified')
+    await act(async () => {
+      input('프로젝트명', '첫 프로젝트')
+      input('거래처 이름', '거래처')
+      control('프로젝트 만들기', 'button').click()
+    })
+    await check(() => expect(postCalls()).toHaveLength(1))
+    expect(JSON.parse(String(postCalls()[0]?.[1]?.body))).toMatchObject({
+      revision_policy: 'unspecified', included_revisions: null, use_template: false,
+    })
   })
 })
 
@@ -245,10 +333,10 @@ describe('공유 일정 변경과 연결 기한', () => {
     await act(async () => control('변경 제안', 'button').click())
     const obligationInput = host.querySelector<HTMLSelectElement>('[name=source_obligation_id]')!
     expect(obligationInput.value).toBe(obligation.id)
-    expect([...obligationInput.options].find((option) => option.value === 'task')?.text).toBe('작업에 연결된 의무 사용')
+    expect([...obligationInput.options].find((option) => option.value === 'task')?.text).toBe('작업에 연결된 항목 사용')
     await act(async () => {
       choose('연결할 원본 작업', task)
-      if (choice) choose('연결 의무', choice)
+      if (choice) choose('연결 계약 항목', choice)
     })
     if (task !== 'task' && !choice) expect(obligationInput.value).toBe('task')
     await act(async () => control('변경 제안 보내기', 'button').click())
@@ -298,11 +386,10 @@ describe('공유 일정 변경과 연결 기한', () => {
     })
     await render('/client/projects/project?tab=schedule', <ClientProjectView id="project" />)
     const verifyDetails = (element: ParentNode & Node) => {
-      expect(element.textContent).toMatch(/기존 확정 시간.*2026\. 12\. 18\..*10:00.*11:00.*→.*제안 시간.*2026\. 12\. 23\..*12:00.*13:00/)
+      expect(element.textContent).toMatch(/기존 확정 시간.*2026\. 12\. 18\..*10:00.*11:00.*제안 시간.*2026\. 12\. 23\..*12:00.*13:00/)
       expect(element.textContent).toContain('발표 자료 작업 · 현재 기한 2026-12-18')
       expect(element.textContent).toContain('최종 원본 제출 · 현재 기한 2026-12-19')
       expect(element.textContent).toContain('수락 시 반영 예정 기한 2026-12-23')
-      expect(element.textContent).toContain('일정 수락만으로는 계약 금액이 바뀌지 않습니다.')
     }
     verifyDetails(host.querySelector('article')!)
     await act(async () => control('제안 확인', 'button').click())

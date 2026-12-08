@@ -1,9 +1,9 @@
 import { useUpdateMe, type JobType } from '../api/auth'
 import { JOB_TYPE_LABELS } from '../lib/format'
 
-export const CREATION_JOB_TYPE_HINT = '이 프로젝트의 업무 종류를 선택해 주세요'
+export const CREATION_JOB_TYPE_HINT = '이 프로젝트의 직군을 선택해 주세요'
 export const CREATION_JOB_TYPE_OPTIONS = [
-  { value: '', label: '업무 종류 선택' },
+  { value: '', label: '직군 선택' },
   ...Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label })),
 ]
 

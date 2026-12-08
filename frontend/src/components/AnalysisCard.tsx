@@ -3,37 +3,26 @@ import { Link } from 'react-router'
 
 import { useAnalysis, useLlmStatus, useRequestAnalysis } from '../api/analysis'
 import type { ContractDetail } from '../api/contracts'
+import { useAiCredits } from '../api/dealEngine'
 import { messageOf } from '../api/messages'
 import { JobTypeSelect } from './JobTypeSelect'
 
 const FAILURE_LABELS: Record<string, string> = {
-  llm_blocked: '모델이 이 문서의 분석을 거절했어요.',
+  llm_blocked: '공자 AI가 이 문서의 분석을 거절했어요.',
   llm_truncated: '분석 결과가 너무 길어 중간에 끊겼어요. 다시 시도해 주세요.',
-  llm_invalid_json: '모델 응답 형식이 올바르지 않았어요. 다시 시도해 주세요.',
-  llm_invalid_output: '모델 응답 형식이 올바르지 않았어요. 다시 시도해 주세요.',
-  llm_unavailable: '모델 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
-  llm_auth_failed: 'API 키가 거절됐어요. 설정의 AI 탭에서 API 키를 확인해 주세요.',
-  llm_not_configured: 'AI 모델 API 키가 설정되지 않았어요. 설정의 AI 탭에서 등록해 주세요.',
+  llm_invalid_json: '공자 AI 응답을 처리하지 못했어요. 다시 시도해 주세요.',
+  llm_invalid_output: '공자 AI 응답을 처리하지 못했어요. 다시 시도해 주세요.',
+  llm_unavailable: '공자 AI에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+  llm_auth_failed: '공자 AI 연결 인증에 실패했어요. 잠시 후 다시 시도해 주세요.',
+  llm_not_configured: '현재 공자 AI가 준비 중이에요. 관리자에게 문의해 주세요.',
+  insufficient_credits: 'AI 크레딧이 부족해요. 설정의 AI 크레딧 화면에서 잔여 크레딧을 확인해 주세요.',
   timeout: '분석 시간이 너무 오래 걸려 멈췄어요.',
-}
-
-const PROVIDER_LABELS: Record<string, string> = {
-  gemini: 'Google Gemini',
-  openai: 'OpenAI',
-  anthropic: 'Anthropic Claude',
-  litellm: 'LiteLLM',
-}
-
-function formatModelLabel(provider?: string | null, model?: string | null): string {
-  if (!provider && !model) return ''
-  if (provider === 'fake') return '시연용 모델 (외부 전송 없음)'
-  const pLabel = provider ? (PROVIDER_LABELS[provider] ?? provider) : ''
-  return [pLabel, model].filter(Boolean).join(' · ')
 }
 
 /** AI 계약 분석 설정 (상용 API 단일 모드 · 개인정보 자동 마스킹 후 전송 동의) */
 export function AnalysisCard({ contract }: { contract: ContractDetail }) {
   const llm = useLlmStatus()
+  const credits = useAiCredits()
   const view = useAnalysis(contract.id)
   const request = useRequestAnalysis(contract.id)
   const [consent, setConsent] = useState(false)
@@ -43,16 +32,21 @@ export function AnalysisCard({ contract }: { contract: ContractDetail }) {
   const done = view.data?.analysis
   const commercial = llm.data?.commercial
   const available = Boolean(commercial?.available)
-  const isFake = commercial?.provider === 'fake'
-  const canStart = available && consent && !running && !request.isPending
+  const isFake = available && commercial?.provider === 'fake'
+  const creditData = credits.isSuccess ? credits.data : undefined
+  const enoughCredits = creditData?.has_server_ai === true && creditData.balance >= 3
+  const canStart = available && (isFake || enoughCredits) && consent && !running && !request.isPending
 
   const start = (force: boolean) =>
-    request.mutate({
-      llm_mode: 'commercial',
-      job_type: contract.job_type,
-      consent_external: consent,
-      force,
-    })
+    request.mutate(
+      {
+        llm_mode: 'commercial',
+        job_type: contract.job_type,
+        consent_external: consent,
+        force,
+      },
+      { onSettled: () => void credits.refetch() },
+    )
 
   return (
     <section className="card" aria-labelledby="analysis-title">
@@ -78,25 +72,43 @@ export function AnalysisCard({ contract }: { contract: ContractDetail }) {
           <JobTypeSelect contract={contract} label="검토 직업군" />
 
           <div className="analysis-model-status">
-            <span className="muted small">연결된 AI 모델</span>
-            {available ? (
-              <strong>{formatModelLabel(commercial?.provider, commercial?.model) || 'AI API 연결됨'}</strong>
+            {isFake ? (
+              <strong>공자 체험 모드 (외부 전송 없음)</strong>
+            ) : llm.isError || credits.isError ? (
+              <div role="alert" className="stack-sm">
+                <span>{llm.isError ? '공자 AI 연결 상태를 확인하지 못했어요.' : '크레딧 잔액을 불러오지 못했어요'}</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    if (llm.isError) void llm.refetch()
+                    if (credits.isError) void credits.refetch()
+                  }}
+                >
+                  다시 확인
+                </button>
+              </div>
+            ) : llm.isPending || credits.isPending ? (
+              <span role="status">잔액 확인 중…</span>
+            ) : available && creditData?.has_server_ai ? (
+              enoughCredits ? <strong>공자 AI · 3크레딧</strong> : (
+                <p className="field-error small" role="status">
+                  계약 검토에 3크레딧이 필요해요 (현재 {creditData.balance}크레딧 남음)
+                </p>
+              )
             ) : (
               <span className="field-error small">
-                API 키가 등록되지 않았어요.{' '}
+                서비스 AI가 연결되어 있지 않아요.{' '}
                 <Link to="/settings#ai" className="link-strong">
-                  설정 → AI 설정
+                  AI 크레딧 확인
                 </Link>
-                에서 모델과 키를 등록해 주세요.
               </span>
             )}
           </div>
 
           <div className="notice">
             <p>
-              확인한 계약서 텍스트가{' '}
-              {isFake ? '분석 모델' : (PROVIDER_LABELS[commercial?.provider ?? ''] ?? commercial?.model ?? 'AI 모델')}로
-              전송돼요. 이메일·전화번호·계좌번호는 전송 전 자동으로 가려집니다.
+              계약서 내용이 공자 AI로 전송돼요. 이메일·전화번호·계좌번호는 전송 전 자동으로 가려져요.
             </p>
           </div>
 

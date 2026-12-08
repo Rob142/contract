@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 
+import { CustomSelect } from '@/components/ui/custom-select'
 import {
   useAiDrafts,
   useApplyAiDraft,
@@ -403,8 +404,8 @@ export function DealEnginePanel({
               }}
             >
               <div className="de-form-row">
-                <select
-                  className="input"
+                <CustomSelect
+                  size="sm"
                   aria-label="의무 종류"
                   value={obKind}
                   onChange={(e) => setObKind(e.target.value as 'deliverable' | 'material' | 'session' | 'handover')}
@@ -413,7 +414,7 @@ export function DealEnginePanel({
                   <option value="material">사전 자료</option>
                   <option value="session">세션·강의</option>
                   <option value="handover">인수인계</option>
-                </select>
+                </CustomSelect>
                 <input
                   className="input"
                   placeholder="의무 제목 (예: 메인 화면 최종 빌드)"
@@ -748,8 +749,8 @@ export function DealEnginePanel({
               }}
             >
               <div className="de-form-row">
-                <select
-                  className="input"
+                <CustomSelect
+                  size="sm"
                   aria-label="충돌 대상 청구 항목"
                   value={conflictEntId || d.entitlements[0]?.id || ''}
                   onChange={(e) => setConflictEntId(e.target.value)}
@@ -759,7 +760,7 @@ export function DealEnginePanel({
                       #{ent.seq} {ent.label} ({formatWon(ent.amount)})
                     </option>
                   ))}
-                </select>
+                </CustomSelect>
                 <input
                   className="input"
                   placeholder="외부 문서 번호 (예: 발주서 PO-2026-01)"
@@ -1275,7 +1276,7 @@ export function DealEnginePanel({
                     </div>
                     <strong>{dr.summary}</strong>
                     <div className="row muted small">
-                      <span>모델 {dr.model_id ?? '미제공'}</span>
+                      <span>{dr.mode === 'llm' ? '공자 AI 초안' : '공자 기본 초안'}</span>
                       {(dr.input_tokens != null || dr.output_tokens != null) && (
                         <span>입력 {dr.input_tokens?.toLocaleString('ko-KR') ?? '—'} · 출력 {dr.output_tokens?.toLocaleString('ko-KR') ?? '—'} 토큰</span>
                       )}

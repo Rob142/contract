@@ -1270,6 +1270,7 @@ function renderBlock(block, width) {
           addChild(card, top);
           addChild(card, makeText(c.title, { size: 15, weight: 700, width: cardW - 36 }));
           addChild(card, makeText(c.client, { size: 12, color: C.onSurfaceVariant, width: cardW - 36 }));
+          if (typeof c.photoCount === 'number') addChild(card, makeText('업로드한 사진 ' + c.photoCount + '/5장' + (c.photoCount < 5 ? ' · 공개 전' : ' · 공개 기준 충족'), { size: 11, color: C.onSurfaceVariant, width: cardW - 36 }));
           const meta = makeAutoFrame('Meta', { dir: 'HORIZONTAL', width: cardW - 36, justify: 'SPACE_BETWEEN' });
           addChild(meta, makeText(c.amount, { size: 13, weight: 600, mono: true }));
           addChild(meta, makeText(c.due, { size: 12, mono: true, color: C.onSurfaceVariant }));
@@ -1382,6 +1383,16 @@ function renderBlock(block, width) {
       addChild(card, makeText(block.projectTitle, { size: 24, weight: 700 }));
       addChild(card, makeText(block.freelancer + ' · ' + block.period, { size: 13, color: C.onSurfaceVariant }));
       addChild(card, makeText(block.summary, { size: 14, width: width - 56 }));
+      addChild(card, makeText('작업 사진 ' + block.photos.length + '장', { size: 14, weight: 700 }));
+      const photoGap = 8;
+      const photoWidth = Math.floor((width - 56 - photoGap * 4) / 5);
+      const photoRow = makeAutoFrame('PortfolioPhotos', { dir: 'HORIZONTAL', gap: photoGap, width: width - 56 });
+      for (const [index, photo] of block.photos.entries()) {
+        const tile = makeAutoFrame('Photo/' + (index + 1), { dir: 'VERTICAL', width: photoWidth, height: 104, p: 8, bg: C.surfaceContainerHigh, border: C.outlineVariant, radius: 8, fixedHeight: true, justify: 'MAX' });
+        addChild(tile, makeText(photo, { size: 10, color: C.onSurfaceVariant, width: photoWidth - 16 }));
+        addChild(photoRow, tile);
+      }
+      addChild(card, photoRow, true);
       const delRow = makeAutoFrame('Deliverables', { dir: 'HORIZONTAL', gap: 8 });
       for (const d of block.deliverables) addChild(delRow, makeBadge(d, 'info'));
       addChild(card, delRow);

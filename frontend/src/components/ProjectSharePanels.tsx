@@ -1,3 +1,4 @@
+import { CustomSelect } from '@/components/ui/custom-select'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ImagePlus } from 'lucide-react'
 
@@ -28,15 +29,18 @@ import {
   useViewEvents,
   type AttachmentKind,
 } from '../api/sharing'
+import { copyTextToClipboard } from '../lib/clipboard'
 import { formatWon } from '../lib/format'
 import { compressShots } from '../lib/shots'
 import { eulReul, withIGa } from '../lib/korean'
 import { PinnedImage } from './PinnedImage'
+import { AttachmentPhotoLink } from './ImageLightbox'
 import { PhotoPreviewGallery } from './PhotoPreviewGallery'
 import { EmptyState, LoadError, Loading } from './ui'
 import { resizePhotoPreview } from '../lib/imageResize'
 import { showToast } from '../lib/toast'
 import { TextField } from './Field'
+import { Button } from './ui/button'
 
 const stamp = (iso: string) => {
   const d = new Date(iso)
@@ -60,24 +64,9 @@ export function ShareCard({ projectId }: { projectId: string }) {
 
   const copy = async () => {
     if (!url) return
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url)
-      } else {
-        const el = document.createElement('textarea')
-        el.value = url
-        el.style.position = 'fixed'
-        el.style.opacity = '0'
-        document.body.appendChild(el)
-        el.select()
-        document.execCommand('copy')
-        document.body.removeChild(el)
-      }
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 3000)
-    } catch {
-      setCopied(false)
-    }
+    const copied = await copyTextToClipboard(url)
+    setCopied(copied)
+    if (copied) window.setTimeout(() => setCopied(false), 3000)
   }
   const make = (kind: 'create' | 'regenerate') =>
     actions[kind].mutate(undefined, {
@@ -112,18 +101,11 @@ export function ShareCard({ projectId }: { projectId: string }) {
       ) : (
         <div className="stack-sm">
           {url ? (
-            <div className="stack-xs">
-              <div className="inline-add">
-                <input className="input" readOnly value={url} aria-label="공유 링크" onFocus={(e) => e.currentTarget.select()} />
-                <button type="button" className={copied ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => void copy()}>
-                  {copied ? '✓ 복사했어요' : '링크 복사'}
-                </button>
-              </div>
-              {copied && (
-                <p className="small" role="status" style={{ color: 'var(--color-primary-text)', fontWeight: 600, margin: 0 }}>
-                  ✓ 클립보드에 공유 링크를 복사했어요.
-                </p>
-              )}
+            <div className="inline-add">
+              <input className="input" readOnly value={url} aria-label="공유 링크" onFocus={(e) => e.currentTarget.select()} />
+              <button type="button" className={copied ? 'btn btn-primary' : 'btn btn-secondary'} onClick={() => void copy()}>
+                {copied ? '✓ 복사했어요' : '링크 복사'}
+              </button>
             </div>
           ) : (
             <p className="muted small">보안을 위해 링크 주소는 만들 때 한 번만 보여 줘요. 잃어버렸다면 다시 발급해 주세요.</p>
@@ -260,13 +242,13 @@ export function FeedbackCard({ projectId, tasks }: { projectId: string; tasks: T
       )}
       {tasks.length > 0 && (
         <form className="inline-add" onSubmit={submit}>
-          <select className="input" value={taskId || tasks[0]?.id} onChange={(e) => setTaskId(e.target.value)} aria-label="단계">
+          <CustomSelect triggerClassName="input" value={taskId || tasks[0]?.id} onChange={(e) => setTaskId(e.target.value)} aria-label="단계">
             {tasks.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.title}
               </option>
             ))}
-          </select>
+          </CustomSelect>
           <input
             className="input"
             value={body}
@@ -304,6 +286,7 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
   const [proposing, setProposing] = useState<string | null>(null)
   const [proposal, setProposal] = useState({ title: '추가 수정 변경 합의', amount: '', days: '0' })
   const [proposedIds, setProposedIds] = useState<Record<string, boolean>>({})
+  const [selectedPending, setSelectedPending] = useState<string[]>([])
 
   if (state.isPending) return <Loading />
   if (state.isError) {
@@ -311,7 +294,7 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
       <section className="card" aria-labelledby="revision-title">
         <div className="card-head">
           <h2 id="revision-title" className="card-title">
-            수정 요청 카운터
+            수정 의견
           </h2>
         </div>
         <LoadError error={state.error} onRetry={() => void state.refetch()} />
@@ -319,17 +302,26 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
     )
   }
   const { counter, requests, quotes } = state.data
+  const pendingSelected = selectedPending.filter((id) =>
+    requests.some((request) => request.id === id && request.round_no == null && !request.excluded_at),
+  )
 
   return (
     <section className="card" aria-labelledby="revision-title">
       <div className="card-head">
         <h2 id="revision-title" className="card-title">
-          수정 요청 카운터
+          수정 의견
         </h2>
-        <span className={counter.remaining === 0 ? 'badge badge-red' : 'badge badge-gray'}>
-          {included === null ? `${counter.used}회 요청 · 포함 횟수 미설정` : `${counter.used} / ${included}회`}
+        <span className={included !== null && counter.used > included ? 'badge badge-red' : 'badge badge-gray'}>
+          {included === null ? `${counter.used}차 정리됨` : `확정 ${counter.used} / 포함 ${included}회`}
         </span>
       </div>
+      {requests.some((request) => request.round_no == null && !request.excluded_at) && <div className="revision-group-actions">
+        <p className="muted small">같은 결과물에 대한 의견을 선택해 한 차례 수정으로 묶으세요. 오류나 새 작업은 별도로 판단할 수 있습니다.</p>
+        <Button size="sm" disabled={pendingSelected.length === 0 || actions.group.isPending} onClick={() => actions.group.mutate(pendingSelected, { onSuccess: () => setSelectedPending([]) })}>
+          {pendingSelected.length}건을 한 차례 수정으로 묶기
+        </Button>
+      </div>}
       {requests.length === 0 ? (
         <EmptyState title="수정 요청이 아직 없어요." />
       ) : (
@@ -337,7 +329,11 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
           {requests.map((r) => (
             <li key={r.id}>
               <div>
-                <strong>{r.seq}회차</strong> · {r.requester_name} <span className="muted small">{stamp(r.created_at)}</span>{' '}
+                {r.round_no == null && !r.excluded_at && <label className="revision-pending-checkbox">
+                  <input type="checkbox" aria-label={`${r.seq}번 의견 선택`} checked={selectedPending.includes(r.id)} onChange={(e) => setSelectedPending((current) => e.target.checked ? [...current, r.id] : current.filter((id) => id !== r.id))} />
+                  <span>수정 회차에 묶기</span>
+                </label>}
+                <strong>{r.round_no == null ? `${r.seq}번 의견` : `${r.round_no}차 수정`}</strong> · {r.requester_name} <span className="muted small">{stamp(r.created_at)}</span>{' '}
                 {r.over_limit && <span className="badge badge-red">포함 횟수 초과</span>}{' '}
                 {r.excluded_at && (
                   <>
@@ -489,9 +485,9 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
           </ul>
         </>
       )}
-      {errorText(actions.exclude.error ?? actions.quote.error ?? proposeChange.error) && (
+      {errorText(actions.group.error ?? actions.exclude.error ?? actions.quote.error ?? proposeChange.error) && (
         <p className="field-error" role="alert">
-          {errorText(actions.exclude.error ?? actions.quote.error ?? proposeChange.error)}
+          {errorText(actions.group.error ?? actions.exclude.error ?? actions.quote.error ?? proposeChange.error)}
         </p>
       )}
     </section>
@@ -525,6 +521,8 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
   const [amount, setAmount] = useState('')
   const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')
+  const [memo, setMemo] = useState('')
+  const hasPhotoCaption = kind === 'deliverable' || kind === 'draft'
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
   const [linkError, setLinkError] = useState<string | null>(null)
@@ -533,6 +531,7 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
   const resetForm = () => {
     setTitle('')
     setUrl('')
+    setMemo('')
     setTaskId('')
     setDocType('')
     setIssuedOn('')
@@ -555,6 +554,7 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
     const form = new FormData()
     form.append('file', file)
     form.append('kind', kind)
+    if (hasPhotoCaption && memo.trim()) form.append('memo', memo.trim())
     if (title.trim()) form.append('title', title.trim())
     if (taskId) form.append('task_id', taskId)
     if (kind === 'evidence') {
@@ -603,57 +603,62 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
         <EmptyState title="올린 자료가 없어요." />
       ) : (
         <ul className="attach-list">
-          {(list.data ?? []).map((a) => (
-            <li key={a.id} className="attach-item">
-              <div className="attach-main">
-                <span className={KIND_BADGE[a.kind]}>
-                  {KIND_LABEL[a.kind]}
-                </span>
-                <div className="attach-info">
-                  {a.url ? (
-                    <a href={a.url} target="_blank" rel="noopener noreferrer" className="attach-link">
-                      {a.title} ↗
-                    </a>
+          {(list.data ?? []).map((a) => {
+            const fileUrl = `/api/v1/attachments/${a.id}/file`
+            return (
+              <li key={a.id} className="attach-item">
+                <div className="attach-main">
+                  <span className={KIND_BADGE[a.kind]}>
+                    {KIND_LABEL[a.kind]}
+                  </span>
+                  <div className="attach-info">
+                    <AttachmentPhotoLink attachment={a} caption={a.memo ?? undefined} fileUrl={`${fileUrl}?download=true`} previewUrl={fileUrl} className="attach-link">
+                      {a.url ? (
+                        <a href={a.url} target="_blank" rel="noopener noreferrer" className="attach-link">
+                          {a.title} ↗
+                        </a>
+                      ) : (
+                        <a href={`${fileUrl}?download=true`} className="attach-link">
+                          {a.title}
+                        </a>
+                      )}
+                    </AttachmentPhotoLink>
+                    {(a.task_id || a.amount) && (
+                      <span className="muted small">
+                        {a.task_id ? tasks.find((t) => t.id === a.task_id)?.title : ''}
+                        {a.task_id && a.amount ? ' · ' : ''}
+                        {a.amount ? formatWon(a.amount) : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="attach-actions">
+                  {confirmDelete === a.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-danger-text btn-sm"
+                        disabled={actions.remove.isPending}
+                        onClick={() => {
+                          clearErrors()
+                          actions.remove.mutate(a.id, { onSettled: () => setConfirmDelete(null) })
+                        }}
+                      >
+                        정말 삭제
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmDelete(null)}>
+                        취소
+                      </button>
+                    </>
                   ) : (
-                    <a href={`/api/v1/attachments/${a.id}/file?download=true`} className="attach-link">
-                      {a.title}
-                    </a>
-                  )}
-                  {(a.task_id || a.amount) && (
-                    <span className="muted small">
-                      {a.task_id ? tasks.find((t) => t.id === a.task_id)?.title : ''}
-                      {a.task_id && a.amount ? ' · ' : ''}
-                      {a.amount ? formatWon(a.amount) : ''}
-                    </span>
+                    <button type="button" className="link-button small" onClick={() => setConfirmDelete(a.id)}>
+                      삭제
+                    </button>
                   )}
                 </div>
-              </div>
-              <div className="attach-actions">
-                {confirmDelete === a.id ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-danger-text btn-sm"
-                      disabled={actions.remove.isPending}
-                      onClick={() => {
-                        clearErrors()
-                        actions.remove.mutate(a.id, { onSettled: () => setConfirmDelete(null) })
-                      }}
-                    >
-                      정말 삭제
-                    </button>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmDelete(null)}>
-                      취소
-                    </button>
-                  </>
-                ) : (
-                  <button type="button" className="link-button small" onClick={() => setConfirmDelete(a.id)}>
-                    삭제
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ul>
       )}
 
@@ -691,14 +696,14 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
             <label className="field-label" htmlFor="attach-task-select">
               연결할 단계 (선택)
             </label>
-            <select id="attach-task-select" className="input" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+            <CustomSelect id="attach-task-select" triggerClassName="input" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
               <option value="">단계 선택 안 함</option>
               {tasks.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.title}
                 </option>
               ))}
-            </select>
+            </CustomSelect>
           </div>
           {kind === 'evidence' && (
             <>
@@ -706,14 +711,14 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
                 <label className="field-label" htmlFor="attach-doctype">
                   증빙 종류
                 </label>
-                <select id="attach-doctype" className="input" value={docType} onChange={(e) => setDocType(e.target.value)}>
+                <CustomSelect id="attach-doctype" triggerClassName="input" value={docType} onChange={(e) => setDocType(e.target.value)}>
                   <option value="">선택 안 함</option>
                   {DOC_TYPES.map(([v, l]) => (
                     <option key={v} value={v}>
                       {l}
                     </option>
                   ))}
-                </select>
+                </CustomSelect>
               </div>
               <TextField label="발행일" type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} />
               <div className="field span-2">
@@ -733,6 +738,12 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
           )}
         </div>
 
+        {hasPhotoCaption && (
+          <label className="field">
+            <span className="field-label">사진 설명(캡션)</span>
+            <input className="input" value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={300} />
+          </label>
+        )}
         <div className="attach-upload-row">
           <input
             ref={fileRef}
@@ -841,12 +852,10 @@ export function SelectionCard({ projectId }: { projectId: string }) {
   const history = state.data.history ?? []
   const copy = async () => {
     if (!current) return
-    try {
-      await navigator.clipboard.writeText(current.files?.length ? current.files.map((file) => `${file.source}/${file.filename}`).join('\n') : current.numbers.join(', '))
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
+    const text = current.files?.length
+      ? current.files.map((file) => `${file.source}/${file.filename}`).join('\n')
+      : current.numbers.join(', ')
+    setCopied(await copyTextToClipboard(text))
   }
   const savedUnit = engine.data?.scope_versions[0]?.rate_plan?.extra_shot_unit_price
   const savedUnitStr = savedUnit !== undefined && savedUnit !== null ? String(savedUnit).replace(/\D/g, '') : ''
@@ -894,10 +903,10 @@ export function SelectionCard({ projectId }: { projectId: string }) {
         <div className="photo-dropzone-copy">
           <strong className="pf-badge-icon">
             <ImagePlus size={15} strokeWidth={2} aria-hidden="true" />
-            <span>셀렉용 미리보기 사진 올리기 (자동 경량화)</span>
+            <span>셀렉용 미리보기 사진 올리기</span>
           </strong>
           <p className="muted small" style={{ margin: 0 }}>
-            JPG·PNG·WebP를 끌어다 놓으면 브라우저에서 긴 변 600px로 자동 축소해 썸네일을 만들고 파일명을 카탈로그에 연결해요. RAW 원본은 기존 드라이브에 두세요.
+            JPG·PNG·WebP를 끌어다 놓으면 썸네일이 만들어지고 파일명이 목록에 연결돼요. RAW 원본은 따로 보관하세요.
           </p>
         </div>
         <div className="photo-dropzone-controls">
@@ -939,14 +948,13 @@ export function SelectionCard({ projectId }: { projectId: string }) {
 
       <div className="notice stack-xs">
         <div className="card-head" style={{ margin: 0 }}>
-          <h3 style={{ margin: 0, fontSize: '0.92rem' }}>실제 원본 파일 목록</h3>
+          <h3 style={{ margin: 0, fontSize: '0.92rem' }}>원본 파일 목록</h3>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCatalogEditing((editingNow) => !editingNow)}>
             {catalogEditing ? '목록 편집 닫기' : '텍스트 목록 직접 관리'}
           </button>
         </div>
         <p className="muted small" style={{ margin: 0 }}>
-          미리보기를 올리지 않은 파일도 텍스트 목록으로 등록해 대조할 수 있어요.
-          {sources.isPending ? ' 목록을 불러오는 중…' : ` (등록된 원본 ${sourceFiles.length}개)`}
+          {sources.isPending ? '목록을 불러오는 중…' : `등록된 파일 ${sourceFiles.length}개`}
         </p>
         {sources.error && <p className="field-error">{messageOf(sources.error)}</p>}
         {!sources.isPending && catalogEditing && (
@@ -989,7 +997,7 @@ export function SelectionCard({ projectId }: { projectId: string }) {
       {!current ? (
         <EmptyState title="아직 받은 셀렉이 없어요.">
           <p className="muted small">
-            원본 파일 목록을 등록한 뒤 공유 링크에서 고객이 파일 번호·이름을 대조해 셀렉을 보낼 수 있습니다. 사진 원본은 기존 저장소에 둘 수 있습니다.
+            파일 목록을 올리면 공유 링크에서 고객이 사진을 고를 수 있어요.
           </p>
         </EmptyState>
       ) : (
@@ -1077,7 +1085,7 @@ export function SelectionCard({ projectId }: { projectId: string }) {
               )}
               {overageProposed && (
                 <span className="muted small" role="status">
-                  초과 {over}컷 변경 합의안을 제안했어요. 고객이 수락하면 범위와 청구 권리에 자동 반영됩니다.
+                  초과 {over}컷 변경 합의안을 제안했어요. 고객이 수락하면 범위와 청구 항목에 자동 반영됩니다.
                 </span>
               )}
               {quoted && (
@@ -1143,18 +1151,16 @@ export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobT
         </h2>
         {choice && <span className="badge badge-green">선택: {choice.draft_title}</span>}
       </div>
-      {choice ? (
+      {choice && (
         <p className="muted small">
           {choice.chooser_name}님이 {stamp(choice.created_at)}에 <strong>{choice.draft_title}</strong>(으)로 진행을 선택했어요.
           {choice.note && ` 메모: ${choice.note}`} 이후 방향을 크게 바꾸는 요청은 범위 밖 작업으로 추가 견적을 안내할 수 있어요.
         </p>
-      ) : (
-        drafts.length > 0 && <p className="muted small">고객이 공유 페이지에서 시안을 고르면 여기에 기록돼요.</p>
       )}
       {drafts.length === 0 ? (
         <EmptyState title="올린 시안이 없어요.">
           <p className="muted small">
-            자료·증빙 탭에서 종류를 <strong>시안</strong>으로 골라 이미지를 올리면, 공유 페이지의 시안 보드에 나란히 보여요. 고객은 시안을 고르거나 이미지 위에 핀을 찍어 의견을 남길 수 있어요.
+            납품·검수 탭에서 종류를 <strong>시안</strong>으로 골라 이미지를 올리면 공유 페이지의 시안 보드에 표시돼요.
           </p>
         </EmptyState>
       ) : (

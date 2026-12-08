@@ -6,12 +6,13 @@ import time
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.analysis.llm import get_provider
+from app.analysis.llm import Mode, get_provider, provider_destination, provider_sends_externally
 from app.analysis.review import PROMPT_VERSION, Block, run_review
 from app.analysis.rules import RULES_VERSION, rules_for
 from app.core.config import Settings
 from app.db.models import AnalysisJob, AnalysisResult, ContractTextBlock, ContractVersion, User
 from app.db.session import get_sessionmaker
+from app.services.ai_credits import can_use_paid_ai
 from app.worker.extract_job import JobTimeoutError, PermanentJobError
 from app.worker.queue import ClaimedJob, finish_job, heartbeat, heartbeat_loop, lock_own_job
 
@@ -25,11 +26,20 @@ def run_analyze(db: Session, job: ClaimedJob, settings: Settings) -> None:
         raise PermanentJobError("contract_deleted", "the contract or its text was deleted")
 
     owner = db.get(User, row.owner_id)
-    mode = row.llm_mode or "commercial"
-    try:
-        provider = get_provider(mode, owner)  # type: ignore[arg-type]
-    except TypeError:
-        provider = get_provider(mode)  # type: ignore[arg-type]
+    mode: Mode = "local" if row.llm_mode == "local" else "commercial"
+    provider = get_provider(mode, owner)
+    destination = provider_destination(provider)
+    approved = (row.input or {}).get("approved_destination")
+    real_provider = provider.provider != "fake"
+    if (approved is not None or real_provider) and approved != destination:
+        raise PermanentJobError("llm_destination_changed", "the approved analysis destination has changed")
+    if real_provider and destination["mode"] != mode:
+        raise PermanentJobError("llm_destination_changed", "the resolved analysis mode has changed")
+    external = provider_sends_externally(provider)
+    if external and row.external_send_consented_at is None:
+        raise PermanentJobError("consent_required", "the analysis job has no external send consent")
+    if external and (owner is None or not can_use_paid_ai(owner)):
+        raise PermanentJobError("email_verification_required", "AI를 사용하려면 먼저 이메일을 인증해 주세요.")
     rules = rules_for(row.job_type or "design")
     blocks = [
         Block(b.block_key, b.page_no, b.text)
@@ -57,7 +67,8 @@ def run_analyze(db: Session, job: ClaimedJob, settings: Settings) -> None:
             row.job_type or "design",
             blocks,
             max_chunk_chars=settings.analysis_chunk_chars,
-            external=mode == "commercial" and provider.provider != "fake",
+            # A custom endpoint labeled local can also be hosted outside this machine.
+            external=real_provider,
             on_part=on_part,
         )
     if hb.error is not None:

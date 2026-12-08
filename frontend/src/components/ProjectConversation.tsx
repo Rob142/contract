@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../api/client'
-import { useQueryClient } from '@tanstack/react-query'
-import { cs, useCS, type ClientProject } from '../api/clientService'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { clientServiceKey, cs, type ClientProject } from '../api/clientService'
 import { ActionForm, Area, ErrorNotice, Input, State, str } from './ClientServiceUI'
+import { AttachmentPhotoLink } from './ImageLightbox'
 
 type Chat = {
   id: string
@@ -39,48 +40,75 @@ const CHAT_STATES: Record<string, string> = {
   declined: '거절됨',
   expired: '만료됨',
 }
+function mergeConversation(latest: Conversation, other?: Conversation): Conversation {
+  if (!other) return latest
+  const messages = new Map([...other.messages, ...latest.messages].map((message) => [message.id, message]))
+  return {
+    ...latest,
+    messages: [...messages.values()].sort((a, b) =>
+      Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id),
+    ),
+  }
+}
+
 export function ProjectConversation({ project }: { project: ClientProject }) {
   const path = `/projects/${project.id}/conversation`
-  const conversation = useCS<Conversation>(path)
+  const key = clientServiceKey(path)
   const qc = useQueryClient()
   const [connection, setConnection] = useState('연결 중')
   const [accessEnded, setAccessEnded] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [requestReset, setRequestReset] = useState(0)
   const [chatReset, setChatReset] = useState(0)
+  const conversation = useQuery({
+    queryKey: key,
+    enabled: !accessEnded,
+    retry: false,
+    refetchInterval: 10_000,
+    queryFn: async () => {
+      const before = qc.getQueryData<Conversation>(key)
+      const incoming = await cs<Conversation>('GET', path)
+      const latest = qc.getQueryData<Conversation>(key)
+      // A stream update during the request owns the current chat state.
+      return latest && latest !== before ? mergeConversation(latest, incoming) : mergeConversation(incoming, latest)
+    },
+  })
+  const refetch = conversation.refetch
   useEffect(() => {
+    const cacheKey = clientServiceKey(path)
     const source = new EventSource(`/api/v1/client-service${path}/events`)
+    let active = true
+    const end = () => {
+      active = false
+      source.close()
+      setAccessEnded(true)
+      qc.removeQueries({ queryKey: cacheKey })
+    }
     source.onopen = () => setConnection('실시간 연결됨')
     source.onmessage = (event) => {
+      if (!active) return
       try {
         const data = JSON.parse(event.data) as Conversation
-        qc.setQueryData(['client-service', path], data)
+        qc.setQueryData<Conversation>(cacheKey, (current) => mergeConversation(data, current))
         setConnection('실시간 연결됨')
       } catch {
         setConnection('메시지 갱신 오류 · 재연결 필요')
       }
     }
     source.onerror = () => {
+      if (!active) return
       setConnection('연결 끊김 · 재연결 중')
-      void cs<Conversation>('GET', path).catch((err) => {
-        setError(err)
-        if (err instanceof ApiError && [401, 404].includes(err.status)) {
-          source.close()
-          setAccessEnded(true)
-        }
+      void refetch({ cancelRefetch: false }).then(({ error: err }) => {
+        if (active && err instanceof ApiError && [401, 404].includes(err.status)) end()
       })
-    }
-    const end = () => {
-      source.close()
-      setAccessEnded(true)
-      qc.removeQueries({ queryKey: ['client-service', path] })
     }
     source.addEventListener('access-ended', end)
     return () => {
+      active = false
       source.removeEventListener('access-ended', end)
       source.close()
     }
-  }, [path, qc])
+  }, [path, qc, refetch])
   if (accessEnded)
     return (
       <p className="alert alert-error" role="alert">
@@ -88,7 +116,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
       </p>
     )
   if (conversation.isPending) return <p role="status">대화와 요청사항을 불러오는 중…</p>
-  if (conversation.error) return <ErrorNotice error={conversation.error} />
+  if (conversation.error && !conversation.data) return <ErrorNotice error={conversation.error} />
   const data = conversation.data
   if (!data) return null
   const chat = data.current
@@ -97,21 +125,22 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
   const send = async (body: string, session_id: string | null) => {
     setError(null)
     const value = await cs<Conversation>('POST', `/projects/${project.id}/messages`, { body, session_id })
-    qc.setQueryData(['client-service', path], value)
+    qc.setQueryData<Conversation>(key, (current) => mergeConversation(value, current))
   }
   return (
     <div className="cs-conversation">
       <p className="cs-note">
-        평소 메시지는 ‘요청사항’으로 남습니다. 한쪽이 대화를 요청하고 반대쪽이 수락해야 실시간 채팅이 열립니다.
-        메시지·채팅만으로 수정 횟수나 계약 조건이 바뀌지 않습니다.
+        평소 메시지는 요청사항으로 남습니다. 상대방이 수락하면 실시간 대화가 열립니다.
       </p>
       <ErrorNotice error={error} />
       <section className="cs-card">
         <div className="cs-section-head">
           <h3>실시간 대화</h3>
-          <span className="cs-connection" role="status">
-            {connection}
-          </span>
+          {(chat?.state === 'active' || connection.includes('오류') || connection.includes('끊김')) && (
+            <span className="cs-connection" role="status">
+              {connection}
+            </span>
+          )}
         </div>
         {!project.workspace_id && (
           <p className="cs-note">
@@ -121,7 +150,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
         )}
         {!chat && (
           <>
-            <p>현재 열린 실시간 채팅이 없습니다. 요청사항은 아래에서 언제든 남길 수 있습니다.</p>
+            <p>열린 실시간 대화가 없습니다.</p>
             {data.can_write && !!project.workspace_id && (
               <ActionForm
                 title="상대방에게 실시간 대화 요청"
@@ -130,7 +159,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
                   const result = await cs<Conversation>('POST', `/projects/${project.id}/chat-sessions`, {
                     body: String(form.get('topic') ?? '').trim(),
                   })
-                  qc.setQueryData(['client-service', path], result)
+                  qc.setQueryData<Conversation>(key, (current) => mergeConversation(result, current))
                 }}
               >
                 <Area label="대화 주제·가능한 시간" name="topic" required />
@@ -160,7 +189,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
                         cs('POST', `/projects/${project.id}/chat-sessions/${chat.id}`, { action: 'accept' })
                       }
                     >
-                      <small>담당 프리랜서와 프로젝트의 클라이언트 참여자가 대화합니다.</small>
+                      {null}
                     </ActionForm>
                     <ActionForm
                       title="대화 요청 거절"
@@ -169,7 +198,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
                         cs('POST', `/projects/${project.id}/chat-sessions/${chat.id}`, { action: 'decline' })
                       }
                     >
-                      <small>요청사항으로 협의를 이어갈 수 있습니다.</small>
+                      {null}
                     </ActionForm>
                   </>
                 ) : (
@@ -178,7 +207,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
                     label="요청 취소"
                     onSubmit={() => cs('POST', `/projects/${project.id}/chat-sessions/${chat.id}`, { action: 'close' })}
                   >
-                    <small>상대방의 수락을 기다리는 중입니다.</small>
+                    {null}
                   </ActionForm>
                 )}
               </div>
@@ -204,9 +233,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
                 }}
               >
                 <Area label="채팅 내용" name="body" required />
-                <small>
-                  Enter는 줄바꿈입니다. 전송 버튼으로 보내세요. 연결이 끊기면 전송 결과를 확인하고 다시 시도하세요.
-                </small>
+                <small>Enter는 줄바꿈입니다. 전송 버튼으로 보내세요.</small>
               </ActionForm>
             )}
             {data.can_write && (
@@ -215,7 +242,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
                 label="대화 종료"
                 onSubmit={() => cs('POST', `/projects/${project.id}/chat-sessions/${chat.id}`, { action: 'close' })}
               >
-                <small>어느 쪽이든 종료할 수 있습니다. 기록은 남고 이후 메시지는 요청사항으로 작성합니다.</small>
+                <small>종료 후에도 대화 기록은 남습니다.</small>
               </ActionForm>
             )}
           </>
@@ -242,10 +269,7 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
       </section>
       <section className="cs-card">
         <h3>요청사항</h3>
-        <p>
-          채팅 참여 여부와 관계없이 남겨 둘 업무 요청·자료 안내·질문입니다. 공식 수정 요청은 ‘결과물·검수’에서 별도로
-          취합해 제출하세요.
-        </p>
+        <p>업무 요청이나 질문을 남길 수 있습니다. 공식 수정 요청은 '납품·검수'에서 보내 주세요.</p>
         <MessageList project={project} messages={requests} />
         {data.can_write && (
           <ActionForm
@@ -267,23 +291,23 @@ export function ProjectConversation({ project }: { project: ClientProject }) {
         {project.deliveries
           .filter((d) => d.current)
           .flatMap((d) =>
-            d.payload.attachments.map((a) => (
-              <p key={`${d.id}-${a.id}`}>
-                {a.url ? (
-                  <a href={a.url} target="_blank" rel="noopener noreferrer">
-                    {a.title} ↗
-                  </a>
-                ) : a.has_file ? (
-                  <a href={`/api/v1/client-service/projects/${project.id}/attachments/${a.id}/file`}>{a.title} ↓</a>
-                ) : (
-                  a.title
-                )}
-                <small>
-                  {' '}
-                  · {d.title} v{d.seq}
-                </small>
-              </p>
-            )),
+            d.payload.attachments.map((a) => {
+              const fileUrl = `/api/v1/client-service/projects/${project.id}/attachments/${a.id}/file`
+              return (
+                <p key={`${d.id}-${a.id}`}>
+                  <AttachmentPhotoLink attachment={a} fileUrl={fileUrl} previewUrl={`${fileUrl}?preview=true`}>
+                    {a.url ? (
+                      <a href={a.url} target="_blank" rel="noopener noreferrer">{a.title} ↗</a>
+                    ) : a.has_file ? (
+                      <a href={fileUrl}>{a.title}</a>
+                    ) : (
+                      a.title
+                    )}
+                  </AttachmentPhotoLink>
+                  <small> · {d.title} v{d.seq}</small>
+                </p>
+              )
+            }),
           )}
         {!project.deliveries.length && <p>아직 전달된 자료가 없습니다. 프리랜서가 제출한 자료만 표시됩니다.</p>}
       </section>
@@ -307,51 +331,55 @@ function MessageList({
       aria-live={live ? 'polite' : undefined}
       aria-relevant="additions text"
     >
-      {messages.map((m) => (
-        <article className={`cs-message cs-message-${m.actor_side}`} key={m.id}>
-          <div>
-            <strong>{m.actor_name}</strong>
-            <span>{m.actor_side === 'client' ? '클라이언트' : '프리랜서'}</span>
-            <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleString('ko-KR')}</time>
-          </div>
-          <p className="cs-pre">{m.body}</p>
-          {m.attachment && (
-            <p>
-              <a href={`/api/v1/client-service/projects/${project.id}/attachments/${m.attachment.id}/file`}>
-                {m.attachment.title} ↓ 자료 다운로드
-              </a>
-            </p>
-          )}
-          {m.task && (
-            <p>
-              <State value={m.task.status} /> 연결된 작업: {m.task.title} · {m.task.due_date ?? '기한 미정'}
-              {project.owner && <Link to={`/projects/${project.id}?tab=kanban&task=${m.task.id}`}> 작업 열기</Link>}
-            </p>
-          )}
-          {project.owner && !m.session_id && !m.task && (
-            <details>
-              <summary>이 요청을 작업으로 등록</summary>
-              <ActionForm
-                title="요청사항을 작업으로 연결"
-                label="작업 등록"
-                onSubmit={(d) =>
-                  cs('POST', `/projects/${project.id}/messages/${m.id}/task`, {
-                    title: str(d, 'title'),
-                    due_date: str(d, 'due_date') || null,
-                  })
-                }
-              >
-                <Input label="작업 제목" name="title" value={m.body.slice(0, 150)} required />
-                <Input label="합의한 마감일 (선택)" name="due_date" type="date" />
-                <p className="field-hint">
-                  작업 등록이 추가 비용이나 계약 변경의 승인을 뜻하지는 않습니다. 등록한 작업의 진행 상태는 상대방도
-                  확인합니다.
-                </p>
-              </ActionForm>
-            </details>
-          )}
-        </article>
-      ))}
+      {messages.map((m) => {
+        const attachment = m.attachment
+        const fileUrl = attachment && `/api/v1/client-service/projects/${project.id}/attachments/${attachment.id}/file`
+        return (
+          <article className={`cs-message cs-message-${m.actor_side}`} key={m.id}>
+            <div>
+              <strong>{m.actor_name}</strong>
+              <span>{m.actor_side === 'client' ? '클라이언트' : '프리랜서'}</span>
+              <time dateTime={m.created_at}>{new Date(m.created_at).toLocaleString('ko-KR')}</time>
+            </div>
+            <p className="cs-pre">{m.body}</p>
+            {attachment && fileUrl && (
+              <p>
+                <AttachmentPhotoLink attachment={attachment} fileUrl={fileUrl} previewUrl={`${fileUrl}?preview=true`}>
+                  <a href={fileUrl}>{attachment.title} 자료 다운로드</a>
+                </AttachmentPhotoLink>
+              </p>
+            )}
+            {m.task && (
+              <p>
+                <State value={m.task.status} /> 연결된 작업: {m.task.title} · {m.task.due_date ?? '기한 미정'}
+                {project.owner && <Link to={`/projects/${project.id}?tab=kanban&task=${m.task.id}`}> 작업 열기</Link>}
+              </p>
+            )}
+            {project.owner && !m.session_id && !m.task && (
+              <details>
+                <summary>이 요청을 작업으로 등록</summary>
+                <ActionForm
+                  title="요청사항을 작업으로 연결"
+                  label="작업 등록"
+                  onSubmit={(d) =>
+                    cs('POST', `/projects/${project.id}/messages/${m.id}/task`, {
+                      title: str(d, 'title'),
+                      due_date: str(d, 'due_date') || null,
+                    })
+                  }
+                >
+                  <Input label="작업 제목" name="title" value={m.body.slice(0, 150)} required />
+                  <Input label="합의한 마감일 (선택)" name="due_date" type="date" />
+                  <p className="field-hint">
+                    작업 등록이 추가 비용이나 계약 변경의 승인을 뜻하지는 않습니다. 등록한 작업의 진행 상태는 상대방도
+                    확인합니다.
+                  </p>
+                </ActionForm>
+              </details>
+            )}
+          </article>
+        )
+      })}
       {!messages.length && <p className="field-hint">아직 메시지가 없습니다.</p>}
     </div>
   )
@@ -377,7 +405,9 @@ function MaterialUpload({ projectId }: { projectId: string }) {
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error?.message ?? '자료를 전달하지 못했습니다.')
-      qc.setQueryData(['client-service', `/projects/${projectId}/conversation`], data)
+      qc.setQueryData<Conversation>(clientServiceKey(`/projects/${projectId}/conversation`), (current) =>
+        mergeConversation(data, current),
+      )
       await qc.invalidateQueries({ queryKey: ['sharing', 'attachments', projectId] })
       await qc.invalidateQueries({ queryKey: ['client-service'] })
       form.reset()
@@ -398,8 +428,7 @@ function MaterialUpload({ projectId }: { projectId: string }) {
         </label>
         <Area label="자료 설명 (선택)" name="note" />
         <p className="field-hint">
-          전달한 파일은 요청사항에 기록되고, 이 프로젝트의 프리랜서와 초대된 클라이언트가 다운로드할 수 있습니다.
-          결과물의 최종 제출·승인은 결과물·검수에서 진행하세요.
+          전달한 파일은 요청사항에 기록됩니다. 최종 결과물은 납품·검수에서 제출하세요.
         </p>
         <ErrorNotice error={error} />
         <button className="btn btn-primary" disabled={pending} type="submit">

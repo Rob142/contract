@@ -153,6 +153,11 @@ export function useRevisionActions(projectId: string) {
       qc.invalidateQueries({ queryKey: ['client-service'] }),
     ])
   return {
+    group: useMutation({
+      mutationFn: (requestIds: string[]) =>
+        api<RevisionState>('POST', `/projects/${projectId}/revision-rounds`, { request_ids: requestIds }),
+      onSuccess: refresh,
+    }),
     exclude: useMutation({
       mutationFn: ({ id, reason }: { id: string; reason: string }) =>
         api<RevisionState>('POST', `/revision-requests/${id}/exclude`, { reason }),
@@ -300,12 +305,12 @@ export function usePublicActions(token: string) {
       onSuccess: refresh,
     }),
     revision: useMutation({
-      mutationFn: ({ body, name, taskId }: { body: string; name?: string; taskId?: string }) =>
+      mutationFn: ({ body, name, taskId, idempotencyKey }: { body: string; name?: string; taskId?: string; idempotencyKey: string }) =>
         api<RevisionRequest>('POST', `/public/p/${token}/revision-requests`, {
           body,
           requester_name: name || null,
           task_id: taskId || null,
-        }),
+        }, { headers: { 'Idempotency-Key': idempotencyKey } }),
       onSuccess: refresh,
     }),
     chooseDraft: useMutation({

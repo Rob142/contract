@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -27,6 +27,7 @@ from app.schemas.sharing import (
     PinOut,
     PinUpdate,
     RevisionExcludeIn,
+    RevisionGroupIn,
     RevisionState,
     SelectionState,
     ShareLinkOut,
@@ -34,7 +35,9 @@ from app.schemas.sharing import (
     ShareLinkUpdate,
     ViewEventOut,
 )
+from app.services.deal_engine import require_unused_change_source, require_work_open
 from app.services.drafts import draft_board
+from app.services.invoices import require_billing_open
 from app.services.photo import (
     attach_preview_files,
     catalog_files,
@@ -115,7 +118,7 @@ def update_share_link(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShareLinkOut:
-    get_owned_project(db, user.id, project_id)
+    get_owned_project(db, user.id, project_id, lock=True)
     link = active_link(db, project_id)
     if link is None:
         raise not_found("share link")
@@ -130,7 +133,7 @@ def update_share_link(
 def revoke_share_link(
     project_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> None:
-    get_owned_project(db, user.id, project_id)
+    get_owned_project(db, user.id, project_id, lock=True)
     link = active_link(db, project_id)
     if link is None:
         raise not_found("share link")
@@ -185,7 +188,7 @@ def convert_feedback_to_revision(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> RevisionState:
-    """클라이언트가 피드백으로 남긴 내용을 수정 요청 회차로 등록한다."""
+    """클라이언트 피드백을 미분류 수정 의견으로 등록한다."""
     project = get_owned_project(db, user.id, project_id)
     fb = db.execute(
         select(TaskFeedback).where(
@@ -362,6 +365,43 @@ def exclude_request(
     return revision_state(db, project)
 
 
+@router.post("/projects/{project_id}/revision-rounds", response_model=RevisionState)
+def group_revision_round(
+    project_id: UUID,
+    body: RevisionGroupIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RevisionState:
+    """Count selected pending opinions as one agreed revision round."""
+    project = get_owned_project(db, user.id, project_id, lock=True)
+    request_ids = set(body.request_ids)
+    if len(request_ids) != len(body.request_ids):
+        raise AppError(422, "duplicate_requests", "같은 의견을 두 번 선택할 수 없습니다")
+    requests = list(db.scalars(
+        select(RevisionRequest).where(
+            RevisionRequest.project_id == project_id,
+            RevisionRequest.id.in_(request_ids),
+        ).with_for_update()
+    ))
+    if len(requests) != len(request_ids):
+        raise not_found("revision request")
+    if any(req.excluded_at is not None or req.round_no is not None for req in requests):
+        raise AppError(409, "revision_already_classified", "이미 정리한 의견이 포함되어 있습니다")
+    next_round = (db.scalar(
+        select(func.max(RevisionRequest.round_no)).where(RevisionRequest.project_id == project_id)
+    ) or 0) + 1
+    for req in requests:
+        req.round_no = next_round
+    recompute_over_limit(db, project)
+    record_audit(
+        db, actor_id=user.id, action="revision_round.group",
+        target_type="project", target_id=project_id,
+        round_no=next_round, request_ids=[str(request_id) for request_id in body.request_ids],
+    )
+    db.commit()
+    return revision_state(db, project)
+
+
 @router.post("/projects/{project_id}/extra-quotes", status_code=201, response_model=ExtraQuoteOut)
 def create_extra_quote(
     project_id: UUID,
@@ -369,10 +409,13 @@ def create_extra_quote(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ExtraQuote:
-    get_owned_project(db, user.id, project_id)
+    project = get_owned_project(db, user.id, project_id, lock=True)
+    require_work_open(project)
+    require_billing_open(project)
     if body.revision_request_id is not None:
         if _owned_request(db, user.id, body.revision_request_id).project_id != project_id:
             raise not_found("revision request")
+        require_unused_change_source(db, project_id, "revision_request", body.revision_request_id)
     quote = ExtraQuote(
         owner_id=user.id,
         project_id=project_id,

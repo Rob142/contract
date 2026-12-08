@@ -6,6 +6,7 @@
 """
 
 import io
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -19,6 +20,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 FONT_DIR = "/usr/share/fonts/truetype/nanum"
@@ -85,7 +87,9 @@ def _party_table(left: list[str], right: list[str], s: dict[str, ParagraphStyle]
     return table
 
 
-def _render(story: list[Any], title: str) -> bytes:
+def _render(
+    story: list[Any], title: str, on_page: Callable[[Canvas, SimpleDocTemplate], None] | None = None
+) -> bytes:
     out = io.BytesIO()
     doc = SimpleDocTemplate(
         out,
@@ -97,12 +101,32 @@ def _render(story: list[Any], title: str) -> bytes:
         title=title,
         author="Freelance Hub",
     )
-    doc.build(story)
+    if on_page is None:
+        doc.build(story)
+    else:
+        doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
     return out.getvalue()
 
 
+def _cancelled_invoice_banner(canvas: Canvas, doc: SimpleDocTemplate) -> None:
+    _, bold = _fonts()
+    width, height = A4
+    canvas.saveState()
+    canvas.setFillColor(colors.HexColor("#991b1b"))
+    canvas.rect(doc.leftMargin, height - 16 * mm, doc.width, 10 * mm, fill=1, stroke=0)
+    canvas.setFillColor(colors.white)
+    canvas.setFont(bold, 13)
+    canvas.drawCentredString(width / 2, height - 12.5 * mm, "취소된 청구서 · 송금 금지")
+    canvas.restoreState()
+
+
 def invoice_pdf(
-    invoice_no: str, issue_date: date | None, due_date: date | None, snapshot: dict[str, Any]
+    invoice_no: str,
+    issue_date: date | None,
+    due_date: date | None,
+    snapshot: dict[str, Any],
+    *,
+    status: str = "issued",
 ) -> bytes:
     s = _styles()
     issuer, client = snapshot["issuer"], snapshot["client"]
@@ -207,7 +231,8 @@ def invoice_pdf(
         Paragraph("입금 계좌와 금액은 발행 시점에 확인한 정보로 표시됩니다.", s["center_muted"]),
         Paragraph(NOT_TAX_DOCUMENT, s["center_muted"]),
     ]
-    return _render(story, f"인보이스 {invoice_no}")
+    on_page = _cancelled_invoice_banner if status == "cancelled" else None
+    return _render(story, f"인보이스 {invoice_no}", on_page)
 
 
 @dataclass(frozen=True)

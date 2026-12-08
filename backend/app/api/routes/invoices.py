@@ -4,10 +4,11 @@ from typing import Any
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.api.deps import get_current_user
 from app.core.audit import record_audit
@@ -16,7 +17,16 @@ from app.core.errors import AppError, conflict, not_found
 from app.core.idempotency import require_idempotency_key, run_idempotent
 from app.core.pagination import PageParams, encode_cursor, page_params
 from app.core.versioning import assert_version
-from app.db.models import BillingAllocation, Invoice, InvoiceItem, Payment, User
+from app.db.models import (
+    BillingAllocation,
+    BillingEntitlement,
+    Invoice,
+    InvoiceItem,
+    Payment,
+    PaymentTerm,
+    Project,
+    User,
+)
 from app.db.session import get_db
 from app.schemas.invoices import (
     BillingCandidates,
@@ -28,7 +38,7 @@ from app.schemas.invoices import (
     InvoiceKpis,
     InvoiceList,
     InvoiceUpdate,
-    IssueIn,
+    IssueInvoiceIn,
     PaymentIn,
 )
 from app.services.documents import ReceiptFacts, invoice_pdf, receipt_pdf
@@ -40,7 +50,11 @@ from app.services.invoices import (
     check_issuable,
     current_successor,
     get_owned_invoice,
+    invoice_issue_version,
+    lock_project_billing,
     next_invoice_no,
+    payment_basis,
+    require_billing_open,
     summary_rows,
     to_summary,
 )
@@ -159,27 +173,56 @@ def list_invoices(
 
 
 # ---------------------------------------------------------------- 초안
+def _lock_invoice_project(db: Session, owner_id: UUID, invoice_id: UUID) -> Project:
+    project_id = db.scalar(
+        select(Invoice.project_id).where(Invoice.id == invoice_id, Invoice.owner_id == owner_id)
+    )
+    if project_id is None:
+        raise not_found("invoice")
+    project = get_owned_project(db, owner_id, project_id)
+    lock_project_billing(db, project)
+    return project
+
+
 @router.post("/invoices", status_code=201, response_model=InvoiceDetail)
 def create_invoice(
-    body: InvoiceIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
-) -> InvoiceDetail:
-    project = get_owned_project(db, user.id, body.project_id)
-    items, subtotal = build_items(db, project, body)
-    invoice = Invoice(
-        owner_id=user.id,
-        project_id=project.id,
-        title=body.title.strip(),
-        due_date=body.due_date,
-        subtotal=subtotal,
-        tax_amount=body.tax_amount,
-        withholding_amount=body.withholding_amount,
-        adjustment_note=(body.adjustment_note or "").strip() or None,
-        total=subtotal + body.tax_amount - body.withholding_amount,
-        items=items,
-    )
-    db.add(invoice)
+    body: InvoiceIn,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    def handler() -> tuple[int, Any]:
+        project = get_owned_project(db, user.id, body.project_id)
+        lock_project_billing(db, project)
+        items, subtotal, total = build_items(db, project, body)
+        invoice = Invoice(
+            owner_id=user.id,
+            project_id=project.id,
+            title=body.title.strip(),
+            due_date=body.due_date,
+            subtotal=subtotal,
+            tax_amount=body.tax_amount,
+            withholding_amount=body.withholding_amount,
+            adjustment_note=(body.adjustment_note or "").strip() or None,
+            total=total,
+            items=items,
+        )
+        db.add(invoice)
+        db.flush()
+        return 201, build_detail(db, user.id, invoice.id).model_dump(mode="json")
+
+    if idempotency_key is None:
+        status, payload = handler()
+    else:
+        status, payload = run_idempotent(
+            db,
+            user.id,
+            require_idempotency_key(idempotency_key),
+            {"op": "invoice.create", **body.model_dump(mode="json")},
+            handler,
+        )
     db.commit()
-    return build_detail(db, user.id, invoice.id)
+    return JSONResponse(payload, status_code=status)
 
 
 @router.get("/invoices/{invoice_id}", response_model=InvoiceDetail)
@@ -197,6 +240,7 @@ def update_invoice(
     db: Session = Depends(get_db),
 ) -> InvoiceDetail:
     """초안만 고칠 수 있다. 발행본은 취소 후 재발행한다 (설계서 6장)."""
+    project = _lock_invoice_project(db, user.id, invoice_id)
     invoice = get_owned_invoice(db, user.id, invoice_id, lock=True)
     if invoice.status != "draft":
         raise conflict("invoice_not_draft", "issued invoices cannot be edited; cancel and reissue instead")
@@ -205,8 +249,7 @@ def update_invoice(
         raise AppError(
             422, "validation_error", "the project of an invoice cannot change", {"fields": ["project_id"]}
         )
-    project = get_owned_project(db, user.id, invoice.project_id)
-    items, subtotal = build_items(db, project, body)
+    items, subtotal, total = build_items(db, project, body)
 
     invoice.items.clear()
     db.flush()
@@ -217,7 +260,9 @@ def update_invoice(
     invoice.tax_amount = body.tax_amount
     invoice.withholding_amount = body.withholding_amount
     invoice.adjustment_note = (body.adjustment_note or "").strip() or None
-    invoice.total = subtotal + body.tax_amount - body.withholding_amount
+    invoice.total = total
+    # Keep the database revision current even when the edit only replaces invoice items.
+    flag_modified(invoice, "title")
     db.commit()
     return build_detail(db, user.id, invoice.id)
 
@@ -226,6 +271,7 @@ def update_invoice(
 def delete_invoice(
     invoice_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> None:
+    _lock_invoice_project(db, user.id, invoice_id)
     invoice = get_owned_invoice(db, user.id, invoice_id, lock=True)
     if invoice.status != "draft":
         raise conflict("invoice_not_draft", "only drafts can be deleted")
@@ -237,7 +283,7 @@ def delete_invoice(
 @router.post("/invoices/{invoice_id}/issue", response_model=InvoiceDetail)
 def issue_invoice(
     invoice_id: UUID,
-    body: IssueIn,
+    body: IssueInvoiceIn,
     idempotency_key: str = Depends(require_idempotency_key),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -245,12 +291,19 @@ def issue_invoice(
     """서버에서 다시 검증하고 발행 스냅샷을 고정한다. 같은 재전송 키로 다시 와도 한 번만 발행된다."""
 
     def handler() -> tuple[int, Any]:
+        project = _lock_invoice_project(db, user.id, invoice_id)
         invoice = get_owned_invoice(db, user.id, invoice_id, lock=True)
         if invoice.status != "draft":
             raise conflict("invoice_not_draft", "the invoice is already issued or cancelled")
+        current_version = invoice_issue_version(invoice)
+        if body.version is not None and body.version != current_version:
+            raise conflict(
+                "version_conflict",
+                "the invoice changed after it was opened",
+                {"current_version": current_version},
+            )
         if body.due_date is not None:
             invoice.due_date = body.due_date
-        project = get_owned_project(db, user.id, invoice.project_id)
         check_issuable(db, invoice, project)
 
         issue_day = today()
@@ -271,11 +324,14 @@ def issue_invoice(
         db.flush()
         return 200, build_detail(db, user.id, invoice.id).model_dump(mode="json")
 
+    fingerprint: dict[str, Any] = {"op": "invoice.issue", "id": str(invoice_id), "due_date": body.due_date}
+    if body.version is not None:
+        fingerprint["version"] = body.version
     status, payload = run_idempotent(
         db,
         user.id,
         idempotency_key,
-        {"op": "invoice.issue", "id": str(invoice_id), **body.model_dump(mode="json")},
+        fingerprint,
         handler,
     )
     db.commit()
@@ -286,6 +342,8 @@ def issue_invoice(
 def cancel_invoice(
     invoice_id: UUID, body: CancelIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> InvoiceDetail:
+    project = _lock_invoice_project(db, user.id, invoice_id)
+    require_billing_open(project)
     invoice = get_owned_invoice(db, user.id, invoice_id, lock=True)
     if invoice.status != "issued":
         raise conflict("invoice_not_issued", "only issued invoices can be cancelled")
@@ -315,13 +373,14 @@ def reissue_invoice(
     invoice_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> InvoiceDetail:
     """취소된 인보이스의 항목을 복사해 새 초안을 만든다. 원본과의 연결은 replaces_invoice_id로 남긴다."""
+    project = _lock_invoice_project(db, user.id, invoice_id)
+    require_billing_open(project)
     source = get_owned_invoice(db, user.id, invoice_id, lock=True)
     if source.status != "cancelled":
         raise conflict("invoice_not_cancelled", "only cancelled invoices can be reissued")
     if db.execute(select(Invoice.id).where(Invoice.replaces_invoice_id == source.id).limit(1)).first():
         raise conflict("already_reissued", "this invoice was already reissued")
     # 수정 계약을 반영한 뒤라면 옛 지급 단계를 이어진 현재 단계로 바꿔 배분한다
-    project = get_owned_project(db, user.id, source.project_id)
     term_map: dict[UUID, UUID] = {}
     for item in source.items:
         for a in item.allocations:
@@ -334,6 +393,19 @@ def reissue_invoice(
                         "create a new invoice instead",
                     )
                 term_map[a.payment_term_id] = current
+    basis_changed_items: set[UUID] = set()
+    for item in source.items:
+        stage_ids = [a.payment_term_id for a in item.allocations if a.payment_term_id is not None]
+        if not stage_ids and item.entitlement_id is not None:
+            entitlement = db.get(BillingEntitlement, item.entitlement_id)
+            if entitlement is not None and entitlement.payment_term_id is not None:
+                stage_ids.append(entitlement.payment_term_id)
+        for old_id in stage_ids:
+            current_id = term_map.get(old_id) or current_successor(db, old_id, project.contract_version_id)
+            if current_id is not None and current_id != old_id and (
+                payment_basis(db.get(PaymentTerm, old_id)) != payment_basis(db.get(PaymentTerm, current_id))
+            ):
+                basis_changed_items.add(item.id)
     copy = Invoice(
         owner_id=user.id,
         project_id=source.project_id,
@@ -355,8 +427,11 @@ def reissue_invoice(
                 unit_price=i.unit_price,
                 amount=i.amount,
                 basis_note=i.basis_note,
-                basis_confirmed_at=i.basis_confirmed_at,
+                basis_confirmed_at=None if i.id in basis_changed_items else i.basis_confirmed_at,
+                approval_version_id=i.approval_version_id,
+                external_exception_reason=i.external_exception_reason,
                 extra_quote_id=i.extra_quote_id,
+                entitlement_id=i.entitlement_id,
                 allocations=[
                     BillingAllocation(
                         payment_term_id=term_map[a.payment_term_id] if a.payment_term_id else None,
@@ -384,8 +459,11 @@ def download_invoice_pdf(
     invoice = get_owned_invoice(db, user.id, invoice_id)
     if invoice.status == "draft" or not invoice.snapshot or not invoice.invoice_no:
         raise conflict("invoice_not_issued", "only issued invoices have a PDF")
-    content = invoice_pdf(invoice.invoice_no, invoice.issue_date, invoice.due_date, invoice.snapshot)
-    return _pdf_response(content, f"{invoice.invoice_no}.pdf", download)
+    content = invoice_pdf(
+        invoice.invoice_no, invoice.issue_date, invoice.due_date, invoice.snapshot, status=invoice.status
+    )
+    suffix = "-취소" if invoice.status == "cancelled" else ""
+    return _pdf_response(content, f"{invoice.invoice_no}{suffix}.pdf", download)
 
 
 # ---------------------------------------------------------------- 입금
@@ -400,6 +478,8 @@ def record_payment(
     """사용자가 실제 입금을 확인한 뒤 기록한다 (은행 연동 아님). 초과 입금·취소 청구서 입금은 거절."""
 
     def handler() -> tuple[int, Any]:
+        project = _lock_invoice_project(db, user.id, invoice_id)
+        require_billing_open(project)
         invoice = get_owned_invoice(db, user.id, invoice_id, lock=True)
         if invoice.status != "issued":
             raise conflict("invoice_not_issued", "payments can only be recorded on issued invoices")
@@ -456,7 +536,7 @@ def _owned_payment(
         .where(Payment.id == payment_id, Invoice.owner_id == owner_id)
     )
     if lock:
-        stmt = stmt.with_for_update(of=Payment)
+        stmt = stmt.with_for_update(of=Payment).execution_options(populate_existing=True)
     row = db.execute(stmt).one_or_none()
     if row is None:
         raise not_found("payment")
@@ -468,6 +548,9 @@ def void_payment(
     payment_id: UUID, body: CancelIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> InvoiceDetail:
     """잘못된 입금 기록은 지우지 않고 취소 이력을 남긴다. 그 입금으로 만든 확인서는 무효가 된다."""
+    _, invoice = _owned_payment(db, user.id, payment_id)
+    project = _lock_invoice_project(db, user.id, invoice.id)
+    require_billing_open(project)
     payment, invoice = _owned_payment(db, user.id, payment_id, lock=True)
     if payment.voided_at is not None:
         raise conflict("payment_voided", "the payment is already voided")

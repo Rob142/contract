@@ -9,7 +9,10 @@ interface DialogProps {
   wide?: boolean
   variant?: 'modal' | 'drawer'
   guardUnsaved?: boolean
+  busy?: boolean
 }
+
+const modalStack: HTMLDialogElement[] = []
 
 /**
  * 입력하다 만 내용이 있으면 닫기 전에 한 번 묻는다. 닫아도 되면 true.
@@ -29,6 +32,7 @@ export function Dialog({
   wide,
   variant = 'modal',
   guardUnsaved = false,
+  busy = false,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -36,17 +40,25 @@ export function Dialog({
   const dirty = useRef(false)
 
   const requestClose = () => {
-    if (ref.current?.querySelector('form[aria-busy="true"]')) return
+    if (modalStack.at(-1) !== ref.current) return
+    if (busy || ref.current?.querySelector('form[aria-busy="true"]')) return
     if (guardUnsaved && !confirmDiscard(dirty.current)) return
     onClose()
   }
 
   useEffect(() => {
     const dialog = ref.current
-    if (!dialog) return
-    if (open && !dialog.open) dirty.current = false
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
+    if (!open || !dialog) return
+    const opener = document.activeElement
+    dirty.current = false
+    if (!dialog.open) dialog.showModal()
+    modalStack.push(dialog)
+    return () => {
+      const wasTop = modalStack.at(-1) === dialog
+      modalStack.splice(modalStack.indexOf(dialog), 1)
+      if (dialog.isConnected && dialog.open) dialog.close()
+      if (wasTop && opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
   }, [open])
 
   const cls = [
@@ -62,10 +74,14 @@ export function Dialog({
       ref={ref}
       className={cls}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={(e) => {
+        e.stopPropagation()
+        if (e.target === e.currentTarget && !e.currentTarget.open && modalStack.includes(e.currentTarget)) onClose()
+      }}
       onCancel={(e) => {
         e.preventDefault()
-        requestClose()
+        e.stopPropagation()
+        if (e.target === e.currentTarget) requestClose()
       }}
       onPointerDown={(e) => {
         pressedOnBackdrop.current = e.target === ref.current
@@ -77,11 +93,11 @@ export function Dialog({
         pressedOnBackdrop.current = false
         if (fromBackdrop && e.target === ref.current) requestClose()
       }}
-      onInputCapture={() => {
-        if (guardUnsaved) dirty.current = true
+      onInputCapture={(e) => {
+        if (guardUnsaved && (e.target instanceof Element) && e.target.closest('dialog') === e.currentTarget) dirty.current = true
       }}
-      onChangeCapture={() => {
-        if (guardUnsaved) dirty.current = true
+      onChangeCapture={(e) => {
+        if (guardUnsaved && (e.target instanceof Element) && e.target.closest('dialog') === e.currentTarget) dirty.current = true
       }}
     >
       {open && (
@@ -111,6 +127,8 @@ export function ConfirmDialog({
   cancelLabel = '취소',
   danger = false,
   pending = false,
+  confirmDisabled = false,
+  error,
 }: {
   open: boolean
   onClose: () => void
@@ -121,6 +139,8 @@ export function ConfirmDialog({
   cancelLabel?: string
   danger?: boolean
   pending?: boolean
+  confirmDisabled?: boolean
+  error?: ReactNode
 }) {
   if (!open) return null
   return (
@@ -136,7 +156,7 @@ export function ConfirmDialog({
           <button
             type="button"
             className={danger ? 'btn btn-danger' : 'btn btn-primary'}
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             onClick={() => void onConfirm()}
           >
             {pending ? '처리 중…' : confirmLabel}
@@ -145,6 +165,7 @@ export function ConfirmDialog({
       }
     >
       <p className="confirm-dialog-message">{message}</p>
+      {error}
     </Dialog>
   )
 }

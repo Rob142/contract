@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
-import { api } from './client'
+import { ApiError, api } from './client'
 import { actionQueueKey } from './clientService'
 import { contractKeys } from './contracts'
 import type { EntitlementItem } from './dealEngine'
@@ -55,21 +55,56 @@ export const receiptPdfUrl = (paymentId: string, download = false) =>
   `/api/v1/payments/${paymentId}/receipt${download ? '?download=true' : ''}`
 
 // ---------------------------------------------------------------- 조회
-export function useInvoices(group: InvoiceGroup | 'all', month: string, projectId = '') {
+function fetchInvoices(group: InvoiceGroup | 'all', month: string, projectId: string, cursor: string | null = null) {
   const params = new URLSearchParams({ limit: '100' })
   if (group !== 'all') params.set('group', group)
   if (month) params.set('month', month)
   if (projectId) params.set('project_id', projectId)
+  if (cursor) params.set('cursor', cursor)
+  return api<InvoiceList>('GET', `/invoices?${params}`)
+}
+
+export function useInvoices(group: InvoiceGroup | 'all', month: string, projectId = '') {
   return useQuery({
     queryKey: invoiceKeys.list(group, month, projectId),
-    queryFn: () => api<InvoiceList>('GET', `/invoices?${params.toString()}`),
+    queryFn: () => fetchInvoices(group, month, projectId),
   })
+}
+
+export function useInvoicePages(group: InvoiceGroup | 'all', month: string, projectId: string) {
+  return useInfiniteQuery({
+    queryKey: [...invoiceKeys.list(group, month, projectId), 'pages'],
+    initialPageParam: '',
+    queryFn: ({ pageParam }) => fetchInvoices(group, month, projectId, pageParam),
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  })
+}
+
+export async function fetchAllInvoices(group: InvoiceGroup | 'all', month: string, projectId: string) {
+  const items: InvoiceSummary[] = []
+  let cursor: string | null = null
+  do {
+    const page = await fetchInvoices(group, month, projectId, cursor)
+    items.push(...page.items)
+    cursor = page.next_cursor
+  } while (cursor)
+  return items
+}
+
+export function isInvoiceConflict(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 409
+}
+
+function refreshOnConflict(qc: QueryClient, id: string, error: unknown) {
+  if (isInvoiceConflict(error)) {
+    return qc.invalidateQueries({ queryKey: invoiceKeys.detail(id), exact: true, refetchType: 'all' })
+  }
 }
 
 export function useInvoice(id: string) {
   return useQuery({
     queryKey: invoiceKeys.detail(id),
-    queryFn: () => api<InvoiceDetail>('GET', `/invoices/${id}`),
+    queryFn: ({ signal }) => api<InvoiceDetail>('GET', `/invoices/${id}`, undefined, { signal }),
     enabled: Boolean(id),
   })
 }
@@ -86,8 +121,11 @@ export function useBillingCandidates(projectId: string | null) {
 export function useSaveInvoice(id?: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: InvoiceInput & { version?: string }) =>
-      id ? api<InvoiceDetail>('PUT', `/invoices/${id}`, body) : api<InvoiceDetail>('POST', '/invoices', body),
+    mutationFn: ({ body, idempotencyKey }: { body: InvoiceInput & { version?: string }; idempotencyKey: string }) =>
+      id
+        ? api<InvoiceDetail>('PUT', `/invoices/${id}`, body)
+        : api<InvoiceDetail>('POST', '/invoices', body, { headers: { 'Idempotency-Key': idempotencyKey } }),
+    onError: (error) => id ? refreshOnConflict(qc, id, error) : undefined,
     onSuccess: (invoice) => {
       qc.setQueryData(invoiceKeys.detail(invoice.id), invoice)
       invalidateBilling(qc)
@@ -111,6 +149,7 @@ function useInvoiceAction<TVars>(id: string, request: (vars: TVars) => Promise<I
   const qc = useQueryClient()
   return useMutation({
     mutationFn: request,
+    onError: (error) => refreshOnConflict(qc, id, error),
     onSuccess: (invoice) => {
       qc.setQueryData(invoiceKeys.detail(invoice.id), invoice)
       if (invoice.id !== id) qc.setQueryData(invoiceKeys.detail(id), undefined)
@@ -120,11 +159,11 @@ function useInvoiceAction<TVars>(id: string, request: (vars: TVars) => Promise<I
 }
 
 export function useIssueInvoice(id: string) {
-  return useInvoiceAction(id, ({ dueDate, idempotencyKey }: { dueDate: string | null; idempotencyKey: string }) =>
+  return useInvoiceAction(id, ({ dueDate, version, idempotencyKey }: { dueDate: string | null; version: InvoiceDetail['issue_version']; idempotencyKey: string }) =>
     api<InvoiceDetail>(
       'POST',
       `/invoices/${id}/issue`,
-      { due_date: dueDate },
+      { due_date: dueDate, version },
       { headers: { 'Idempotency-Key': idempotencyKey } },
     ),
   )

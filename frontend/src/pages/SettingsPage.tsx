@@ -1,13 +1,10 @@
 import { useState, type FormEvent } from 'react'
+import { Moon, Sun } from 'lucide-react'
 import { Link, useLocation, useOutletContext } from 'react-router'
 
-import { useLlmStatus, useTestLlm } from '../api/analysis'
-import { useEmailVerificationStatus, useRequestEmailVerification } from '../api/dealEngine'
+import { useAiCredits, useEmailVerificationStatus, useRequestEmailVerification } from '../api/dealEngine'
 import {
-  useActivateLlmModel,
-  useAddLlmModel,
   useChangePassword,
-  useDeleteLlmModel,
   useDeleteResidentNumber,
   useReadResidentNumber,
   useUpdateMe,
@@ -61,7 +58,7 @@ function validProfileUrl(value: string): boolean {
 const SECTIONS = [
   { id: 'profile', label: '프로필' },
   { id: 'issuer', label: '문서 발행 정보' },
-  { id: 'ai', label: 'AI 설정' },
+  { id: 'ai', label: 'AI 크레딧' },
   { id: 'security', label: '보안' },
 ] as const
 
@@ -162,7 +159,7 @@ function ResidentNumberSection({ user }: { user: User }) {
   }
 
   return (
-    <div className="resident-box" style={{ marginTop: 18 }}>
+    <div className="resident-box" style={{ marginTop: 16 }}>
       <div className="between" style={{ gap: 8, marginBottom: 6 }}>
         <span className="field-label" style={{ margin: 0 }}>
           주민등록번호 (암호화 보관 · 선택)
@@ -251,7 +248,6 @@ function ResidentNumberSection({ user }: { user: User }) {
               취소
             </button>
           </div>
-          <p className="field-hint">하이픈 없이 숫자 13자리(6자리 + 7자리)를 입력해 주세요.</p>
         </div>
       )}
       {statusNote && (
@@ -265,8 +261,52 @@ function ResidentNumberSection({ user }: { user: User }) {
         </p>
       )}
       <p className="field-hint" style={{ marginTop: 6 }}>
-        서버에서 암호화해 저장하며, 전체 보기 요청은 브라우저에 캐시되지 않고 감사 로그에 기록됩니다.
+        원천징수 등 정산 서류 발행용으로 암호화해 보관해요.
       </p>
+    </div>
+  )
+}
+
+function ThemeSelectorCard() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+  )
+
+  const apply = (next: 'light' | 'dark') => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = next
+    }
+    try {
+      localStorage.setItem('fh-theme', next)
+    } catch {
+      /* ignore */
+    }
+    setTheme(next)
+  }
+
+  return (
+    <div className="settings-theme-row" role="group" aria-label="화면 테마 선택">
+      <strong>화면 테마</strong>
+      <div className="period-segmented settings-theme-seg">
+        <button
+          type="button"
+          className={theme === 'light' ? 'period-tab is-active' : 'period-tab'}
+          aria-pressed={theme === 'light'}
+          onClick={() => apply('light')}
+        >
+          <Sun size={14} strokeWidth={2} aria-hidden="true" />
+          <span>라이트</span>
+        </button>
+        <button
+          type="button"
+          className={theme === 'dark' ? 'period-tab is-active' : 'period-tab'}
+          aria-pressed={theme === 'dark'}
+          onClick={() => apply('dark')}
+        >
+          <Moon size={14} strokeWidth={2} aria-hidden="true" />
+          <span>다크</span>
+        </button>
+      </div>
     </div>
   )
 }
@@ -276,7 +316,6 @@ export function SettingsPage() {
   const user = useOutletContext<User>()
   const location = useLocation()
   const update = useUpdateMe()
-  const llm = useLlmStatus()
 
   const initialTab = location.hash ? location.hash.replace('#', '') : 'profile'
   const [saved, setSaved] = useState(() => toForm(user))
@@ -323,9 +362,7 @@ export function SettingsPage() {
       <form onSubmit={onSubmit} noValidate>
         <div className="page-head">
           <div>
-            <p className="page-eyebrow">나의 워크스페이스</p>
             <h1 className="page-title">내 정보와 설정</h1>
-            <p className="page-desc">프로필, 문서 발행 정보, AI 모델을 관리하세요.</p>
           </div>
           <div className="save-bar">
             <span className="save-status" role="status">
@@ -365,9 +402,10 @@ export function SettingsPage() {
               <span className="avatar avatar-lg">{avatarInitial(saved.name)}</span>
               <div>
                 <strong>{saved.name}</strong>
-                <span>{saved.job_type ? `기본 직업군 · ${JOB_TYPE_LABELS[saved.job_type]}` : '기본 직업군 미설정'}</span>
+                <span>{saved.job_type ? `기본 직군 · ${JOB_TYPE_LABELS[saved.job_type]}` : '기본 직군 미설정'}</span>
               </div>
             </div>
+            <ThemeSelectorCard />
             <div className="form-grid">
               <TextField
                 label="이름"
@@ -378,11 +416,11 @@ export function SettingsPage() {
                 error={nameMissing ? '이름을 입력해 주세요.' : serverFieldErrors.name}
               />
               <SelectField
-                label="기본 직업군"
-                options={form.job_type ? JOB_OPTIONS : [{ value: '', label: '프리랜서 직업군 선택' }, ...JOB_OPTIONS]}
+                label="기본 직군"
+                options={form.job_type ? JOB_OPTIONS : [{ value: '', label: '프리랜서 직군 선택' }, ...JOB_OPTIONS]}
                 value={form.job_type ?? ''}
                 onChange={(e) => set('job_type', e.target.value as JobType)}
-                hint="프리랜서로 일을 받을 때 적용할 직업군이에요. 클라이언트로만 이용한다면 비워둘 수 있어요."
+                hint="프리랜서로 일을 받을 때 적용할 직군이에요. 클라이언트로만 이용한다면 비워둘 수 있어요."
               />
               <TextField
                 label="이메일"
@@ -491,252 +529,132 @@ export function SettingsPage() {
             </p>
           </section>
         </div>
-
-        <section
-          id="ai"
-          className="card settings-section"
-          aria-labelledby="ai-title"
-          style={{ marginTop: 24 }}
-        >
-          <div className="between" style={{ marginBottom: 16 }}>
-            <h2 id="ai-title" className="card-title" style={{ margin: 0 }}>
-              AI 설정
-            </h2>
-            <span className={llm.data?.commercial?.available ? 'badge badge-green badge-wrap' : 'badge badge-gray badge-wrap'}>
-              AI 모델: {llm.data?.commercial?.available ? `${llm.data.commercial.model ?? '연결됨'}` : '미등록'}
-            </span>
-          </div>
-
-          <div className="form-grid">
-            <TextField
-              label="기본 검토 직업군"
-              value={form.job_type ? JOB_TYPE_LABELS[form.job_type] : '직업군 미선택'}
-              readOnly
-              hint="프로필의 기본 직업군을 따라요."
-            />
-          </div>
-          <p className="field-hint" style={{ margin: '12px 0 0' }}>
-            외부 AI 전송 전 이메일·전화번호·계좌번호는 자동으로 마스킹돼요.
-          </p>
-        </section>
       </form>
 
-      <AiModelManagerSection user={user} />
+      <AiCreditsSection />
 
       <SecuritySection />
     </div>
   )
 }
 
-/** AI 모델 추가 및 목록 관리 */
-function AiModelManagerSection({ user }: { user: User }) {
-  const addModel = useAddLlmModel()
-  const activateModel = useActivateLlmModel()
-  const deleteModel = useDeleteLlmModel()
-  const testLlm = useTestLlm()
+function formatLedgerTime(iso: string): string {
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return iso.slice(0, 10)
+  const mm = String(dt.getMonth() + 1).padStart(2, '0')
+  const dd = String(dt.getDate()).padStart(2, '0')
+  const hh = String(dt.getHours()).padStart(2, '0')
+  const mi = String(dt.getMinutes()).padStart(2, '0')
+  return `${mm}.${dd} ${hh}:${mi}`
+}
 
-  const [apiBase, setApiBase] = useState('')
-  const [apiKey, setApiKey] = useState('')
-  const [modelName, setModelName] = useState('')
+/** 서비스 제공 AI 크레딧 현황 및 사용 원장 */
+function AiCreditsSection() {
+  const credits = useAiCredits()
 
-  const canAdd = modelName.trim() !== '' && !addModel.isPending
-
-  const resetModelFormFeedback = () => {
-    if (!testLlm.isIdle) testLlm.reset()
-    if (addModel.error) addModel.reset()
-  }
-
-  const onTest = () => {
-    if (!modelName.trim()) return
-    if (addModel.error) addModel.reset()
-    testLlm.mutate({
-      mode: 'commercial',
-      model: modelName.trim(),
-      api_base: apiBase.trim() || undefined,
-      api_key: apiKey.trim() || undefined,
-    })
-  }
-
-  const onAdd = (e: FormEvent) => {
-    e.preventDefault()
-    if (!canAdd) return
-    if (!testLlm.isIdle) testLlm.reset()
-    addModel.mutate(
-      {
-        mode: 'commercial',
-        model: modelName.trim(),
-        api_base: apiBase.trim() || null,
-        api_key: apiKey.trim() || null,
-      },
-      {
-        onSuccess: () => {
-          setModelName('')
-          setApiKey('')
-          setApiBase('')
-          testLlm.reset()
-        },
-      },
-    )
-  }
-
-  const models = (user.llm_models ?? []).filter((m) => m.mode !== 'local')
+  const data = credits.isSuccess ? credits.data : undefined
+  const costs = data?.costs
+  const hasCredits = Boolean(data?.has_server_ai && data.balance > 0)
+  const statusLabel = !data?.has_server_ai
+    ? '서비스 AI 미연결'
+    : hasCredits ? '공자 AI 활성' : '남은 크레딧 없음'
 
   return (
-    <section className="card settings-section" aria-labelledby="ai-models-title" style={{ marginTop: 24 }}>
-      <h2 id="ai-models-title" className="card-title">
-        모델 추가 및 관리
-      </h2>
-      <p className="field-hint" style={{ marginTop: 0, marginBottom: 16 }}>
-        Model 이름과 API Key를 입력해 추가하세요. OpenAI, Gemini, Claude 등 공식 API는 Base URL을 비워 두면 자동으로 연결돼요.
-      </p>
+    <section
+      id="ai"
+      className="card settings-section"
+      aria-labelledby="ai-title"
+      style={{ marginTop: 24 }}
+    >
+      <div className="between" style={{ marginBottom: 16 }}>
+        <h2 id="ai-title" className="card-title" style={{ margin: 0 }}>
+          AI 크레딧
+        </h2>
+        {data && (
+          <span className={hasCredits ? 'badge badge-green badge-wrap' : 'badge badge-gray badge-wrap'}>
+            {statusLabel}
+          </span>
+        )}
+      </div>
 
-      <form onSubmit={onAdd} className="form-grid" noValidate style={{ marginBottom: 24 }}>
-        <TextField
-          label="Model (모델명)"
-          placeholder="예: gpt-4o, gemini-2.5-flash, claude-sonnet-4-5"
-          value={modelName}
-          onChange={(e) => {
-            setModelName(e.target.value)
-            resetModelFormFeedback()
-          }}
-          maxLength={200}
-        />
-        <TextField
-          label="API Key"
-          type="password"
-          autoComplete="new-password"
-          placeholder="API Key 입력 (예: sk-..., AIza...)"
-          value={apiKey}
-          onChange={(e) => {
-            setApiKey(e.target.value)
-            resetModelFormFeedback()
-          }}
-          maxLength={500}
-        />
-        <div className="span-2">
-          <TextField
-            label="Base URL (선택 · 커스텀 게이트웨이)"
-            placeholder="예: https://api.openai.com/v1 (공식 Gemini·OpenAI·Claude는 비워도 자동 연결)"
-            value={apiBase}
-            onChange={(e) => {
-              setApiBase(e.target.value)
-              resetModelFormFeedback()
-            }}
-            maxLength={500}
-          />
-        </div>
-
-        <div className="span-2 between" style={{ marginTop: 4, flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 240px', minWidth: 0 }}>
-            {testLlm.isSuccess && (
-              <div className="alert alert-success" role="status">
-                {testLlm.data.message}
+      <div className="ai-credit-card">
+        <div className="ai-credit-hero">
+          {data && (
+            <div className="ai-credit-balance-wrap">
+              <div>
+                <span className="muted small">잔여 크레딧</span>
+                <div className="ai-credit-figure">
+                  <strong>{data.balance}</strong>
+                  <span>/ {data.initial_grant} 크레딧</span>
+                </div>
               </div>
-            )}
-            {testLlm.isError && (
-              <div className="alert alert-error" role="alert">
-                {messageOf(testLlm.error)}
-              </div>
-            )}
-            {addModel.isError && (
-              <div className="alert alert-error" role="alert">
-                {messageOf(addModel.error)}
-              </div>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={!modelName.trim() || testLlm.isPending}
-              onClick={onTest}
-            >
-              {testLlm.isPending ? '테스트 중…' : '연결 테스트'}
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={!canAdd}>
-              {addModel.isPending ? '추가 중…' : '+ 모델 추가'}
-            </button>
+            </div>
+          )}
+          {credits.isPending && <p role="status">잔액 확인 중…</p>}
+          {credits.isError && (
+            <div role="alert" className="stack-sm">
+              <span>크레딧 잔액을 불러오지 못했어요</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void credits.refetch()}>
+                다시 확인
+              </button>
+            </div>
+          )}
+          <div className="ai-credit-costs" aria-label="기능별 크레딧 차감 기준">
+            <span>공자 질문 {costs?.ai_chat ?? 1}크레딧</span>
+            <span>요구서 할 일 추출 {costs?.extract_brief ?? 2}크레딧</span>
+            <span>프로젝트 AI 초안 {costs?.project_draft ?? 2}크레딧</span>
+            <span>계약 조건 검토 {costs?.contract_analysis ?? 3}크레딧</span>
           </div>
         </div>
-      </form>
-
-      <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 20 }}>
-        <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700 }}>
-          등록된 모델 ({models.length})
-        </h3>
-        {(activateModel.isError || deleteModel.isError) && (
-          <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
-            {messageOf(activateModel.error ?? deleteModel.error)}
+        {data && (
+          <div
+            className="ai-credit-bar"
+            role="progressbar"
+            aria-label="잔여 크레딧"
+            aria-valuenow={data.balance}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(data.balance, data.initial_grant)}
+          >
+            <div
+              className="ai-credit-bar-fill"
+              style={{ width: `${Math.min(100, Math.round((data.balance / Math.max(1, data.initial_grant)) * 100))}%` }}
+            />
           </div>
         )}
-        {models.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>
-            아직 등록된 모델이 없어요. 위에서 사용할 모델을 추가해 주세요.
-          </p>
-        ) : (
-          <ul className="row-list" style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {models.map((item) => (
-              <li
-                key={item.id}
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '14px 16px',
-                  border: item.is_active ? '1px solid var(--color-primary)' : '1px solid var(--color-border)',
-                  borderRadius: 'var(--radius-md)',
-                  background: item.is_active ? 'var(--color-primary-soft)' : 'var(--color-surface)',
-                }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 220px', overflowWrap: 'anywhere' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="badge badge-gray">AI API</span>
-                    <strong style={{ fontSize: 15 }}>{item.model}</strong>
-                    {item.is_active && <span className="badge badge-green">사용 중</span>}
+        <p className="field-hint" style={{ margin: '12px 0 0' }}>
+          크레딧을 다 써도 기본 일정·정산 조회는 무료로 계속 쓸 수 있어요.
+        </p>
+      </div>
+
+      {data && (
+        <div className="ai-ledger-block">
+          <h3 className="ai-ledger-title">최근 사용 내역</h3>
+          {data.ledger.length === 0 ? (
+            <p className="muted small" style={{ margin: 0 }}>
+              아직 크레딧 변동 기록이 없어요. AI 매니저에게 질문하거나 요구서를 분석하면 내역이 여기에 기록돼요.
+            </p>
+          ) : (
+            <ul className="ai-ledger-list">
+              {data.ledger.slice(0, 12).map((row) => (
+                <li key={row.id} className="ai-ledger-row">
+                  <div className="ai-ledger-main">
+                    <strong>{row.label}</strong>
+                    <span className="muted small">
+                      {row.note} · {formatLedgerTime(row.created_at)}
+                    </span>
                   </div>
-                  <span className="muted small">
-                    Base URL: {item.api_base ?? '(공식 기본 엔드포인트)'} · API Key: {item.has_api_key ? '저장됨 (••••)' : '없음'}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                  {!item.is_active && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={activateModel.isPending}
-                      onClick={() => {
-                        activateModel.reset()
-                        deleteModel.reset()
-                        activateModel.mutate(item.id)
-                      }}
-                    >
-                      사용하기
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-danger-text btn-sm"
-                    disabled={deleteModel.isPending}
-                    onClick={() => {
-                      activateModel.reset()
-                      deleteModel.reset()
-                      deleteModel.mutate(item.id)
-                    }}
-                  >
-                    삭제
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="notice" style={{ marginTop: 20 }}>
-        <p>상용 모델 전송은 분석할 때마다 확인합니다. API 키는 서버에만 보관되며 화면 응답이나 로그에 노출되지 않습니다.</p>
-      </div>
+                  <div className="ai-ledger-right">
+                    <span className={row.delta > 0 ? 'ai-ledger-delta is-plus' : 'ai-ledger-delta'}>
+                      {row.delta > 0 ? `+${row.delta}` : row.delta}
+                    </span>
+                    <span className="muted small">잔여 {row.balance_after}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   )
 }
@@ -744,19 +662,19 @@ function AiModelManagerSection({ user }: { user: User }) {
 function EmailVerificationCard() {
   const status = useEmailVerificationStatus()
   const request = useRequestEmailVerification()
-  const [issuedPath, setIssuedPath] = useState('')
+  const issuedPath = request.data?.verification_path
 
   return (
     <section className="card settings-section" aria-label="이메일 인증" style={{ marginTop: 24 }}>
       <div className="card-head">
-        <h2 className="card-title">이메일 소유권 확인</h2>
+        <h2 className="card-title">이메일 인증</h2>
         <span className={status.data?.email_verified ? 'de-pill de-pill-ok' : 'de-pill de-pill-warn'}>
           {status.data?.email_verified ? '인증 완료' : '미인증'}
         </span>
       </div>
-      <p className="muted small" style={{ marginBottom: 14 }}>
-        현재 계정 이메일(<strong>{status.data?.email ?? '확인 중'}</strong>)의 소유권을 확인하면 초대 수락과 프로젝트
-        권한 부여를 더 안전하게 보호할 수 있습니다.
+      <p className="muted small" style={{ marginBottom: 12 }}>
+        현재 계정 이메일(<strong>{status.data?.email ?? '확인 중'}</strong>)을 인증하면 초대 수락과 프로젝트 권한
+        관리에 사용할 수 있어요.
       </p>
       {!status.data?.email_verified && (
         <div className="row">
@@ -764,28 +682,26 @@ function EmailVerificationCard() {
             type="button"
             className="btn btn-primary"
             disabled={request.isPending}
-            onClick={() =>
-              request.mutate(undefined, {
-                onSuccess: (res) => {
-                  if (res.verification_path) setIssuedPath(res.verification_path)
-                },
-              })
-            }
+            onClick={() => request.mutate()}
           >
             {request.isPending ? '요청 중…' : '이메일 인증 요청'}
           </button>
           <Link to="/verify-email" className="btn btn-secondary">
-            토큰 직접 입력
+            인증 코드 직접 입력
           </Link>
         </div>
       )}
-      {request.error && <p className="alert alert-error" style={{ marginTop: 10 }}>{messageOf(request.error)}</p>}
-      {issuedPath && (
-        <p className="de-banner de-banner-ok" style={{ marginTop: 12 }}>
-          인증 링크가 발급되었습니다.{' '}
-          <Link to={issuedPath} className="link-strong">
-            여기를 눌러 인증 완료하기 →
-          </Link>
+      {request.error && <p className="alert alert-error" style={{ marginTop: 12 }}>{messageOf(request.error)}</p>}
+      {request.isSuccess && !request.data.already_verified && (
+        <p className="de-banner de-banner-ok" role="status" style={{ marginTop: 12 }}>
+          {issuedPath ? (
+            <>
+              인증 링크가 발급되었어요.{' '}
+              <Link to={issuedPath} className="link-strong">
+                이메일 인증 완료하기
+              </Link>
+            </>
+          ) : '인증 메일을 보냈어요. 메일함을 확인해 주세요.'}
         </p>
       )}
     </section>

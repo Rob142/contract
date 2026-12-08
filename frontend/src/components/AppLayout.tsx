@@ -1,52 +1,56 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { useEffect, useId, useRef, useState, type ComponentProps } from 'react'
+import {
+  Bell,
+  Briefcase,
+  ChevronUp,
+  Ellipsis,
+  FileText,
+  FolderKanban,
+  Inbox,
+  LayoutDashboard,
+  LogOut,
+  MailCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Receipt,
+  Search,
+  Settings,
+  Users,
+} from 'lucide-react'
+import { motion } from 'motion/react'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 
 import { useLogout, useUpdateMe, type User } from '../api/auth'
 import { useCS, type InquiryAction, type Workspace } from '../api/clientService'
 import { useActionQueue } from '../api/dealEngine'
 import { useDashboard } from '../api/projects'
-import { mergeUnifiedActions, type InboxRow } from '../lib/actionSummary'
+import { Badge } from '@/components/ui/badge'
+import { CB_EXPO } from '@/components/ui/corbel-charts'
+import { CustomSelect } from '@/components/ui/custom-select'
+import { normalizeActionText, summarizeNotifications, type InboxRow } from '../lib/actionSummary'
 import { avatarInitial } from '../lib/format'
+import { cn } from '@/lib/utils'
 import { clearTabContext, getTabWorkspace, setTabWorkspace } from '../lib/workspaceContext'
 import { AiManagerWidget } from './AiManagerWidget'
 import { ContractToast } from './Toast'
-import {
-  BoardIcon,
-  ChevronDownIcon,
-  FileIcon,
-  HomeIcon,
-  InboxIcon,
-  PortfolioIcon,
-  ReceiptIcon,
-  SearchIcon,
-  SettingsIcon,
-} from './icons'
 
 const FREELANCER_CORE_NAV = [
-  { to: '/dashboard', label: '대시보드', Icon: HomeIcon, matches: ['/dashboard'] },
-  { to: '/contracts', label: '계약서', Icon: FileIcon, matches: ['/contracts'] },
-  { to: '/projects', label: '프로젝트', Icon: BoardIcon, matches: ['/projects'] },
-  { to: '/invoices', label: '청구·정산', Icon: ReceiptIcon, matches: ['/invoices', '/settlement'] },
+  { key: 'dashboard', to: '/dashboard', label: '대시보드', short: '오늘', Icon: LayoutDashboard, matches: ['/dashboard'] },
+  { key: 'contracts', to: '/contracts', label: '계약서', short: '계약', Icon: FileText, matches: ['/contracts'] },
+  { key: 'projects', to: '/projects', label: '프로젝트', short: '프로젝트', Icon: FolderKanban, matches: ['/projects'] },
+  { key: 'invoices', to: '/invoices', label: '청구·정산', short: '정산', Icon: Receipt, matches: ['/invoices', '/settlement'] },
 ] as const
 
 const FREELANCER_GROWTH_NAV = [
-  { to: '/portfolio', label: '포트폴리오·프로필', Icon: PortfolioIcon, matches: ['/portfolio', '/client-profile'] },
-  { to: '/client-requests', label: '받은 의뢰', Icon: InboxIcon, matches: ['/client-requests'] },
-] as const
-
-const MOBILE_NAV_ITEMS = [
-  { to: '/dashboard', label: '대시보드', Icon: HomeIcon, matches: ['/dashboard'] },
-  { to: '/contracts', label: '계약서', Icon: FileIcon, matches: ['/contracts'] },
-  { to: '/projects', label: '프로젝트', Icon: BoardIcon, matches: ['/projects'] },
-  { to: '/invoices', label: '청구·정산', Icon: ReceiptIcon, matches: ['/invoices', '/settlement'] },
-  { to: '/portfolio', label: '포트폴리오', Icon: PortfolioIcon, matches: ['/portfolio', '/client-profile'] },
+  { key: 'portfolio', to: '/portfolio', label: '포트폴리오·프로필', short: '포트폴리오', Icon: Briefcase, matches: ['/portfolio', '/client-profile'] },
+  { key: 'requests', to: '/client-requests', label: '받은 의뢰', short: '의뢰', Icon: Inbox, matches: ['/client-requests'] },
 ] as const
 
 const CLIENT_NAV_ITEMS = [
-  { section: 'experts', label: '전문가 찾기', Icon: SearchIcon, matches: ['/client/experts'] },
-  { section: 'inquiries', label: '의뢰·견적', Icon: InboxIcon, matches: ['/client/inquiries'] },
-  { section: 'dashboard', label: '진행 프로젝트', Icon: BoardIcon, matches: ['/client/dashboard', '/client/projects'] },
-  { section: 'team', label: '공간·팀 설정', Icon: SettingsIcon, matches: ['/client/team'] },
+  { key: 'experts', section: 'experts', label: '전문가 찾기', short: '전문가', Icon: Search, matches: ['/client/experts'] },
+  { key: 'inquiries', section: 'inquiries', label: '의뢰·견적', short: '의뢰', Icon: Inbox, matches: ['/client/inquiries'] },
+  { key: 'dashboard', section: 'dashboard', label: '진행 프로젝트', short: '프로젝트', Icon: FolderKanban, matches: ['/client/dashboard', '/client/projects'] },
+  { key: 'team', section: 'team', label: '공간·팀 설정', short: '팀 설정', Icon: Users, matches: ['/client/team'] },
 ] as const
 
 const SIDEBAR_COLLAPSED_KEY = 'fh-sidebar-collapsed'
@@ -62,355 +66,414 @@ function isPathActive(pathname: string, matches: readonly string[]) {
   return matches.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }
 
-function UserMenu({ user }: { user: User }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const logout = useLogout()
-  const navigate = useNavigate()
-  const location = useLocation()
+function menuItems(menu: HTMLDivElement | null) {
+  return Array.from(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])
+}
 
-  const [lastPath, setLastPath] = useState(location.pathname)
-  if (lastPath !== location.pathname) {
-    setLastPath(location.pathname)
-    setOpen(false)
-  }
+function useShellMenu() {
+  const location = useLocation()
+  const [openAt, setOpenAt] = useState<string | null>(null)
+  const open = openAt === location.key
+  if (openAt !== null && !open) setOpenAt(null)
+
+  const id = useId()
+  const wrapper = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const close = () => setOpenAt(null)
 
   useEffect(() => {
     if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !wrapper.current?.contains(event.target)) setOpenAt(null)
     }
     document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
+    const firstItem = menuItems(menu.current)[0] ?? menu.current
+    firstItem?.focus()
+    return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [open])
 
-  const handleLogout = () => {
-    clearTabContext()
-    logout.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) })
-  }
+  const wrapperProps: ComponentProps<'div'> = {
+    ref: wrapper,
+    onBlur: (event) => {
+      if (open && event.relatedTarget instanceof Node && !wrapper.current?.contains(event.relatedTarget)) close()
+    },
+    onKeyDown: (event) => {
+      if (!open) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+        trigger.current?.focus()
+        return
+      }
 
-  return (
-    <div className="user-menu" ref={ref}>
-      <button
-        type="button"
-        className="user-menu-button"
-        aria-label={`${user.name} 계정 메뉴`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="avatar">{avatarInitial(user.name)}</span>
-        <span className="user-menu-name">{user.name}</span>
-        <ChevronDownIcon size={16} />
-      </button>
-      {open && (
-        <div className="user-menu-list" role="menu">
-          <Link to="/settings" role="menuitem" onClick={() => setOpen(false)}>
-            내 정보와 설정
-          </Link>
-          <Link to="/verify-email" role="menuitem" onClick={() => setOpen(false)}>
-            이메일 인증 확인
-          </Link>
-          <button type="button" role="menuitem" onClick={handleLogout} disabled={logout.isPending}>
-            로그아웃
-          </button>
-        </div>
-      )}
-    </div>
-  )
+      const items = menuItems(menu.current)
+      if (!items.length) return
+      const current = items.findIndex((item) => item === document.activeElement)
+      let next: number
+      switch (event.key) {
+        case 'ArrowDown':
+          next = (current + 1) % items.length
+          break
+        case 'ArrowUp':
+          next = current <= 0 ? items.length - 1 : current - 1
+          break
+        case 'Home':
+          next = 0
+          break
+        case 'End':
+          next = items.length - 1
+          break
+        default:
+          return
+      }
+      event.preventDefault()
+      items[next]?.focus()
+    },
+  }
+  const triggerProps = {
+    ref: trigger,
+    'aria-haspopup': 'menu',
+    'aria-expanded': open,
+    'aria-controls': open ? id : undefined,
+    onClick: () => setOpenAt(open ? null : location.key),
+  } satisfies ComponentProps<'button'>
+  const menuProps = { ref: menu, id, role: 'menu', tabIndex: -1 }
+  return { open, close, wrapperProps, triggerProps, menuProps }
 }
 
-function ThemeToggle() {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
-    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
-  )
+const NOTIFICATION_LIMIT = 8
 
-  const toggle = () => {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    document.documentElement.dataset.theme = next
-    try {
-      localStorage.setItem('fh-theme', next)
-    } catch {
-      /* ignore */
-    }
-    setTheme(next)
-  }
-
-  return (
-    <button
-      type="button"
-      className="theme-toggle"
-      onClick={toggle}
-      aria-label={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
-      title={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
-    >
-      <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
-      <span className="theme-toggle-label">{theme === 'dark' ? '라이트' : '다크'}</span>
-    </button>
-  )
-}
-
-function ActionQueueMenu({ userId }: { userId: string }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const location = useLocation()
+function useShellNotifications(userId: string, side: InquiryAction['side']) {
   const queue = useActionQueue(Boolean(userId))
   const inbox = useCS<InboxRow[]>('/inbox', Boolean(userId))
   const dashboard = useDashboard()
+  const inquiries = useCS<InquiryAction[]>('/inquiry-actions', Boolean(userId))
+  const queueItems = queue.data ?? []
+  const summary = summarizeNotifications({
+    side,
+    queueItems,
+    inboxRows: inbox.data ?? [],
+    todos: dashboard.data?.todos ?? [],
+    upcoming: dashboard.data?.upcoming ?? [],
+    inquiryItems: inquiries.data ?? [],
+  })
+  // The summary keeps the queue entry when both sources report the same quote.
+  const quoteActions = queueItems.filter((item) => item.side === side && item.category === 'inquiry_preparation')
+  const quoteKeys = new Set(quoteActions.map((item) => `aq:${item.key}`))
+  const dashboardActions = summary.actionItems.filter((item) => !quoteKeys.has(item.key))
+  const rows = [
+    ...summary.inquiryItems.map((item) => ({
+      key: `inq:${item.quote_id}`,
+      href: item.view_url,
+      badgeClass: 'badge badge-green',
+      badgeLabel: '의뢰·견적',
+      title: normalizeActionText(item.title).replace(/\s*(?:·\s*)?\bv\d+\b/gi, '').trim() || '견적 확인',
+      meta: [item.counterparty_name, item.next_action].filter(Boolean).join(' · '),
+    })),
+    ...summary.actionItems.map((item) => quoteKeys.has(item.key) ? {
+      ...item,
+      badgeLabel: '의뢰·견적',
+      title: item.title.replace(/\s*(?:·\s*)?\bv\d+\b/gi, '').trim() || '견적 확인',
+    } : item),
+  ]
 
-  const [lastPath, setLastPath] = useState(location.pathname + location.search)
-  if (lastPath !== location.pathname + location.search) {
-    setLastPath(location.pathname + location.search)
-    setOpen(false)
+  return {
+    rows,
+    overdueCount: summary.overdueCount,
+    invoiceActionCount: summary.invoiceActionCount,
+    inquiryCount: summary.inquiryItems.length + new Set(quoteActions.map((item) => item.target_id)).size,
+    dashboardCount: dashboardActions.length,
+    dashboardUrgent: dashboardActions.some((item) => item.isOverdue),
+    inquiryError: Boolean(inquiries.error),
+    refetchInquiries: () => void inquiries.refetch(),
+    totalCount: summary.totalCount,
   }
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
-
-  const { mine: items } = mergeUnifiedActions(
-    queue.data ?? [],
-    inbox.data ?? [],
-    dashboard.data?.todos ?? [],
-  )
-  const overdueCount = items.filter((i) => i.isOverdue).length
-
-  return (
-    <div className="user-menu" ref={ref}>
-      <button
-        type="button"
-        className={items.length > 0 ? 'btn btn-secondary fh-queue-btn has-items' : 'btn btn-secondary fh-queue-btn'}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span>내 차례</span>
-        <span className={overdueCount > 0 ? 'fh-queue-count is-urgent' : 'fh-queue-count'}>
-          {items.length}
-        </span>
-      </button>
-      {open && (
-        <div className="user-menu-list fh-queue-popover" role="menu">
-          <div className="fh-queue-head">
-            <strong>확인할 항목</strong>
-            <span className="muted small">{items.length}건</span>
-          </div>
-          {items.length === 0 ? (
-            <p className="muted small" style={{ padding: '10px 12px', margin: 0 }}>
-              지금 처리할 항목이 없어요.
-            </p>
-          ) : (
-            items.slice(0, 8).map((item) => (
-              <Link
-                key={item.key}
-                to={item.href}
-                role="menuitem"
-                className="fh-queue-row"
-                onClick={() => setOpen(false)}
-              >
-                <div className="fh-queue-row-top">
-                  <span className={item.badgeClass}>{item.badgeLabel}</span>
-                </div>
-                <strong>{item.title}</strong>
-                {item.meta && <span className="muted small">{item.meta}</span>}
-              </Link>
-            ))
-          )}
-        </div>
-      )}
-    </div>
-  )
 }
 
-function InquiryActionMenu({ userId }: { userId: string }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const location = useLocation()
-  const actions = useCS<InquiryAction[]>('/inquiry-actions', Boolean(userId))
-
-  const [lastPath, setLastPath] = useState(location.pathname + location.search)
-  if (lastPath !== location.pathname + location.search) {
-    setLastPath(location.pathname + location.search)
-    setOpen(false)
-  }
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
-
-  const items = actions.data ?? []
-  if (!actions.error && items.length === 0) return null
-
-  return (
-    <div className="user-menu" ref={ref}>
-      <button
-        type="button"
-        className="btn btn-secondary fh-inquiry-btn"
-        aria-label={actions.error ? '의뢰 보완함 오류' : `의뢰 보완함 ${items.length}건`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="fh-inquiry-full">{actions.error ? '의뢰 보완함 (!)' : `의뢰 보완함 ${items.length}`}</span>
-        <span className="fh-inquiry-short" aria-hidden="true">{actions.error ? '의뢰 !' : `의뢰 ${items.length}`}</span>
-      </button>
-      {open && (
-        <div className="user-menu-list fh-inquiry-popover" role="menu">
-          {actions.error ? (
-            <button type="button" role="menuitem" onClick={() => void actions.refetch()}>
-              보완함 다시 불러오기
-            </button>
-          ) : (
-            items.map((item) => (
-              <Link
-                key={`${item.side}-${item.quote_id}`}
-                to={item.view_url}
-                role="menuitem"
-                onClick={() => setOpen(false)}
-              >
-                <strong>{item.title}</strong> · v{item.quote_seq} ({item.counterparty_name}) — {item.next_action}
-              </Link>
-            ))
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function UnifiedWorkspaceSwitcher({
-  user,
-  clientMode,
-  activeWorkspaceId,
-  workspaces,
-  onSwitchMode,
+function NotificationBell({
+  data,
+  align = 'left',
 }: {
-  user: User
-  clientMode: boolean
-  activeWorkspaceId: string
-  workspaces: Workspace[]
-  onSwitchMode: (mode: 'freelancer' | 'client', targetPath: string) => void
+  data: ReturnType<typeof useShellNotifications>
+  align?: 'left' | 'right'
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  const activeWs = workspaces.find((w) => w.id === activeWorkspaceId)
+  const { open, close, wrapperProps, triggerProps, menuProps } = useShellMenu()
+  const [expanded, setExpanded] = useState(false)
+  if (!open && expanded) setExpanded(false)
 
   useEffect(() => {
-    if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
+    if (expanded) menuItems(menuProps.ref.current).filter((item) => item.tagName === 'A')[NOTIFICATION_LIMIT]?.focus()
+  }, [expanded, menuProps.ref])
 
   return (
-    <div className="fh-ws-switcher" ref={ref}>
+    <div className="fh-notif-wrap relative" {...wrapperProps}>
       <button
         type="button"
-        className="fh-ws-trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        className="fh-icon-btn relative grid h-8 w-8 place-items-center rounded-full text-[var(--cb-muted)] "
+        aria-label={data.totalCount > 0 ? `알림 ${data.totalCount}건` : '알림'}
+        title={data.totalCount > 0 ? `알림 ${data.totalCount}건` : '알림'}
+        {...triggerProps}
       >
-        <span className={clientMode ? 'fh-ws-dot is-client' : 'fh-ws-dot'} aria-hidden="true">
-          {clientMode ? '의' : '프'}
-        </span>
-        <span className="fh-ws-meta">
-          <strong>{clientMode ? activeWs?.name ?? '클라이언트 공간' : '내 프리랜서 업무'}</strong>
-          <small>{clientMode ? '의뢰 · 승인 공간' : user.name}</small>
-        </span>
-        <ChevronDownIcon size={16} />
+        <Bell size={16} strokeWidth={2} aria-hidden="true" />
+        {data.totalCount > 0 && (
+          <span
+            className={cn(
+              'fh-bell-dot absolute right-1.5 top-1.5 h-2 w-2 rounded-full',
+              data.overdueCount > 0 ? 'is-urgent bg-[var(--cb-down)]' : 'bg-[var(--cb-pill)]',
+            )}
+            aria-hidden="true"
+          />
+        )}
       </button>
 
       {open && (
-        <div className="fh-ws-menu" role="menu" aria-label="작업 공간 전환">
-          <p className="fh-ws-group-label">프리랜서 매니저</p>
-          <button
-            type="button"
-            role="menuitem"
-            className={!clientMode ? 'fh-ws-option is-current' : 'fh-ws-option'}
-            onClick={() => {
-              setOpen(false)
-              onSwitchMode('freelancer', '/dashboard')
-            }}
-          >
-            <span>내 프리랜서 업무</span>
-            {!clientMode && <span className="de-pill de-pill-ok">현재</span>}
-          </button>
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ duration: 0.18, ease: CB_EXPO }}
+          className={cn(
+            'fh-notif-popover overflow-hidden rounded-[22px] border border-[var(--cb-line)] bg-[var(--cb-float)] shadow-[var(--cb-shadow-pop)]',
+            align === 'right' && 'is-right',
+          )}
+          aria-label="알림 목록"
+          {...menuProps}
+        >
+          <div className="fh-queue-head flex items-center justify-between border-b border-[var(--cb-line)] px-4 py-3">
+            <strong className="text-[13.5px] font-bold text-[var(--cb-text)]">알림</strong>
+            <Badge tone="neutral" className="mono-num">{data.totalCount}건</Badge>
+          </div>
 
-          <p className="fh-ws-group-label">클라이언트 공간 ({workspaces.length})</p>
-          {workspaces.length === 0 ? (
+          {data.inquiryError && (
             <button
               type="button"
               role="menuitem"
-              className="fh-ws-option"
-              onClick={() => {
-                setOpen(false)
-                onSwitchMode('client', '/client')
-              }}
+              tabIndex={-1}
+              className="fh-notif-retry w-full px-4 py-2.5 text-left text-xs font-semibold"
+              onClick={data.refetchInquiries}
             >
-              <span>+ 새 의뢰 공간 만들기</span>
+              의뢰 알림 다시 불러오기
             </button>
-          ) : (
-            workspaces.map((w) => {
-              const isCur = clientMode && w.id === activeWorkspaceId
-              return (
-                <button
-                  key={w.id}
-                  type="button"
-                  role="menuitem"
-                  className={isCur ? 'fh-ws-option is-current' : 'fh-ws-option'}
-                  onClick={() => {
-                    setTabWorkspace(user.id, w.id)
-                    setOpen(false)
-                    onSwitchMode('client', `/client/experts?workspace=${encodeURIComponent(w.id)}`)
-                  }}
-                >
-                  <span>{w.name}</span>
-                  <small className="muted">{w.role}</small>
-                </button>
-              )
-            })
           )}
+
+          {data.totalCount === 0 && !data.inquiryError ? (
+            <p className="p-4 text-xs text-[var(--cb-faint)]">
+              지금 확인할 알림이 없어요.
+            </p>
+          ) : (
+            <div className="fh-notif-list divide-y divide-[var(--cb-line)]">
+              {data.rows.slice(0, expanded ? data.rows.length : NOTIFICATION_LIMIT).map((item) => (
+                <Link
+                  key={item.key}
+                  to={item.href}
+                  role="menuitem"
+                  tabIndex={-1}
+                  className="fh-queue-row flex flex-col gap-1 px-4 py-3 no-underline transition-colors hover:bg-[var(--cb-well)]"
+                  onClick={close}
+                >
+                  <div className="fh-queue-row-top">
+                    <span className={item.badgeClass}>{item.badgeLabel}</span>
+                  </div>
+                  <strong className="text-[13px] font-semibold text-[var(--cb-text)]">{item.title}</strong>
+                  {item.meta && <span className="text-xs text-[var(--cb-faint)]">{item.meta}</span>}
+                </Link>
+              ))}
+              {!expanded && data.totalCount > NOTIFICATION_LIMIT && (
+                <button type="button" role="menuitem" tabIndex={-1} className="fh-pop-item" onClick={() => setExpanded(true)}>
+                  전체 보기
+                </button>
+              )}
+            </div>
+          )}
+        </motion.div>
+      )}
+    </div>
+  )
+}
+
+function ProfileMenu({
+  menu,
+  logout,
+  onLogout,
+  mobile = false,
+}: {
+  menu: ReturnType<typeof useShellMenu>
+  logout: ReturnType<typeof useLogout>
+  onLogout: () => void
+  mobile?: boolean
+}) {
+  if (!menu.open) return null
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.16, ease: CB_EXPO }}
+      className={cn(
+        'fh-profile-popover rounded-[20px] border border-[var(--cb-line)] bg-[var(--cb-float)] p-1.5 shadow-[var(--cb-shadow-pop)]',
+        mobile && 'fh-mobile-profile-popover',
+      )}
+      aria-label="프로필 및 설정"
+      {...menu.menuProps}
+    >
+      <Link to="/settings" role="menuitem" tabIndex={-1} className="fh-pop-item" onClick={menu.close}>
+        <Settings size={15} strokeWidth={2} aria-hidden="true" />
+        <span>내 정보와 설정</span>
+      </Link>
+      <Link to="/verify-email" role="menuitem" tabIndex={-1} className="fh-pop-item" onClick={menu.close}>
+        <MailCheck size={15} strokeWidth={2} aria-hidden="true" />
+        <span>이메일 인증 확인</span>
+      </Link>
+      <div className="my-1 h-px bg-[var(--cb-line)]" role="separator" />
+      {logout.isError && (
+        <p className="px-2.5 pt-1 text-xs text-[var(--cb-down)]" role="alert">로그아웃하지 못했어요.</p>
+      )}
+      <button
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        className="fh-pop-item is-danger"
+        onClick={onLogout}
+        aria-disabled={logout.isPending}
+      >
+        <LogOut size={15} strokeWidth={2} aria-hidden="true" />
+        <span>{logout.isPending ? '로그아웃 중' : logout.isError ? '다시 시도' : '로그아웃'}</span>
+      </button>
+    </motion.div>
+  )
+}
+
+function useProfileLogout() {
+  const logout = useLogout()
+  const navigate = useNavigate()
+
+  const handleLogout = async () => {
+    if (logout.isPending) return
+    try {
+      // The session change can unmount this menu before per-call mutation callbacks fire.
+      await logout.mutateAsync(undefined)
+    } catch {
+      return
+    }
+    clearTabContext()
+    navigate('/login', { replace: true })
+  }
+  return { logout, handleLogout }
+}
+
+function SidebarProfileCard({ user, collapsed }: { user: User; collapsed: boolean }) {
+  const menu = useShellMenu()
+  const { logout, handleLogout } = useProfileLogout()
+
+  return (
+    <div className="fh-profile-wrap relative" {...menu.wrapperProps}>
+      <button
+        type="button"
+        className="fh-profile-card flex w-full items-center gap-2.5 rounded-2xl px-2.5 py-2 text-left"
+        aria-label={`${user.name} 프로필 및 설정 메뉴`}
+        title={collapsed ? `${user.name} · 내 정보와 설정` : undefined}
+        {...menu.triggerProps}
+      >
+        <span className="avatar fh-profile-avatar grid h-9 w-9 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]">
+          {avatarInitial(user.name)}
+        </span>
+        <span className="fh-profile-meta min-w-0 flex-1">
+          <strong className="block truncate text-[13px] font-semibold text-[var(--cb-text)]">{user.name}</strong>
+          <small className="block truncate text-[11.5px] text-[var(--cb-faint)]">{user.email}</small>
+        </span>
+        <ChevronUp size={15} strokeWidth={2} className="fh-profile-chev text-[var(--cb-faint)]" aria-hidden="true" />
+      </button>
+
+      <ProfileMenu menu={menu} logout={logout} onLogout={handleLogout} />
+    </div>
+  )
+}
+
+function MobileUserMenu({ user }: { user: User }) {
+  const menu = useShellMenu()
+  const { logout, handleLogout } = useProfileLogout()
+
+  return (
+    <div className="fh-mobile-profile-wrap relative" {...menu.wrapperProps}>
+      <button
+        type="button"
+        className="fh-mobile-avatar-btn grid h-9 w-9 place-items-center rounded-full"
+        aria-label={`${user.name} 프로필 및 설정`}
+        {...menu.triggerProps}
+      >
+        <span className="avatar grid h-8 w-8 place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]">
+          {avatarInitial(user.name)}
+        </span>
+      </button>
+      <ProfileMenu menu={menu} logout={logout} onLogout={handleLogout} mobile />
+    </div>
+  )
+}
+
+type NavBadge = { count: number; tone: 'urgent' | 'teal' | 'cobalt' }
+
+function MobileTabBadge({ count, tone }: NavBadge) {
+  return (
+    <span className={`fh-btab-badge is-${tone} mono-num`} aria-label={`${count}건`}>
+      {count > 9 ? '9+' : count}
+    </span>
+  )
+}
+
+function MobileTab({ to, label, Icon, active, badge }: {
+  to: string
+  label: string
+  Icon: typeof LayoutDashboard
+  active: boolean
+  badge: NavBadge | null
+}) {
+  return (
+    <Link to={to} className={cn('fh-btab', active && 'active')} aria-current={active ? 'page' : undefined}>
+      <span className="fh-btab-ico"><Icon size={19} strokeWidth={1.9} aria-hidden="true" /></span>
+      <span>{label}</span>
+      {badge && <MobileTabBadge {...badge} />}
+    </Link>
+  )
+}
+
+function MobileMoreMenu({ inquiryCount }: { inquiryCount: number }) {
+  const location = useLocation()
+  const menu = useShellMenu()
+  const active = FREELANCER_GROWTH_NAV.some(({ matches }) => isPathActive(location.pathname, matches))
+
+  return (
+    <div {...menu.wrapperProps}>
+      <button
+        type="button"
+        className={cn('fh-btab fh-more-trigger', active && 'active')}
+        aria-current={active ? 'page' : undefined}
+        aria-label={inquiryCount > 0 ? `더보기, 받은 의뢰 ${inquiryCount}건` : '더보기'}
+        {...menu.triggerProps}
+      >
+        <span className="fh-btab-ico"><Ellipsis size={19} strokeWidth={1.9} aria-hidden="true" /></span>
+        <span>더보기</span>
+        {inquiryCount > 0 && <MobileTabBadge count={inquiryCount} tone="teal" />}
+      </button>
+      {menu.open && (
+        <div className="fh-profile-popover fh-more-popover" aria-label="더보기 메뉴" {...menu.menuProps}>
+          {[...FREELANCER_GROWTH_NAV].reverse().map(({ key, to, label, Icon, matches }) => (
+            <Link
+              key={to}
+              to={to}
+              role="menuitem"
+              tabIndex={-1}
+              className="fh-pop-item"
+              aria-current={isPathActive(location.pathname, matches) ? 'page' : undefined}
+              onClick={menu.close}
+            >
+              <Icon size={15} strokeWidth={2} aria-hidden="true" />
+              <span>{label}</span>
+              {key === 'requests' && inquiryCount > 0 && (
+                <Badge tone="good" className="ml-auto mono-num">{inquiryCount}건</Badge>
+              )}
+            </Link>
+          ))}
         </div>
       )}
     </div>
@@ -434,11 +497,13 @@ export function AppLayout({ user }: { user: User }) {
       return next
     })
   }
+
   const workspaces = useCS<Workspace[]>('/workspaces', Boolean(user.id))
   const wsList = workspaces.data ?? []
-
   const clientMode = location.pathname.startsWith('/client/') || location.pathname === '/client'
-  const urlWid = new URLSearchParams(location.search).get('workspace') ?? ''
+  const notif = useShellNotifications(user.id, clientMode ? 'client' : 'freelancer')
+  const search = new URLSearchParams(location.search)
+  const urlWid = search.get('workspace') ?? ''
   const tabWorkspace = getTabWorkspace(user.id)
   const activeWorkspaceId = urlWid || tabWorkspace || wsList[0]?.id || ''
   const clientTarget = activeWorkspaceId
@@ -452,129 +517,289 @@ export function AppLayout({ user }: { user: User }) {
       { preferred_mode: mode },
       {
         onError: () =>
-          setPrefNotice('현재 화면으로 이동했습니다. 다음 접속용 기본 화면 기억은 저장하지 못했습니다.'),
+          setPrefNotice('화면을 바꿨지만 기본 시작 화면 설정은 저장하지 못했어요.'),
       },
+    )
+  }
+
+  const badgeForFreelancer = (key: string): NavBadge | null => {
+    if (key === 'dashboard' && notif.dashboardCount > 0) {
+      return { count: notif.dashboardCount, tone: notif.dashboardUrgent ? 'urgent' : 'cobalt' }
+    }
+    if (key === 'invoices' && notif.invoiceActionCount > 0) {
+      return { count: notif.invoiceActionCount, tone: 'cobalt' }
+    }
+    if (key === 'requests' && notif.inquiryCount > 0) {
+      return { count: notif.inquiryCount, tone: 'teal' }
+    }
+    return null
+  }
+
+  const badgeForClient = (key: string): NavBadge | null => {
+    if (key === 'inquiries' && notif.inquiryCount > 0) {
+      return { count: notif.inquiryCount, tone: 'teal' }
+    }
+    return null
+  }
+
+  const renderNavItem = ({
+    to,
+    label,
+    Icon,
+    matches,
+    badge,
+  }: {
+    to: string
+    label: string
+    Icon: typeof LayoutDashboard
+    matches: readonly string[]
+    badge: NavBadge | null
+  }) => {
+    const active = isPathActive(location.pathname, matches)
+    return (
+      <Link
+        key={to}
+        to={to}
+        title={label}
+        aria-current={active ? 'page' : undefined}
+        className={cn(
+          'fh-side-link flex items-center rounded-full text-[13.5px] font-semibold no-underline transition-colors',
+          sidebarCollapsed ? 'mx-auto h-10 w-10 justify-center p-0' : 'gap-2.5 px-3.5 py-2.5',
+          active
+            ? 'active bg-[var(--cb-pill)] text-[var(--cb-on-pill)]'
+            : 'text-[var(--cb-muted)] hover:bg-[var(--cb-well)] hover:text-[var(--cb-text)]',
+        )}
+      >
+        <Icon size={17} strokeWidth={1.9} className="flex-none" aria-hidden="true" />
+        <span className="fh-side-link-text truncate">{label}</span>
+        {badge && (
+          <span
+            className={cn(
+              'fh-side-badge mono-num',
+              `is-${badge.tone}`,
+              sidebarCollapsed
+                ? cn(
+                    'absolute right-1.5 top-1.5 h-2 w-2 min-w-0 rounded-full p-0 text-[0px] leading-none',
+                    badge.tone === 'urgent'
+                      ? 'bg-[var(--cb-down)]'
+                      : active
+                        ? 'bg-[var(--cb-on-pill)]'
+                        : 'bg-[var(--cb-pill)]',
+                  )
+                : cn(
+                    'ml-auto inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold leading-5',
+                    active
+                      ? 'bg-white/20 text-[var(--cb-on-pill)]'
+                      : badge.tone === 'urgent'
+                        ? 'bg-[var(--cb-down-soft)] text-[var(--cb-down)]'
+                        : 'bg-[var(--cb-well)] text-[var(--cb-text)]',
+                  ),
+            )}
+            aria-label={`${badge.count}건`}
+          >
+            {sidebarCollapsed ? '' : badge.count}
+          </span>
+        )}
+      </Link>
     )
   }
 
   return (
     <div className="fh-shell">
-      {/* Notion-Clean Collapsible Left Sidebar (Desktop) */}
-      <aside className={sidebarCollapsed ? 'fh-sidebar is-collapsed' : 'fh-sidebar'} aria-label="워크스페이스 사이드바">
-        <div className="fh-sidebar-top">
-          <Link to={clientMode ? clientTarget : '/dashboard'} className="logo fh-brand" aria-label="Freelance Hub 홈" title="Freelance Hub">
-            <span className="fh-brand-mark" aria-hidden="true">FH</span>
-            <span className="logo-full">Freelance Hub</span>
-          </Link>
-          <button
-            type="button"
-            className="fh-sidebar-collapse-btn"
-            onClick={toggleSidebar}
-            aria-label={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
-            title={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+      {/* Desktop Self-Contained Left Sidebar (Tailwind + shadcn + Corbel Mono) */}
+      <aside
+        data-shadcn=""
+        className={cn(
+          'fh-sidebar border-r border-[var(--cb-line)] bg-[var(--color-sidebar)]',
+          sidebarCollapsed && 'is-collapsed',
+        )}
+        aria-label="워크스페이스 사이드바"
+      >
+        <div className="fh-sidebar-top flex items-center justify-between gap-2 px-3.5 py-4">
+          <Link
+            to={clientMode ? clientTarget : '/dashboard'}
+            className="logo fh-brand inline-flex min-w-0 items-center gap-2.5 no-underline"
+            aria-label="Freelance Hub 홈"
+            title="Freelance Hub"
           >
-            {sidebarCollapsed ? '⟩' : '⟨'}
-          </button>
+            <span
+              className="fh-brand-mark grid h-9 w-9 flex-none place-items-center rounded-xl bg-[var(--cb-pill)] text-[13px] font-bold tracking-tight text-[var(--cb-on-pill)]"
+              aria-hidden="true"
+            >
+              FH
+            </span>
+            <span className="logo-full truncate text-[15px] font-bold tracking-[-0.02em] text-[var(--cb-text)]">
+              Freelance Hub
+            </span>
+          </Link>
+          <div className="fh-sidebar-top-actions flex items-center gap-1">
+            <NotificationBell data={notif} align="left" />
+            <button
+              type="button"
+              className="fh-icon-btn grid h-8 w-8 place-items-center rounded-full text-[var(--cb-muted)] "
+              onClick={toggleSidebar}
+              aria-label={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+              title={sidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen size={16} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <PanelLeftClose size={16} strokeWidth={2} aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
 
-        <UnifiedWorkspaceSwitcher
-          user={user}
-          clientMode={clientMode}
-          activeWorkspaceId={activeWorkspaceId}
-          workspaces={wsList}
-          onSwitchMode={switchMode}
-        />
+        {/* Corbel Pill 2-Tab Role Switcher (프리랜서 | 클라이언트) */}
+        <div className="fh-mode-wrap px-3 pb-3">
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              className={cn(
+                'fh-mode-mini mx-auto grid h-9 w-9 place-items-center rounded-full bg-[var(--cb-well)] text-xs font-bold text-[var(--cb-text)]',
+                clientMode && 'is-client',
+              )}
+              title={clientMode ? '프리랜서 모드로 전환' : '클라이언트 모드로 전환'}
+              aria-label={clientMode ? '프리랜서 모드로 전환' : '클라이언트 모드로 전환'}
+              disabled={update.isPending}
+              onClick={() =>
+                clientMode ? switchMode('freelancer', '/dashboard') : switchMode('client', clientTarget)
+              }
+            >
+              {clientMode ? '클' : '프'}
+            </button>
+          ) : (
+            <div
+              className="fh-mode-seg relative grid grid-cols-2 rounded-full bg-[var(--cb-well)] p-[3px]"
+              role="tablist"
+              aria-label="이용 역할 전환"
+            >
+              <span
+                className="pointer-events-none absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)]"
+                aria-hidden="true"
+              >
+                <motion.span
+                  className="block h-full rounded-full bg-[var(--cb-glass-3)] shadow-[0_2px_8px_rgba(0,0,0,0.08)]"
+                  initial={false}
+                  animate={{ x: clientMode ? '100%' : '0%' }}
+                  transition={{ duration: 0.35, ease: CB_EXPO }}
+                />
+              </span>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!clientMode}
+                className={cn(
+                  'fh-mode-btn relative z-[1] h-8 rounded-full text-[12.5px] font-semibold',
+                  !clientMode ? 'is-active text-[var(--cb-text)]' : 'text-[var(--cb-muted)] hover:text-[var(--cb-text)]',
+                )}
+                disabled={update.isPending}
+                onClick={() => {
+                  if (clientMode) switchMode('freelancer', '/dashboard')
+                }}
+              >
+                프리랜서
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={clientMode}
+                className={cn(
+                  'fh-mode-btn relative z-[1] h-8 rounded-full text-[12.5px] font-semibold',
+                  clientMode ? 'is-active is-client text-[var(--cb-text)]' : 'text-[var(--cb-muted)] hover:text-[var(--cb-text)]',
+                )}
+                disabled={update.isPending}
+                onClick={() => {
+                  if (!clientMode) switchMode('client', clientTarget)
+                }}
+              >
+                클라이언트
+              </button>
+            </div>
+          )}
 
-        <nav className="fh-side-nav" aria-label="사이드바 주요 메뉴">
+          {/* 클라이언트 탭일 때만 의뢰 공간(워크스페이스) 선택기 표시 */}
+          {clientMode && !sidebarCollapsed && (
+            <CustomSelect
+              size="sm"
+              className="mt-2.5"
+              selectClassName="fh-ws-select"
+              aria-label="클라이언트 의뢰 공간 선택"
+              value={location.pathname === '/client' && search.get('new') === '1' ? '__new__' : activeWorkspaceId || '__new__'}
+              onChange={async (e) => {
+                const val = e.target.value
+                if (val === '__new__') {
+                  const { newClientWorkspacePath } = await import('../pages/ClientServicePage')
+                  navigate(newClientWorkspacePath)
+                  return
+                }
+                setTabWorkspace(user.id, val)
+                navigate(`/client/experts?workspace=${encodeURIComponent(val)}`)
+              }}
+            >
+              {wsList.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+              <option value="__new__" data-select-action="">+ 새 의뢰 공간 만들기</option>
+            </CustomSelect>
+          )}
+        </div>
+
+        <nav className="fh-side-nav flex flex-1 flex-col gap-1 px-2.5 py-1" aria-label="사이드바 주요 메뉴">
           {!clientMode ? (
             <>
-              <p className="fh-side-label">매니저 업무</p>
-              {FREELANCER_CORE_NAV.map(({ to, label, Icon, matches }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  title={label}
-                  className={() => (isPathActive(location.pathname, matches) ? 'fh-side-link active' : 'fh-side-link')}
-                >
-                  <Icon size={17} />
-                  <span className="fh-side-link-text">{label}</span>
-                </NavLink>
-              ))}
-              <div className="fh-side-sep" aria-hidden="true" />
-              <p className="fh-side-label" style={{ marginTop: 14 }}>성장 · 매칭</p>
-              {FREELANCER_GROWTH_NAV.map(({ to, label, Icon, matches }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  title={label}
-                  className={() => (isPathActive(location.pathname, matches) ? 'fh-side-link active' : 'fh-side-link')}
-                >
-                  <Icon size={17} />
-                  <span className="fh-side-link-text">{label}</span>
-                </NavLink>
-              ))}
+              {FREELANCER_CORE_NAV.map(({ key, to, label, Icon, matches }) =>
+                renderNavItem({ to, label, Icon, matches, badge: badgeForFreelancer(key) }),
+              )}
+              <div className="fh-side-sep my-2 h-px bg-[var(--cb-line)]" aria-hidden="true" />
+              {FREELANCER_GROWTH_NAV.map(({ key, to, label, Icon, matches }) =>
+                renderNavItem({ to, label, Icon, matches, badge: badgeForFreelancer(key) }),
+              )}
             </>
           ) : (
-            <>
-              <p className="fh-side-label">클라이언트 매칭</p>
-              {CLIENT_NAV_ITEMS.map(({ section, label, Icon, matches }) => (
-                <NavLink
-                  key={section}
-                  to={`/client/${section}${activeWorkspaceId ? `?workspace=${encodeURIComponent(activeWorkspaceId)}` : ''}`}
-                  title={label}
-                  className={() => (isPathActive(location.pathname, matches) ? 'fh-side-link active' : 'fh-side-link')}
-                >
-                  <Icon size={17} />
-                  <span className="fh-side-link-text">{label}</span>
-                </NavLink>
-              ))}
-            </>
+            CLIENT_NAV_ITEMS.map(({ key, section, label, Icon, matches }) =>
+              renderNavItem({
+                to: `/client/${section}${activeWorkspaceId ? `?workspace=${encodeURIComponent(activeWorkspaceId)}` : ''}`,
+                label,
+                Icon,
+                matches,
+                badge: badgeForClient(key),
+              }),
+            )
           )}
         </nav>
 
-        <div className="fh-sidebar-foot">
-          <NavLink to="/settings" title="내 정보와 설정" className="fh-side-link">
-            <SettingsIcon size={17} />
-            <span className="fh-side-link-text">내 정보와 설정</span>
-          </NavLink>
+        <div className="fh-sidebar-foot border-t border-[var(--cb-line)] p-2.5">
+          <SidebarProfileCard user={user} collapsed={sidebarCollapsed} />
         </div>
       </aside>
 
       <div className="fh-stage">
-        <header className="app-header">
+        {/* 모바일·태블릿 전용 슬림 상단 바 */}
+        <header data-shadcn="" className="app-header fh-mobile-header">
           <div className="app-header-inner">
-            <Link to={clientMode ? clientTarget : '/dashboard'} className="logo fh-mobile-logo" aria-label="Freelance Hub 홈">
-              <span className="logo-full">Freelance Hub</span>
-              <span className="logo-short" aria-hidden="true">FH</span>
+            <Link to={clientMode ? clientTarget : '/dashboard'} className="logo fh-brand inline-flex items-center gap-2 no-underline" aria-label="Freelance Hub 홈">
+              <span className="fh-brand-mark grid h-8 w-8 place-items-center rounded-xl bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]" aria-hidden="true">FH</span>
+              <span className="logo-full text-sm font-bold text-[var(--cb-text)]">Freelance Hub</span>
             </Link>
-            <nav className="top-nav fh-compact-nav" aria-label="주요 메뉴">
-              {(clientMode ? [] : MOBILE_NAV_ITEMS).map(({ to, label, matches }) => (
-                <NavLink key={to} to={to} className={() => (isPathActive(location.pathname, matches) ? 'active' : '')}>
-                  {label}
-                </NavLink>
-              ))}
-            </nav>
-            <div className="header-right">
-              <ActionQueueMenu userId={user.id} />
-              <InquiryActionMenu userId={user.id} />
-              <ThemeToggle />
+            <div className="header-right flex items-center gap-2">
               <button
                 type="button"
-                className="btn btn-secondary mode-switch"
-                aria-label={clientMode ? '프리랜서 화면으로 전환' : '클라이언트 화면으로 전환'}
+                className={cn(
+                  'fh-mobile-mode-pill h-8 rounded-full bg-[var(--cb-well)] px-3 text-xs font-semibold text-[var(--cb-text)]',
+                  clientMode && 'is-client',
+                )}
                 disabled={update.isPending}
-                onClick={() => {
-                  const mode = clientMode ? 'freelancer' : 'client'
-                  const target = mode === 'client' ? clientTarget : '/dashboard'
-                  switchMode(mode, target)
-                }}
+                onClick={() =>
+                  clientMode ? switchMode('freelancer', '/dashboard') : switchMode('client', clientTarget)
+                }
               >
-                <span className="mode-switch-full">{clientMode ? '프리랜서 화면으로' : '클라이언트 화면으로'}</span>
-                <span className="mode-switch-short" aria-hidden="true">
-                  {clientMode ? '프리랜서 화면' : '클라이언트 화면'}
-                </span>
+                {clientMode ? '프리랜서로' : '클라이언트로'}
               </button>
-              <UserMenu user={user} />
+              <NotificationBell data={notif} align="right" />
+              <MobileUserMenu user={user} />
             </div>
           </div>
         </header>
@@ -594,17 +819,37 @@ export function AppLayout({ user }: { user: User }) {
         </main>
       </div>
 
-      {/* 모바일 하단 탭바 (640px 미만에서만 표시) */}
-      {!clientMode && (
-        <nav className="bottom-tabs" aria-label="주요 메뉴">
-          {MOBILE_NAV_ITEMS.map(({ to, label, Icon, matches }) => (
-            <NavLink key={to} to={to} className={() => (isPathActive(location.pathname, matches) ? 'active' : '')}>
-              <Icon size={22} />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-      )}
+      {/* 모바일·태블릿 고정 하단 탭 바 */}
+      <nav
+        data-shadcn=""
+        className={clientMode ? 'fh-bottom-tabs is-4' : 'fh-bottom-tabs is-5'}
+        aria-label="모바일 주요 메뉴"
+      >
+        {clientMode
+          ? CLIENT_NAV_ITEMS.map(({ key, section, short, Icon, matches }) => (
+              <MobileTab
+                key={section}
+                to={`/client/${section}${activeWorkspaceId ? `?workspace=${encodeURIComponent(activeWorkspaceId)}` : ''}`}
+                label={short}
+                Icon={Icon}
+                active={isPathActive(location.pathname, matches)}
+                badge={badgeForClient(key)}
+              />
+            ))
+          : <>
+              {FREELANCER_CORE_NAV.map(({ key, to, short, Icon, matches }) => (
+                <MobileTab
+                  key={to}
+                  to={to}
+                  label={short}
+                  Icon={Icon}
+                  active={isPathActive(location.pathname, matches)}
+                  badge={badgeForFreelancer(key)}
+                />
+              ))}
+              <MobileMoreMenu inquiryCount={notif.inquiryCount} />
+            </>}
+      </nav>
 
       <AiManagerWidget user={user} />
       <ContractToast />

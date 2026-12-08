@@ -319,7 +319,10 @@ def test_analysis_failure_keeps_contract_confirmed(
         def generate_json(self, *_: Any, **__: Any) -> Any:
             raise LlmOutputError("llm_blocked", "blocked")
 
-    monkeypatch.setattr(analyze_job, "get_provider", lambda mode: Broken())
+    from app.api.routes import analysis as analysis_route
+
+    monkeypatch.setattr(analysis_route, "get_provider", lambda mode, user: Broken())
+    monkeypatch.setattr(analyze_job, "get_provider", lambda mode, user: Broken())
     client.post(
         f"{API}/contracts/{contract_id}/analyze", json={"llm_mode": "commercial", "consent_external": True}
     )
@@ -548,11 +551,11 @@ def test_p_be_07_llm_test_supports_keyless_api_base_and_isolates_new_model(
         json={
             "mode": "commercial",
             "model": "vllm-qwen",
-            "api_base": "https://vllm.example.com/v1",
+            "api_base": "https://8.8.8.8/v1",
         },
     )
     assert keyless_res.status_code == 200, keyless_res.text
-    assert captured[-1]["api_base"] == "https://vllm.example.com/v1"
+    assert captured[-1]["api_base"] == "https://8.8.8.8/v1"
     assert captured[-1]["api_key"] == "custom"
 
     # 키 없이 api_base만 있는 상용 모델을 활성 모델로 등록하면 /llm/status와 /llm/test가 모두 허용한다
@@ -561,7 +564,7 @@ def test_p_be_07_llm_test_supports_keyless_api_base_and_isolates_new_model(
         json={
             "mode": "commercial",
             "model": "vllm-qwen",
-            "api_base": "https://vllm.example.com/v1",
+            "api_base": "https://8.8.8.8/v1",
         },
     )
     assert add_keyless.status_code == 201
@@ -584,7 +587,7 @@ def test_new_be_02_llm_test_does_not_leak_new_key_to_saved_base(
         json={
             "mode": "commercial",
             "model": "gpt-4o",
-            "api_base": "https://proxy.example.com/v1",
+            "api_base": "https://1.1.1.1/v1",
             "api_key": "sk-old-proxy",
         },
     )
@@ -648,7 +651,7 @@ def test_new_be_02_llm_test_does_not_leak_new_key_to_saved_base(
     )
     assert res_retest.status_code == 200, res_retest.text
     assert captured[-1]["api_key"] == "sk-old-proxy"
-    assert captured[-1].get("api_base") == "https://proxy.example.com/v1"
+    assert captured[-1].get("api_base") == "https://1.1.1.1/v1"
 
     # 5) 로컬: 같은 모델명 + 새 api_key + api_base 생략 → 이전 saved_base로 새 키를 보내지 않는다
     res_local_new_key = client.post(

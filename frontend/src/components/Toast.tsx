@@ -10,22 +10,22 @@ const EVENT_TEXT: Record<
   { text: (title: string) => string; link: (id: string) => string; tone: ToastTone }
 > = {
   extracted: {
-    text: (t) => `«${t}» 텍스트 추출이 끝났어요. 조건을 확인해 주세요.`,
+    text: (t) => `'${t}' 텍스트 추출이 끝났어요. 조건을 확인해 주세요.`,
     link: (id) => `/contracts/${id}`,
     tone: 'ok',
   },
   analyzed: {
-    text: (t) => `«${t}» 분석이 끝났어요. 결과를 확인해 보세요.`,
-    link: (id) => `/contracts/${id}/analysis`,
+    text: (t) => `'${t}' 분석이 끝났어요. 결과를 확인해 보세요.`,
+    link: (id) => `/contracts/${id}`,
     tone: 'ok',
   },
   failed: {
-    text: (t) => `«${t}» 텍스트 추출에 실패했어요.`,
+    text: (t) => `'${t}' 텍스트 추출에 실패했어요.`,
     link: (id) => `/contracts/${id}`,
     tone: 'warning',
   },
   analyze_failed: {
-    text: (t) => `«${t}» 분석을 마치지 못했어요.`,
+    text: (t) => `'${t}' 분석을 마치지 못했어요.`,
     link: (id) => `/contracts/${id}`,
     tone: 'warning',
   },
@@ -60,8 +60,9 @@ export function ContractToast() {
     ) => {
       const fn = tone === 'warning' ? toast.warning : tone === 'info' ? toast.info : toast.success
       fn(text, {
+        id: `${tone}:${text}:${opts.description ?? ''}`,
         description: opts.description,
-        duration: opts.duration ?? 4200,
+        duration: opts.duration ?? 3000,
         action: opts.action,
       })
     }
@@ -71,7 +72,7 @@ export function ContractToast() {
       emit(spec.tone, spec.text(event.title), {
         duration: 5200,
         action: {
-          label: '보기',
+          label: '계약서 보기',
           onClick: () => navigate(spec.link(event.contractId)),
         },
       })
@@ -102,6 +103,10 @@ export function ContractToast() {
     <Toaster
       theme={theme}
       position="bottom-center"
+      className="fh-contract-toaster"
+      offset={{ bottom: 'var(--fh-floating-bottom, 32px)' }}
+      mobileOffset={{ bottom: 'var(--fh-floating-bottom, 16px)' }}
+      visibleToasts={2}
       closeButton
       richColors
       toastOptions={{

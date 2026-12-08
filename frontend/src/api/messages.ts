@@ -1,5 +1,7 @@
 import { ApiError } from './client'
 
+export const UNSUPPORTED_FILE_TYPE_MESSAGE = 'PDF, DOCX, TXT, MD 파일만 올릴 수 있어요.'
+
 const MESSAGES: Record<string, string> = {
   invalid_credentials: '이메일 또는 비밀번호가 올바르지 않아요.',
   too_many_attempts: '로그인 시도가 너무 많아요. 5분 뒤에 다시 시도해 주세요.',
@@ -18,7 +20,11 @@ const MESSAGES: Record<string, string> = {
   encrypted_pdf: '암호가 걸린 PDF는 읽을 수 없어요. 암호를 해제한 뒤 다시 올려 주세요.',
   invalid_pdf: '손상되었거나 읽을 수 없는 PDF예요.',
   too_many_pages: '페이지가 너무 많아요. 50쪽 이하로 나눠 올려 주세요.',
-  file_too_large: '파일이 너무 커요. 20MB 이하만 올릴 수 있어요.',
+  file_too_large: '파일이 너무 커요. 더 작은 파일을 올려 주세요.',
+  unsupported_file_type: UNSUPPORTED_FILE_TYPE_MESSAGE,
+  invalid_verification_token: '유효하지 않거나 만료된 인증 코드예요. 새 인증 메일을 요청해 주세요.',
+  email_verification_required: '계속하려면 먼저 이메일을 인증해 주세요.',
+  email_delivery_unavailable: '지금은 인증 메일을 보낼 수 없어요. 잠시 후 다시 시도해 주세요.',
   contract_busy: '처리 중인 작업이 있어요. 작업을 취소하거나 끝난 뒤 다시 시도해 주세요.',
   contract_in_use: '프로젝트에 연결된 계약서는 삭제할 수 없어요.',
   contract_not_reviewable: '아직 텍스트 추출이 끝나지 않았어요.',
@@ -66,9 +72,10 @@ const MESSAGES: Record<string, string> = {
   consent_required: '상용 모델로 보내려면 외부 전송에 동의해 주세요.',
   analysis_running: '이미 분석하고 있어요. 끝날 때까지 기다려 주세요.',
   analysis_not_found: '먼저 계약 분석을 실행해 주세요.',
-  llm_not_configured: '상용 모델 API 키가 설정되지 않았어요. 설정의 AI 탭에서 입력해 주세요.',
-  local_llm_not_configured: '로컬 LLM 모델이 설정되지 않았어요. 설정의 AI 탭에서 연결해 주세요.',
-  llm_auth_failed: 'API 키가 거절됐어요. 설정의 AI 탭에서 API 키를 확인해 주세요.',
+  llm_not_configured: '현재 서비스 AI가 준비 중이에요. 잠시 후 다시 시도해 주세요.',
+  local_llm_not_configured: '현재 서비스 AI가 준비 중이에요. 잠시 후 다시 시도해 주세요.',
+  llm_auth_failed: '서비스 AI 연결 인증에 실패했어요. 잠시 후 다시 시도해 주세요.',
+  insufficient_credits: 'AI 크레딧이 부족해요. 설정의 AI 크레딧 화면에서 잔여 크레딧을 확인해 주세요.',
   llm_unavailable: '모델 서버에 연결하지 못했어요. 설정값과 네트워크 상태를 확인해 주세요.',
   file_type_not_allowed: '올릴 수 없는 파일 형식이에요. 문서·이미지·압축 파일 등 일반 자료만 올려 주세요.',
   feedback_disabled: '이 링크에서는 의견을 남길 수 없어요.',
@@ -87,6 +94,8 @@ const MESSAGES: Record<string, string> = {
   invalid_result: '이 분석의 검토 항목이 아니에요.',
   portfolio_exists: '이 프로젝트로 만든 포트폴리오 카드가 이미 있어요.',
   portfolio_not_ready: '공유하려면 카드를 "공개할 준비가 됐어요" 상태로 먼저 표시해 주세요.',
+  portfolio_photos_required: '공개하려면 이 포트폴리오 카드에 사진 파일을 최소 5장 올려 주세요.',
+  public_portfolio_required: '전문가 찾기에 공개하려면 사진 5장 이상이 있는 포트폴리오 카드를 전체 공개해 주세요.',
   wrong_password: '현재 비밀번호가 올바르지 않아요.',
   same_password: '지금 쓰는 비밀번호와 다른 비밀번호를 입력해 주세요.',
   idempotency_key_required: '요청 확인 키가 빠졌어요. 화면을 새로고침한 뒤 다시 시도해 주세요.',
@@ -112,6 +121,10 @@ const MESSAGES: Record<string, string> = {
   extra_quote_unaccepted: '고객이 수락하지 않은 추가 견적은 발행할 수 없어요.',
   work_closure_blocked: '완료되지 않은 의무·검수·변경이 있어 정상 업무 종결을 진행할 수 없어요.',
   settlement_closure_blocked: '미수금이 남아 있어 정상 정산 종결을 진행할 수 없어요.',
+  brief_source_conflict: '계약서와 별도 요구서는 각각 가져와 주세요.',
+  brief_extract_failed: '요구서에서 글자를 읽지 못했어요. 파일을 확인하거나 내용을 직접 입력해 주세요.',
+  brief_empty: '분석할 요구서 파일을 올리거나 내용을 입력해 주세요.',
+  ai_draft_closed: '이미 반영했거나 닫은 초안이에요.',
   ai_draft_stale: '초안 생성 이후 합의 범위가 변경되었어요. 최신 기준으로 다시 생성해 주세요.',
   internal_error: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.',
 }
@@ -123,6 +136,10 @@ const DETAIL_CODES: Record<string, RegExp> = {
 
 export function messageOf(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.status === 413 && error.code === 'file_too_large') {
+      const limit = error.message.match(/\b\d+(?:\.\d+)?\s*[KMG]B\b/i)?.[0]
+      if (limit) return `파일이 너무 커요. ${limit} 이하만 올릴 수 있어요.`
+    }
     const pattern = DETAIL_CODES[error.code]
     const base = MESSAGES[error.code]
     if (pattern && base) {

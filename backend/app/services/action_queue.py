@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import literal, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import today
@@ -33,6 +33,7 @@ from app.services.deal_engine import (
     compute_entitlement_eligibility,
     has_project_permission,
 )
+from app.services.invoices import current_successor
 
 
 def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
@@ -128,9 +129,11 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
         )
     )
     for p in owned_projects:
+        work_open = p.work_closed_at is None and p.closure_reason != "cancelled"
         # 2a) Submitted client materials waiting for freelancer sufficiency judgment (R2)
         for ob in db.scalars(
             select(ProjectObligation).where(
+                literal(work_open),
                 ProjectObligation.project_id == p.id,
                 ProjectObligation.kind == "material",
                 ProjectObligation.status == "submitted",
@@ -158,7 +161,9 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
         # 2b) External PO conflicts & eligible unbilled entitlements (R9)
         ents = list(
             db.scalars(
-                select(BillingEntitlement).where(BillingEntitlement.project_id == p.id)
+                select(BillingEntitlement).where(
+                    BillingEntitlement.project_id == p.id, literal(p.closure_reason != "cancelled")
+                )
             )
         )
         if ents:
@@ -169,6 +174,7 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                 res = compute_entitlement_eligibility(
                     db, p, e, ent_issued=issued_map, ent_drafted=drafted_map
                 )
+                unreserved = res["remaining_amount"] - res["drafted_amount"]
                 if e.conflict_status == "blocked_external_conflict":
                     items.append(
                         dict(
@@ -188,8 +194,13 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                             href=f"/projects/{p.id}?engine=entitlements",
                         )
                     )
-                elif res["eligibility_status"] in ("eligible", "partially_billed"):
-                    rem = int(res["remaining_amount"])
+                elif res["eligibility_status"] in ("eligible", "partially_billed") and unreserved > 0:
+                    rem = int(unreserved)
+                    term_id = (
+                        current_successor(db, e.payment_term_id, p.contract_version_id)
+                        if e.payment_term_id is not None
+                        else None
+                    )
                     items.append(
                         dict(
                             key=f"bill-eligible:{e.id}",
@@ -202,6 +213,7 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                             title=f"청구 가능: {e.label} ({rem:,}원)",
                             detail="모든 지급 요건이 충족되었습니다. 인보이스 초안을 만들 수 있습니다.",
                             target_id=e.id,
+                            payment_term_id=term_id,
                             version_ref=f"ent#{e.seq}",
                             required_action="인보이스 작성",
                             is_overdue=bool(e.due_date and e.due_date < today_date),
@@ -210,7 +222,9 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                     )
 
         # 2c) Overdue client reviews (reminder only, never auto-approved!)
-        for d in db.scalars(select(ClientDelivery).where(ClientDelivery.project_id == p.id)):
+        for d in db.scalars(
+            select(ClientDelivery).where(ClientDelivery.project_id == p.id, literal(work_open))
+        ):
             lv = db.scalar(
                 select(ClientDeliveryVersion)
                 .where(ClientDeliveryVersion.delivery_id == d.id)
@@ -265,7 +279,7 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                     project_id=p.id,
                     project_name=p.name,
                     counterparty_name="",
-                    title=f"담당자 복구 승인 요청: {prop_user.name if prop_user else '후임 담당자'}",
+                    title=f"새 담당자 확인 요청: {prop_user.name if prop_user else '후임 담당자'}",
                     detail=rec_req.reason or "고객사에서 후임 담당자 지정을 요청했습니다.",
                     target_id=rec_req.id,
                     version_ref="recovery",
@@ -280,7 +294,12 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
         db.scalars(
             select(ClientProjectLink)
             .join(ClientProjectMember, ClientProjectMember.link_id == ClientProjectLink.id)
-            .where(ClientProjectMember.user_id == user.id)
+            .join(
+                WorkspaceMember,
+                (WorkspaceMember.workspace_id == ClientProjectLink.workspace_id)
+                & (WorkspaceMember.user_id == ClientProjectMember.user_id),
+            )
+            .where(ClientProjectMember.user_id == user.id, WorkspaceMember.role != "viewer")
         )
     )
     seen_projects: set[UUID] = set()
@@ -289,38 +308,46 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
             continue
         seen_projects.add(link.project_id)
         p_client = db.get(Project, link.project_id)
-        if p_client is None or p_client.owner_id == user.id or p_client.status == "archived":
+        if (
+            p_client is None
+            or p_client.owner_id == user.id
+            or p_client.status == "archived"
+            or p_client.work_closed_at is not None
+            or p_client.closure_reason == "cancelled"
+        ):
             continue
         can_review = has_project_permission(db, link, user.id, "review")
         can_terms = has_project_permission(db, link, user.id, "terms")
+        can_finance = has_project_permission(db, link, user.id, "finance")
         base_href = f"/client/projects/{p_client.id}?workspace={link.workspace_id}"
 
         # 3a) Requested materials waiting for client upload (R2)
-        for ob in db.scalars(
-            select(ProjectObligation).where(
-                ProjectObligation.project_id == p_client.id,
-                ProjectObligation.kind == "material",
-                ProjectObligation.status.in_(("requested", "needs_more")),
-            )
-        ):
-            items.append(
-                dict(
-                    key=f"material-submit:{ob.id}",
-                    side="client",
-                    category="material_request",
-                    priority=86,
-                    project_id=p_client.id,
-                    project_name=p_client.name,
-                    counterparty_name="",
-                    title=f"자료 제출 필요: {ob.title}",
-                    detail=ob.material_note or "작업 착수에 필요한 자료를 제출해 주세요.",
-                    target_id=ob.id,
-                    version_ref=f"ob#{ob.seq}",
-                    required_action="자료 제출",
-                    is_overdue=bool(ob.due_date and ob.due_date < today_date),
-                    href=f"{base_href}&engine=obligations",
+        if can_terms or has_project_permission(db, link, user.id, "manage"):
+            for ob in db.scalars(
+                select(ProjectObligation).where(
+                    ProjectObligation.project_id == p_client.id,
+                    ProjectObligation.kind == "material",
+                    ProjectObligation.status.in_(("requested", "needs_more")),
                 )
-            )
+            ):
+                items.append(
+                    dict(
+                        key=f"material-submit:{ob.id}",
+                        side="client",
+                        category="material_request",
+                        priority=86,
+                        project_id=p_client.id,
+                        project_name=p_client.name,
+                        counterparty_name="",
+                        title=f"자료 제출 필요: {ob.title}",
+                        detail=ob.material_note or "작업 착수에 필요한 자료를 제출해 주세요.",
+                        target_id=ob.id,
+                        version_ref=f"ob#{ob.seq}",
+                        required_action="자료 제출",
+                        is_overdue=bool(ob.due_date and ob.due_date < today_date),
+                        href=f"{base_href}&engine=obligations",
+                    )
+                )
 
         # 3b) Pending delivery versions awaiting review (can_review)
         if can_review:
@@ -367,6 +394,8 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                     ProfessionalRecord.state == "submitted",
                     ProfessionalRecord.kind.in_(
                         ("interpreter_session", "delivery_log", "advisory", "handover")
+                        if can_finance
+                        else ("interpreter_session", "delivery_log", "handover")
                     ),
                 )
             ):
@@ -397,6 +426,8 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                     ChangeProposal.status == "proposed",
                 )
             ):
+                if not can_finance and cp.source_kind == "advisory_overage":
+                    continue
                 items.append(
                     dict(
                         key=f"change-decide:{cp.id}",
@@ -407,10 +438,12 @@ def build_action_queue(db: Session, user: User) -> list[dict[str, Any]]:
                         project_name=p_client.name,
                         counterparty_name="",
                         title=f"변경 합의 대기: {cp.title}",
-                        detail=f"금액 변화 {int(cp.amount_delta):+,}원 · 납기 {cp.due_date_delta_days:+d}일",
+                        detail=(
+                            f"금액 변화 {int(cp.amount_delta):+,}원 · " if can_finance else ""
+                        ) + f"납기 {cp.due_date_delta_days:+d}일",
                         target_id=cp.id,
                         version_ref=f"cp#{cp.seq}",
-                        required_action="조건·비용 합의",
+                        required_action="조건·비용 합의" if can_finance else "조건 합의",
                         is_overdue=False,
                         href=f"{base_href}&engine=changes",
                     )

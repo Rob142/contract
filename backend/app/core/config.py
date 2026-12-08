@@ -20,10 +20,15 @@ class Settings(BaseSettings):
 
     # 로그인 시도 제한
     login_max_attempts: int = 5
+    login_ip_max_attempts: int = 30
     login_window_seconds: int = 300
+    registration_ip_max_attempts: int = 15
+    ai_chat_user_max_attempts: int = 20
+    ai_chat_ip_max_attempts: int = 60
 
     # E1: 이메일 인증 강제 플래그 (신규 초대/권한 부여/의뢰 생성 시). 기본 false로 기존 흐름과 호환
     require_email_verification_for_new_grants: bool = False
+    email_verification_required: bool = False
 
     # 사용자 API 키 등 DB 저장 비밀값 암호화 키 (미설정 시 database_url에서 파생)
     secret_encryption_key: str | None = None
@@ -60,10 +65,19 @@ class Settings(BaseSettings):
     # 페이지당 추출 글자 수가 이보다 적으면 스캔 페이지로 보고 OCR한다
     min_text_chars_per_page: int = 20
 
-    # AI 분석 (설계서 4장). 상용 모델: "gemini", "litellm", 또는 "fake"(테스트·화면 확인용, 외부 전송 없음)
+    # 서비스 공용 AI 설정 (유저는 본인 API 키를 입력하지 않고 기본 30크레딧으로 사용)
+    # 1) 통합 설정: AI_MODEL + AI_API_KEY (Gemini · OpenAI · Claude · 커스텀 게이트웨이 모두 지원)
+    ai_model: str | None = None
+    ai_api_key: str | None = None
+    ai_api_base: str | None = None
+    # 2) 공급자별 단축 설정 (선택 · 위 통합 설정이 비어 있을 때 자동 인식)
     llm_commercial_provider: str = "gemini"
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-4o-mini"
+    anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-sonnet-4-5"
     # 로컬 LLM 기본값 (선택)
     local_llm_model: str | None = None
     local_llm_api_base: str | None = None

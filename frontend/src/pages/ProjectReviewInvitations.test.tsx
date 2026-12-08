@@ -117,7 +117,7 @@ afterEach(async () => {
 })
 
 describe('프로젝트 검수 참여 초대 발급·관리', () => {
-  it('검수 참여자 행에 다섯 가지 권한 상태를 표시한다', async () => {
+  it('검수 참여자 행에 부여된 권한 배지를 표시한다', async () => {
     seedProject(false)
     qc.setQueryData(clientServiceKey(membersApiPath), [{
       id: 'reviewer', name: '검수 참여자', can_review: true, can_terms: false, can_finance: false, approver: false,
@@ -125,9 +125,7 @@ describe('프로젝트 검수 참여 초대 발급·관리', () => {
     await render(membersPath, <ClientProjectView id="project" embedded />)
     const row = [...host.querySelectorAll('.cs-member')].find((member) => member.querySelector('strong')?.textContent === '검수 참여자')
     expect(row).toBeDefined()
-    expect([...row!.querySelectorAll('.de-pill')].map((badge) => badge.textContent)).toEqual([
-      '의견 허용', '검수 허용', '조건 합의 없음', '재무 없음', '최종 승인 없음',
-    ])
+    expect([...row!.querySelectorAll('.de-pill')].map((badge) => badge.textContent)).toEqual(['검수'])
   })
 
   it('선택한 팀원의 기존 권한을 불러오고 금액 열람만 바꿔도 검수·합의 권한을 유지한다', async () => {
@@ -284,7 +282,8 @@ describe('프로젝트 검수 참여 초대 수락', () => {
     expect(loadInviteReceipt('guest')).not.toBeNull()
     fetchMock.mockResolvedValueOnce(Response.json({}, { status }))
     await render(invitePath, <ClientInvitePage />)
-    await check(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('이 초대를 열 수 없습니다'))
+    await check(() => expect(host.textContent).toContain('이 초대를 열 수 없습니다'))
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('만료·취소되었거나 권한이 회수되었을 수 있습니다')
     expect(loadInviteReceipt('guest')).toBeNull()
     expect([...host.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/client'])
     expect(host.querySelector('form')).toBeNull()

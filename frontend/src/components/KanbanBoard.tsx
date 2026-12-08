@@ -1,4 +1,5 @@
 import { useState, type CSSProperties, type PointerEvent, type FormEvent } from 'react'
+import { ChevronLeft, ChevronRight, GripVertical, Plus } from 'lucide-react'
 
 import type { User } from '../api/auth'
 import { messageOf } from '../api/messages'
@@ -65,17 +66,17 @@ function TaskCard({
       <button type="button" className="task-drag-handle"
         aria-label={`${task.title} 이동`} title="끌어서 다른 상태로 이동 · 클릭하면 상태 선택"
         onClick={onOpen}
-      >⠿</button>
+      >
+        <GripVertical size={14} strokeWidth={2} aria-hidden="true" />
+      </button>
       <button type="button" className="task-card-button" onClick={onOpen}>
         {task.label && <span className="badge badge-gray">{task.label}</span>}
         <strong className="task-title">{task.title}</strong>
-        {task.status === 'done' ? (
-          <span className="task-meta task-meta-done">✓ 완료 기록 저장됨</span>
-        ) : task.checklist.length > 0 ? (
+        {task.status !== 'done' && task.checklist.length > 0 && (
           <span className="task-meta">
             체크리스트 {checklistDone} / {task.checklist.length}
           </span>
-        ) : null}
+        )}
         <span className="task-foot">
           <span className={overdue ? 'task-date is-overdue' : 'task-date'} hidden={grouped && task.status !== 'done'}>
             {task.status === 'done' && task.completed_at
@@ -167,7 +168,6 @@ function AddTaskDialog({ projectId, status, onDone }: { projectId: string; statu
           value={dueDate}
           fieldClassName="span-2"
           onChange={(e) => setDueDate(e.target.value)}
-          hint="같은 열에서 마감일이 같은 작업은 함께 묶여요."
         />
         {create.isError && (
           <div className="alert alert-error span-2" role="alert">
@@ -236,7 +236,6 @@ export function KanbanBoard({
         </div>
       )}
       <div role="status" aria-live="polite" className="kanban-announcement">{announcement}</div>
-      <p className="field-hint">카드 본문이나 ⠿ 손잡이를 잡아 다른 열로 이동하세요. 터치 화면에서는 손잡이를 사용하세요. 클릭하면 상세가 열려요. 마감일은 선택 사항이에요.</p>
       <div className="kanban" style={columnsStyle} onClickCapture={onClickCapture}>
         {COLUMNS.map((status) => {
           const items = byColumn(status)
@@ -259,9 +258,9 @@ export function KanbanBoard({
                   aria-label={`${STATUS_LABELS[status]} 열 펼치기 (${items.length}개)`}
                   onClick={() => toggleColumn(status)}
                 >
-                  <span aria-hidden="true">›</span>
+                  <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
                   <h2 id={`col-${status}`}>{STATUS_LABELS[status]}</h2>
-                  <span className="kanban-count">{items.length}</span>
+                  <span className="kanban-count mono-num">{items.length}</span>
                 </button>
               </section>
             )
@@ -275,9 +274,8 @@ export function KanbanBoard({
             >
               <header className="kanban-head">
                 <h2 id={`col-${status}`} className="kanban-col-title">
-                  <span className={`kanban-status-dot is-${status}`} aria-hidden="true" />
                   <span>{STATUS_LABELS[status]}</span>
-                  <span className="kanban-col-count">{items.length}</span>
+                  <span className="kanban-col-count mono-num">{items.length}</span>
                 </h2>
                 <span className="kanban-head-actions">
                   <button
@@ -286,7 +284,7 @@ export function KanbanBoard({
                     aria-label={`${STATUS_LABELS[status]}에 작업 추가`}
                     onClick={() => setAddingTo(status)}
                   >
-                    +
+                    <Plus size={15} strokeWidth={2.2} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -296,7 +294,7 @@ export function KanbanBoard({
                     title="열 접기"
                     onClick={() => toggleColumn(status)}
                   >
-                    ‹
+                    <ChevronLeft size={15} strokeWidth={2} aria-hidden="true" />
                   </button>
                 </span>
               </header>
@@ -322,7 +320,7 @@ export function KanbanBoard({
                   />
                   ))
                   return group.grouped ? (
-                    <li key={group.key} className={`deadline-group deadline-tone-${Number(group.dueDate!.replaceAll('-', '')) % 3}`}>
+                    <li key={group.key} className="deadline-group">
                       <div className="deadline-group-title">{formatShortDate(group.dueDate!)} 마감 · {group.tasks.length}개</div>
                       <ul className="deadline-group-list">{cards}</ul>
                     </li>
@@ -335,7 +333,8 @@ export function KanbanBoard({
               </ul>
 
               <button type="button" className="add-task-button" onClick={() => setAddingTo(status)}>
-                + 작업 추가
+                <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                <span>작업 추가</span>
               </button>
             </section>
           )

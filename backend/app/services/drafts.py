@@ -4,14 +4,25 @@ from collections import defaultdict
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.audit import record_audit
 from app.core.errors import AppError, not_found
-from app.db.models import Attachment, DraftChoice, ImagePin, RevisionRequest, StoredFile
+from app.db.models import (
+    Attachment,
+    AuditEvent,
+    ClientProjectLink,
+    DraftChoice,
+    ImagePin,
+    RevisionRequest,
+    StoredFile,
+)
 from app.schemas.sharing import DraftBoard, DraftChoiceOut, DraftOut, PinIn, PinOut
 
 DRAFT_KIND = "draft"
+ANONYMOUS_CHOICE = "draft_choice.anonymous"
+APPROVED_CHOICE = "draft_choice.approved"
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 PIN_SUMMARY_LIMIT = 2000  # revision_requests.body 길이 제한
 
@@ -27,17 +38,30 @@ def _choice_out(row: DraftChoice) -> DraftChoiceOut:
     )
 
 
-def draft_board(db: Session, project_id: UUID, *, with_history: bool) -> DraftBoard:
+def draft_board(
+    db: Session,
+    project_id: UUID,
+    *,
+    with_history: bool,
+    attachment_filter: ColumnElement[bool] | None = None,
+    pin_filter: ColumnElement[bool] | None = None,
+) -> DraftBoard:
+    filters = [attachment_filter] if attachment_filter is not None else []
+    pin_filters = [or_(RevisionRequest.id.is_(None), pin_filter)] if pin_filter is not None else []
     rows = db.execute(
         select(Attachment, StoredFile.mime_type)
         .outerjoin(StoredFile, StoredFile.id == Attachment.file_id)
-        .where(Attachment.project_id == project_id, Attachment.kind == DRAFT_KIND)
+        .where(Attachment.project_id == project_id, Attachment.kind == DRAFT_KIND, *filters)
         .order_by(Attachment.created_at, Attachment.id)
     ).all()
     pin_rows = db.execute(
         select(ImagePin, RevisionRequest.seq)
         .outerjoin(RevisionRequest, RevisionRequest.id == ImagePin.revision_request_id)
-        .where(ImagePin.project_id == project_id)
+        .where(
+            ImagePin.project_id == project_id,
+            ImagePin.attachment_id.in_([attachment.id for attachment, _ in rows]),
+            *pin_filters,
+        )
         .order_by(ImagePin.created_at, ImagePin.position, ImagePin.id)
     ).all()
     pins: dict[UUID, list[PinOut]] = defaultdict(list)
@@ -81,14 +105,23 @@ def draft_board(db: Session, project_id: UUID, *, with_history: bool) -> DraftBo
         .scalars()
         .all()
     )
+    choice = choices[0] if choices else None
+    history = choices[1:]
+    if attachment_filter is not None:
+        visible_ids = {draft.id for draft in drafts}
+        if choice is not None and choice.attachment_id not in visible_ids:
+            choice = None
+        history = [record for record in history if record.attachment_id in visible_ids]
     return DraftBoard(
         drafts=drafts,
-        choice=_choice_out(choices[0]) if choices else None,
-        history=[_choice_out(c) for c in choices[1:]] if with_history else [],
+        choice=_choice_out(choice) if choice else None,
+        history=[_choice_out(c) for c in history] if with_history else [],
     )
 
 
-def get_draft(db: Session, project_id: UUID, attachment_id: UUID) -> tuple[Attachment, StoredFile | None]:
+def get_draft(
+    db: Session, project_id: UUID, attachment_id: UUID, *filters: ColumnElement[bool]
+) -> tuple[Attachment, StoredFile | None]:
     row = db.execute(
         select(Attachment, StoredFile)
         .outerjoin(StoredFile, StoredFile.id == Attachment.file_id)
@@ -96,7 +129,9 @@ def get_draft(db: Session, project_id: UUID, attachment_id: UUID) -> tuple[Attac
             Attachment.id == attachment_id,
             Attachment.project_id == project_id,
             Attachment.kind == DRAFT_KIND,
+            *filters,
         )
+        .with_for_update(of=Attachment)
     ).one_or_none()
     if row is None:
         raise not_found("draft")
@@ -104,9 +139,15 @@ def get_draft(db: Session, project_id: UUID, attachment_id: UUID) -> tuple[Attac
 
 
 def choose_draft(
-    db: Session, project_id: UUID, attachment_id: UUID, chooser_name: str, note: str | None
+    db: Session, project_id: UUID, attachment_id: UUID, chooser_name: str, note: str | None,
+    *,
+    attachment_filter: ColumnElement[bool] | None = None,
+    approver_id: UUID | None = None,
 ) -> DraftChoice:
-    att, _ = get_draft(db, project_id, attachment_id)
+    filters = [attachment_filter] if attachment_filter is not None else []
+    att, _ = get_draft(db, project_id, attachment_id, *filters)
+    if approver_id is None:
+        _require_anonymous_choice_allowed(db, project_id)
     row = DraftChoice(
         project_id=project_id,
         attachment_id=att.id,
@@ -116,12 +157,36 @@ def choose_draft(
     )
     db.add(row)
     db.flush()
+    record_audit(
+        db, actor_id=approver_id, action=APPROVED_CHOICE if approver_id else ANONYMOUS_CHOICE,
+        target_type="draft_choice", target_id=row.id,
+    )
     return row
 
 
-def pin_target(db: Session, project_id: UUID, attachment_id: UUID) -> Attachment:
+def _require_anonymous_choice_allowed(db: Session, project_id: UUID) -> None:
+    history = select(AuditEvent.id).where(
+        AuditEvent.target_type == "draft_choice",
+        AuditEvent.target_id == DraftChoice.id,
+    )
+    approved = history.where(AuditEvent.action == APPROVED_CHOICE).exists()
+    anonymous = history.where(AuditEvent.action == ANONYMOUS_CHOICE).exists()
+    connected = select(ClientProjectLink.id).where(ClientProjectLink.project_id == project_id).exists()
+    # A legacy choice without provenance may be an approval in a connected project.
+    protected = db.scalar(
+        select(DraftChoice.id)
+        .where(DraftChoice.project_id == project_id, or_(approved, connected & ~anonymous))
+        .limit(1)
+    )
+    if protected is not None:
+        raise AppError(409, "draft_already_approved", "the client approver has already selected a draft")
+
+
+def pin_target(
+    db: Session, project_id: UUID, attachment_id: UUID, *filters: ColumnElement[bool]
+) -> Attachment:
     """핀을 찍을 수 있는 시안(이미지 파일)인지 확인한다."""
-    att, stored = get_draft(db, project_id, attachment_id)
+    att, stored = get_draft(db, project_id, attachment_id, *filters)
     if stored is None or stored.mime_type not in IMAGE_TYPES:
         raise AppError(409, "pins_need_image", "pins can only be placed on image drafts")
     return att

@@ -14,6 +14,7 @@ from tests.pdfs import text_pdf
 from tests.test_contracts import CONTRACT_LINES, run_worker_once
 from tests.test_invoices import (
     API,
+    approve_payment_stage,
     confirmed_contract,
     key,
     project_from_contract,
@@ -129,10 +130,22 @@ def test_revision_carries_billing_into_new_stages(client: TestClient) -> None:
     assert cands["중도금"]["remaining_amount"] == "300000"
 
     # 받은 선금을 새 계약으로 다시 청구할 수 없다
-    again = stage_invoice(client, project["id"], cands["선금"]["payment_term_id"], "1", "선금 재청구")
-    res = client.post(f"{API}/invoices/{again['id']}/issue", json={}, headers=key())
+    res = client.post(
+        f"{API}/invoices",
+        json={
+            "project_id": project["id"],
+            "title": "선금 재청구",
+            "items": [{
+                "kind": "payment_stage",
+                "description": "선금",
+                "payment_term_id": cands["선금"]["payment_term_id"],
+                "unit_price": "1",
+            }],
+        },
+    )
     assert res.status_code == 409 and res.json()["error"]["code"] == "over_billed"
-    # 중도금은 청구할 수 있다
+    # 고객 검수 후 새 중도금을 청구할 수 있다
+    approve_payment_stage(client, project["id"], cands["중도금"]["payment_term_id"])
     interim = stage_invoice(client, project["id"], cands["중도금"]["payment_term_id"], "300000", "중도금")
     assert client.post(f"{API}/invoices/{interim['id']}/issue", json={}, headers=key()).status_code == 200
 
@@ -244,12 +257,12 @@ def test_drafts_move_and_cancel_reissue_follow_lineage(client: TestClient) -> No
     new = {t["label"]: t for t in res.json()["payment_terms"]}
     assert new["잔금"]["billing_status"] == "draft"
 
-    # 초안은 새 잔금 단계로 옮겨져 그대로 발행된다
+    # 초안은 새 잔금 단계로 옮겨지고 새 지급 요건을 확인해야 한다
     moved = client.get(f"{API}/invoices/{balance_draft['id']}").json()
     assert moved["items"][0]["payment_term_id"] == new["잔금"]["id"]
-    assert (
-        client.post(f"{API}/invoices/{balance_draft['id']}/issue", json={}, headers=key()).status_code == 200
-    )
+    assert moved["items"][0]["basis_confirmed_at"] is None
+    blocked = client.post(f"{API}/invoices/{balance_draft['id']}/issue", json={}, headers=key())
+    assert blocked.status_code == 422 and blocked.json()["error"]["code"] == "requirement_unconfirmed"
 
     # 옛 선금 인보이스를 취소하면 이월이 줄어 새 선금을 청구할 수 있다
     payments = client.get(f"{API}/invoices/{deposit['id']}").json()["payments"]
@@ -417,7 +430,10 @@ def test_f03_dashboard_todos_exclude_carried_stages_after_revision(client: TestC
     project, _ = billed_deposit(client)
     v2 = upload_version(client, project["contract_id"])
     assert revise(client, project, v2).status_code == 200
-    client.patch(f"{API}/projects/{project['id']}", json={"status": "completed"})
+    tasks = client.get(f"{API}/projects/{project['id']}/tasks").json()
+    for task in tasks:
+        moved = client.post(f"{API}/tasks/{task['id']}/move", json={"status": "done", "index": 0})
+        assert moved.status_code == 200, moved.text
 
     todos = client.get(f"{API}/dashboard").json()["todos"]
     stage_todos = [t for t in todos if t["kind"] == "stage_to_bill"]
@@ -494,6 +510,11 @@ def test_f15_replace_and_revise_contract_update_included_revisions(client: TestC
     token = client.post(f"{API}/projects/{project['id']}/share-link").json()["token"]
     for i in range(3):
         req = client.post(f"{API}/public/p/{token}/revision-requests", json={"body": f"수정 {i + 1}"})
+        assert req.status_code == 201, req.text
+        grouped = client.post(
+            f"{API}/projects/{project['id']}/revision-rounds", json={"request_ids": [req.json()["id"]]}
+        )
+        assert grouped.status_code == 200, grouped.text
         assert req.json()["over_limit"] is False
 
     # v2로 수정 횟수를 2회로 줄이면 기존 3번째 요청이 over_limit=True로 재계산된다

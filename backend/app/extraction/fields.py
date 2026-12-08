@@ -98,7 +98,7 @@ PERIOD_END = re.compile(
 STAGE_RATIO = re.compile(
     "("
     + _spaced("선금", "계약금", "착수금", "중도금", "잔금")
-    + r")[^0-9%\n]{0,20}?(\d{1,3}(?:\.\d+)?)\s*%"
+    + r")(?:(?![+−-]\d)[^0-9%\n]){0,20}?([+−-]?\d+(?:\.\d+)?)\s*%"
 )
 REVISION = re.compile(_spaced("수정") + r"\s*(?:횟수|요청)?[^0-9\n]{0,10}(\d{1,2})\s*회")
 
@@ -117,17 +117,18 @@ TERM_PARTS = re.compile(r"(?<!\d),|,(?!\d)|[·ㆍ]")
 NUMBERING = re.compile(r"^\s*(?:\(?\d{1,2}[.)]|[①-⑳]|[-•])\s*")
 PAY_CLAUSE = re.compile(r"^\s*(.*?)\s*(?:에|까지)?\s*(?:지급|지불|입금)")
 MAX_REQUIREMENT_CHARS = 30
+FULL_PAYMENT = re.compile(r"^\s*(.*?)\s*전\s*액\s*(?:지\s*급|지\s*불|입\s*금)(?:한다|합니다)?[.!]?\s*$")
 
 
-def _stage_terms(text: str) -> list[tuple[str, str]]:
-    """한 줄에서 (단계 이름, "요건 단계 N%")를 찾는다.
+def _stage_terms(text: str) -> list[tuple[str, str, Decimal]]:
+    """한 줄에서 단계 이름, 지급 문구, 부호를 포함한 비율을 찾는다.
 
     "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%를 지급한다." → 요건이 단계 앞에 있다.
     "선금은 총 계약 금액의 50%인 500,000원으로 하며, 계약 체결일로부터 3영업일 이내에 지급한다."
     → 요건이 단계 뒤의 지급 문구에 있다.
     """
     parts = TERM_PARTS.split(text)
-    terms: list[tuple[str, str]] = []
+    terms: list[tuple[str, str, Decimal]] = []
     for i, part in enumerate(parts):
         last = 0
         for m in STAGE_RATIO.finditer(part):
@@ -143,25 +144,27 @@ def _stage_terms(text: str) -> list[tuple[str, str]]:
                         break
             if len(requirement) > MAX_REQUIREMENT_CHARS:
                 requirement = ""
-            pct = Decimal(m.group(2))
-            if not (Decimal(0) < pct <= Decimal(100)):
-                continue
+            pct = Decimal(re.sub(r"\s+", "", m.group(2)).replace("−", "-"))
             name = re.sub(r"\s+", "", m.group(1))
             name = STAGE_NAMES.get(name, name)
             pct_text = f"{pct.normalize():f}"
-            terms.append((name, f"{requirement} {name} {pct_text}%".strip()))
+            terms.append((name, f"{requirement} {name} {pct_text}%".strip(), pct))
     return terms
 
 
 def _payment_terms(text: str) -> str | None:
     """한 줄의 지급 조건 (요건 포함). 여러 줄에 걸친 경우는 find_fields가 모은다."""
-    return " · ".join(t for _, t in _stage_terms(text)) or None
+    terms = _stage_terms(text)
+    if not any(0 < ratio <= 100 for _, _, ratio in terms):
+        return None
+    return " · ".join(term for _, term, _ in terms)
 
 
 def find_fields(lines: Sequence[TextLine]) -> list[FieldCandidate]:
     found: dict[str, FieldCandidate] = {}
     period_end: FieldCandidate | None = None
-    stages: dict[str, str] = {}  # 단계 이름 → "요건 단계 N%" (문서 순서, 처음 나온 것)
+    full_payment: FieldCandidate | None = None
+    stages: dict[str, tuple[str, Decimal]] = {}
     stage_block: str | None = None
 
     for line in lines:
@@ -180,9 +183,11 @@ def find_fields(lines: Sequence[TextLine]) -> list[FieldCandidate]:
         if period_end is None and (m := PERIOD_END.search(text)):
             if iso := _iso(*m.group(4, 5, 6)):
                 period_end = FieldCandidate("final_due_date", iso, line.key)
-        for name, term in _stage_terms(text):
+        if full_payment is None and FULL_PAYMENT.fullmatch(text):
+            full_payment = FieldCandidate("payment_terms", text.strip(), line.key)
+        for name, term, ratio in _stage_terms(text):
             if name not in stages:
-                stages[name] = term
+                stages[name] = (term, ratio)
                 stage_block = stage_block or line.key
         if "revision_count" not in found and (m := REVISION.search(text)):
             found["revision_count"] = FieldCandidate("revision_count", f"{int(m.group(1))}회", line.key)
@@ -190,6 +195,10 @@ def find_fields(lines: Sequence[TextLine]) -> list[FieldCandidate]:
     # 납품 문장이 없으면 계약 기간의 끝 날짜를 후보로 (사용자가 원문으로 확인)
     if "final_due_date" not in found and period_end is not None:
         found["final_due_date"] = period_end
-    if stages and stage_block:
-        found["payment_terms"] = FieldCandidate("payment_terms", " · ".join(stages.values()), stage_block)
+    if stage_block and any(0 < ratio <= 100 for _, ratio in stages.values()):
+        found["payment_terms"] = FieldCandidate(
+            "payment_terms", " · ".join(term for term, _ in stages.values()), stage_block
+        )
+    elif not stages and full_payment is not None:
+        found["payment_terms"] = full_payment
     return [found[k] for k in FIELD_KEYS if k in found]

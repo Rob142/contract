@@ -1,0 +1,960 @@
+/* ============================================================================
+   Freelance Hub — Global Corbel Mono Design System (Light & Dark)
+   Loaded last in main.tsx as the single authoritative visual token layer.
+   Status colors (up / warn / down) keep semantic meaning across all screens.
+   ============================================================================ */
+
+:root,
+:root[data-theme='light'] {
+  /* Unified Typography — Pretendard Variable across the entire app */
+  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+  --font-serif: var(--font-sans);
+
+  /* Core Corbel Mono tokens */
+  --cb-bg: #efefed;
+  --cb-glass: rgba(255, 255, 255, 0.82);
+  --cb-glass-2: rgba(255, 255, 255, 0.92);
+  --cb-glass-3: #ffffff;
+  --cb-rim: rgba(17, 17, 17, 0.08);
+  --cb-float: #fcfcfb;
+  --cb-surface: #fcfcfb;
+  --cb-surface-2: rgba(17, 17, 17, 0.035);
+  --cb-well: rgba(17, 17, 17, 0.06);
+  --cb-line: rgba(17, 17, 17, 0.09);
+  --cb-line-2: rgba(17, 17, 17, 0.16);
+  --cb-shadow: 0 1px 0 rgba(255, 255, 255, 0.85) inset, 0 18px 36px -28px rgba(0, 0, 0, 0.22);
+  --cb-shadow-pop: 0 22px 48px -18px rgba(17, 17, 17, 0.3), 0 2px 6px rgba(17, 17, 17, 0.08);
+  --cb-text: #121212;
+  --cb-muted: #4f4f4c;
+  --cb-faint: #6b6b67;
+  --cb-primary: #121212;
+  --cb-primary-2: #a3a39e;
+  --cb-primary-ink: #121212;
+  --cb-primary-soft: #e6e6e2;
+  --cb-pill: #121212;
+  --cb-on-pill: #f6f6f4;
+  --cb-sky: #121212;
+  --cb-mint: #ffffff;
+  --cb-lemon: #e8e8e4;
+  --cb-coral: #dcdcd7;
+  --cb-ocean: #121212;
+  --cb-oc-1: #ffffff;
+  --cb-oc-2: #8e8e89;
+  --cb-oc-3: #cfcfca;
+  --cb-c1: #121212;
+  --cb-c2: #b4b4af;
+  --cb-c3: #383835;
+  --cb-c4: #8e8e89;
+  --cb-hatch: rgba(18, 18, 18, 0.15);
+  --cb-hatch-bg: rgba(18, 18, 18, 0.035);
+  --cb-up: #1c6b53;
+  --cb-up-soft: #dcf2e9;
+  --cb-down: #b1412a;
+  --cb-down-soft: #f8e1da;
+  --cb-warn: #925b0a;
+  --cb-warn-soft: #f7ebd3;
+  --cb-sea: #3f3f3c;
+  --cb-sea-soft: #e6e6e2;
+
+  /* App semantic tokens mapped 1:1 to Corbel Mono */
+  --color-bg: #efefed;
+  --color-surface: #fcfcfb;
+  --color-surface-elevated: #e8e8e4;
+  --color-sidebar: #f7f7f5;
+  --color-text: #121212;
+  --color-text-muted: #4f4f4c;
+  --color-text-subtle: #6b6b67;
+  --color-border: rgba(17, 17, 17, 0.09);
+  --color-border-strong: rgba(17, 17, 17, 0.18);
+
+  --color-primary: #121212;
+  --color-primary-hover: #2a2a27;
+  --color-primary-soft: #e6e6e2;
+  --color-primary-text: #121212;
+  --color-secondary: #383835;
+  --color-secondary-soft: #eaeae6;
+  --color-accent: #121212;
+  --color-accent-soft: #e6e6e2;
+  --color-sage: #1c6b53;
+  --color-hero: #e8e8e4;
+
+  --color-danger: #b1412a;
+  --color-danger-soft: #f8e1da;
+  --color-warning-text: #925b0a;
+  --color-warning-soft: #f7ebd3;
+  --color-info-text: #121212;
+  --color-info-soft: #e6e6e2;
+
+  --cs-accent: #121212;
+  --cs-on-accent: #f6f6f4;
+  --cs-muted: #4f4f4c;
+  --cs-hero-bg: #e8e8e4;
+  --cs-soft-bg: #eaeae6;
+  --cs-inset-bg: #f5f5f2;
+  --cs-message-bg: #eaeae6;
+  --cs-cover-bg: #e8e8e4;
+
+  --glass-bg: rgba(247, 247, 245, 0.86);
+  --glass-border: rgba(17, 17, 17, 0.09);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.85) inset, 0 18px 36px -28px rgba(0, 0, 0, 0.2);
+  --shadow-hover: 0 10px 26px -14px rgba(17, 17, 17, 0.18);
+  --ring-primary: 0 0 0 3px rgba(18, 18, 18, 0.14);
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --cb-bg: #0b0b0b;
+  --cb-glass: rgba(255, 255, 255, 0.045);
+  --cb-glass-2: rgba(255, 255, 255, 0.08);
+  --cb-glass-3: #222220;
+  --cb-rim: rgba(255, 255, 255, 0.09);
+  --cb-float: #1a1a18;
+  --cb-surface: #161614;
+  --cb-surface-2: rgba(255, 255, 255, 0.05);
+  --cb-well: rgba(255, 255, 255, 0.07);
+  --cb-line: rgba(255, 255, 255, 0.09);
+  --cb-line-2: rgba(255, 255, 255, 0.17);
+  --cb-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 22px 44px -28px rgba(0, 0, 0, 0.78);
+  --cb-shadow-pop: 0 24px 56px -18px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --cb-text: #ededeb;
+  --cb-muted: #a9a9a5;
+  --cb-faint: #848480;
+  --cb-primary: #ededeb;
+  --cb-primary-2: #6c6c68;
+  --cb-primary-ink: #ffffff;
+  --cb-primary-soft: rgba(255, 255, 255, 0.1);
+  --cb-pill: #ededeb;
+  --cb-on-pill: #111111;
+  --cb-sky: #ededeb;
+  --cb-mint: #1d1d1b;
+  --cb-lemon: #181816;
+  --cb-coral: #242421;
+  --cb-ocean: #20201d;
+  --cb-oc-1: #ededeb;
+  --cb-oc-2: #6c6c68;
+  --cb-oc-3: #c4c4bf;
+  --cb-c1: #ededeb;
+  --cb-c2: #6c6c68;
+  --cb-c3: #d4d4cf;
+  --cb-c4: #8e8e8a;
+  --cb-hatch: rgba(255, 255, 255, 0.2);
+  --cb-hatch-bg: rgba(255, 255, 255, 0.04);
+  --cb-up: #6fd3b0;
+  --cb-up-soft: rgba(111, 211, 176, 0.14);
+  --cb-down: #f08a73;
+  --cb-down-soft: rgba(242, 147, 124, 0.14);
+  --cb-warn: #e8bd62;
+  --cb-warn-soft: rgba(232, 189, 98, 0.14);
+  --cb-sea: #c4c4bf;
+  --cb-sea-soft: rgba(255, 255, 255, 0.1);
+
+  --color-bg: #0b0b0b;
+  --color-surface: #161614;
+  --color-surface-elevated: #20201d;
+  --color-sidebar: #111110;
+  --color-text: #ededeb;
+  --color-text-muted: #a9a9a5;
+  --color-text-subtle: #848480;
+  --color-border: rgba(255, 255, 255, 0.09);
+  --color-border-strong: rgba(255, 255, 255, 0.18);
+
+  --color-primary: #ededeb;
+  --color-primary-hover: #ffffff;
+  --color-primary-soft: rgba(255, 255, 255, 0.1);
+  --color-primary-text: #ededeb;
+  --color-secondary: #d4d4cf;
+  --color-secondary-soft: rgba(255, 255, 255, 0.09);
+  --color-accent: #ededeb;
+  --color-accent-soft: rgba(255, 255, 255, 0.1);
+  --color-sage: #6fd3b0;
+  --color-hero: #20201d;
+
+  --color-danger: #f2937c;
+  --color-danger-soft: rgba(242, 147, 124, 0.14);
+  --color-warning-text: #e8bd62;
+  --color-warning-soft: rgba(232, 189, 98, 0.14);
+  --color-info-text: #ededeb;
+  --color-info-soft: rgba(255, 255, 255, 0.1);
+
+  --cs-accent: #ededeb;
+  --cs-on-accent: #111111;
+  --cs-muted: #a9a9a5;
+  --cs-hero-bg: #1c1c1a;
+  --cs-soft-bg: #181816;
+  --cs-inset-bg: #20201d;
+  --cs-message-bg: #22221f;
+  --cs-cover-bg: #1c1c1a;
+
+  --glass-bg: rgba(17, 17, 16, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 22px 44px -28px rgba(0, 0, 0, 0.78);
+  --shadow-hover: 0 12px 28px -12px rgba(0, 0, 0, 0.65);
+  --ring-primary: 0 0 0 3px rgba(237, 237, 235, 0.22);
+  color-scheme: dark;
+}
+
+/* ============================================================================
+   1. Global Surfaces, Buttons, Inputs, Tabs, Badges
+   ============================================================================ */
+html,
+body,
+#root {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.card,
+.cs-card,
+.dialog,
+.auth-card {
+  border-radius: 22px;
+  border: 1px solid var(--color-border);
+  background: var(--cb-glass);
+  box-shadow: var(--cb-shadow);
+}
+
+.dialog,
+.auth-card {
+  background: var(--cb-float);
+}
+
+.btn {
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.btn-primary {
+  background: var(--cb-pill);
+  border-color: var(--cb-pill);
+  color: var(--cb-on-pill);
+}
+
+:root[data-theme='dark'] .btn-primary {
+  background: var(--cb-pill);
+  border-color: var(--cb-pill);
+  color: var(--cb-on-pill);
+}
+
+.btn-secondary {
+  background: var(--cb-glass-2);
+  border-color: var(--cb-line-2);
+  color: var(--color-text);
+}
+
+.input,
+select.input,
+textarea.input {
+  border-radius: 14px;
+  background-color: var(--cb-glass-2);
+  border-color: var(--cb-line-2);
+}
+
+.input:focus,
+select.input:focus,
+textarea.input:focus {
+  border-color: var(--color-text);
+  box-shadow: var(--ring-primary);
+}
+
+.focus-segmented,
+.period-segmented,
+.fh-mode-switch {
+  border-radius: 999px;
+  background: var(--cb-well);
+  border: 1px solid var(--cb-line);
+}
+
+.focus-seg-btn,
+.period-tab,
+.fh-mode-btn {
+  border-radius: 999px;
+}
+
+.focus-seg-bg,
+.period-tab.is-active,
+.fh-mode-btn.is-active {
+  border-radius: 999px;
+  background: var(--cb-glass-3);
+  color: var(--color-text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+:root[data-theme='dark'] .focus-seg-bg,
+:root[data-theme='dark'] .period-tab.is-active,
+:root[data-theme='dark'] .fh-mode-btn.is-active {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--color-text);
+}
+
+.badge {
+  border-radius: 999px;
+}
+
+.badge-green,
+.badge-teal {
+  background: var(--cb-up-soft);
+  color: var(--cb-up);
+}
+
+.badge-amber,
+.badge-yellow {
+  background: var(--cb-warn-soft);
+  color: var(--cb-warn);
+}
+
+.badge-red {
+  background: var(--cb-down-soft);
+  color: var(--cb-down);
+}
+
+.badge-blue,
+.badge-indigo,
+.badge-gray {
+  background: var(--cb-well);
+  color: var(--color-text-muted);
+}
+
+/* ============================================================================
+   2. Sidebar & Mobile Shell (AppLayout) — Pure Corbel Mono
+   ============================================================================ */
+.fh-sidebar {
+  background: var(--color-sidebar);
+  border-right: 1px solid var(--color-border);
+}
+
+.fh-brand-mark {
+  background: var(--cb-pill);
+  color: var(--cb-on-pill);
+  border-radius: 12px;
+}
+
+.fh-side-link {
+  border-radius: 999px;
+  color: var(--color-text-muted);
+}
+
+.fh-side-link:hover {
+  background: var(--cb-well);
+  color: var(--color-text);
+}
+
+.fh-side-link.active,
+.fh-side-link.active:hover {
+  background: var(--cb-pill);
+  color: var(--cb-on-pill);
+}
+
+.fh-side-link.active .fh-side-badge {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--cb-on-pill);
+}
+
+:root[data-theme='dark'] .fh-side-link.active .fh-side-badge {
+  background: rgba(17, 17, 17, 0.16);
+  color: var(--cb-on-pill);
+}
+
+.fh-side-badge.is-teal,
+.fh-side-badge.is-cobalt,
+:root[data-theme='dark'] .fh-side-badge.is-teal,
+:root[data-theme='dark'] .fh-side-badge.is-cobalt {
+  background: var(--cb-well);
+  color: var(--color-text);
+}
+
+.fh-side-badge.is-urgent,
+:root[data-theme='dark'] .fh-side-badge.is-urgent {
+  background: var(--cb-down-soft);
+  color: var(--cb-down);
+}
+
+.fh-sidebar.is-collapsed .fh-side-nav {
+  overflow-x: hidden;
+  padding-inline: 0;
+  align-items: center;
+}
+
+.fh-sidebar.is-collapsed .fh-side-link {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
+}
+
+.fh-sidebar.is-collapsed .fh-side-badge {
+  min-width: 0;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  top: 6px;
+  right: 6px;
+  font-size: 0;
+  line-height: 0;
+}
+
+.fh-sidebar.is-collapsed .fh-side-badge.is-urgent {
+  background: var(--cb-down);
+}
+
+.fh-avatar {
+  background: var(--cb-pill);
+  color: var(--cb-on-pill);
+}
+
+.fh-profile-popover,
+.fh-notif-popover {
+  border-radius: 20px;
+  background: var(--cb-float);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--cb-shadow-pop);
+}
+
+.fh-mobile-bar {
+  background: var(--glass-bg);
+  border-top: 1px solid var(--color-border);
+}
+
+.fh-mobile-mode-pill,
+:root[data-theme='dark'] .fh-mobile-mode-pill {
+  background: var(--cb-well);
+  color: var(--color-text);
+  border-radius: 999px;
+}
+
+/* ============================================================================
+   3. Hero-First Corbel Mono KPI Grids App-Wide (Contracts / Invoices / Settlement)
+   ============================================================================ */
+.kpi-grid .kpi,
+.settlement-tax-grid .settlement-tax-tile {
+  border-radius: 22px;
+  border: 1px solid var(--cb-rim);
+  background: var(--cb-mint);
+  box-shadow: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kpi-grid .kpi:nth-child(3),
+.settlement-tax-grid .settlement-tax-tile:nth-child(3) {
+  background: var(--cb-lemon);
+}
+
+.kpi-grid .kpi:nth-child(4),
+.settlement-tax-grid .settlement-tax-tile:nth-child(4) {
+  background: var(--cb-coral);
+}
+
+/* 1순위 KPI 타일: Corbel 옵시디언 히어로 */
+.kpi-grid .kpi:first-child,
+.settlement-tax-grid .settlement-tax-tile:first-child {
+  background: var(--cb-ocean);
+  border-color: transparent;
+  color: #f6f6f4;
+}
+
+.kpi-grid .kpi:first-child .kpi-label,
+.kpi-grid .kpi:first-child .kpi-sub,
+.settlement-tax-grid .settlement-tax-tile:first-child .settlement-tax-label {
+  color: rgba(246, 246, 244, 0.72);
+}
+
+.kpi-grid .kpi:first-child .kpi-value,
+.settlement-tax-grid .settlement-tax-tile:first-child .settlement-tax-val {
+  color: #ffffff;
+}
+
+.kpi-grid .kpi.is-active,
+.kpi-grid .kpi[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--color-text);
+}
+
+.kpi-tone-teal .kpi-value,
+.kpi-tone-teal .kpi-icon,
+:root[data-theme='dark'] .kpi-tone-teal .kpi-icon {
+  color: var(--cb-up);
+}
+
+.kpi-tone-warn .kpi-value,
+.kpi-tone-warn .kpi-icon,
+:root[data-theme='dark'] .kpi-tone-warn .kpi-icon {
+  color: var(--cb-warn);
+}
+
+.kpi-tone-danger .kpi-value,
+.kpi-tone-danger .kpi-icon,
+:root[data-theme='dark'] .kpi-tone-danger .kpi-icon {
+  color: var(--cb-down);
+}
+
+.settlement-tax-tile.is-teal .settlement-tax-val,
+:root[data-theme='dark'] .settlement-tax-tile.is-teal .settlement-tax-val {
+  color: #ffffff;
+}
+
+.settlement-tax-tile.is-cobalt .settlement-tax-val,
+:root[data-theme='dark'] .settlement-tax-tile.is-cobalt .settlement-tax-val {
+  color: var(--color-text);
+}
+
+/* ============================================================================
+   4. Settlement & Invoices Bar Charts — Corbel Hatched Pill Bars
+   ============================================================================ */
+.settlement-bar-track,
+.mini-income-bar-track {
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--cb-well);
+}
+
+.settlement-bar-fill,
+.mini-income-bar-fill {
+  border-radius: 999px;
+  background: repeating-linear-gradient(-45deg, var(--cb-hatch) 0 2px, transparent 2px 7px), var(--cb-hatch-bg);
+  border: 1px solid var(--cb-line);
+}
+
+.settlement-bar-col.is-selected .settlement-bar-fill,
+.settlement-bar-col:hover:not(:disabled) .settlement-bar-fill,
+.mini-income-bar-col:last-child .mini-income-bar-fill {
+  background: var(--cb-pill);
+  border-color: var(--cb-pill);
+}
+
+/* ============================================================================
+   5. Legacy Cobalt & Studio Teal Overrides Across All Remaining Views
+   ============================================================================ */
+.weekly-day-cell.is-today,
+:root[data-theme='dark'] .weekly-day-cell.is-today {
+  background: var(--cb-pill);
+  color: var(--cb-on-pill);
+  border-color: var(--cb-pill);
+}
+
+.weekly-day-cell.is-today .weekly-day-name,
+.weekly-day-cell.is-today .weekly-day-num {
+  color: var(--cb-on-pill);
+}
+
+.ai-ws-pill.is-active,
+.weekly-filter-pill.is-active,
+.weekly-filter-bg,
+.ai-ws-card-check.is-checked {
+  background: var(--cb-pill);
+  color: var(--cb-on-pill);
+}
+
+.ai-ws-card-check.is-checked {
+  border-color: var(--cb-pill);
+}
+
+.weekly-pill-deadline,
+.weekly-kind-deadline,
+.focus-action-pill.is-primary,
+:root[data-theme='dark'] .focus-action-pill.is-primary {
+  background: var(--cb-well);
+  color: var(--color-text);
+}
+
+.weekly-pill-project,
+.weekly-kind-project,
+.ai-briefing-badge,
+.analysis-level-icon.is-confirmed,
+.contract-doc-tile.is-ok,
+:root[data-theme='dark'] .ai-briefing-badge,
+:root[data-theme='dark'] .analysis-level-icon.is-confirmed,
+:root[data-theme='dark'] .contract-doc-tile.is-ok {
+  background: var(--cb-up-soft);
+  color: var(--cb-up);
+}
+
+.weekly-check-btn.is-checked,
+.weekly-dot-project,
+.billing-partial-bar span,
+:root[data-theme='dark'] .billing-partial-bar span {
+  background: var(--cb-pill);
+  border-color: var(--cb-pill);
+}
+
+.analysis-stat-pill.is-ok .analysis-stat-num,
+.contract-summary-status,
+.ai-ws-passed-toggle,
+.ai-ledger-delta.is-plus,
+.pub-meta-box strong.is-teal,
+.ai-action-done-pill,
+:root[data-theme='dark'] .ai-ws-passed-toggle {
+  color: var(--cb-up);
+}
+
+.analysis-clause-card.level-confirmed,
+.ai-ws-clause-card.is-confirmed {
+  border-left-color: var(--cb-up);
+}
+
+.photo-chip.is-picked,
+.pf-stat-pill.is-cobalt strong,
+.photo-dropzone-copy strong,
+.pj-money-box dd.is-cobalt,
+.ai-credit-icon,
+.flow-steps-grid li.is-current,
+:root[data-theme='dark'] .photo-chip.is-picked,
+:root[data-theme='dark'] .pf-stat-pill.is-cobalt strong,
+:root[data-theme='dark'] .photo-dropzone-copy strong,
+:root[data-theme='dark'] .pj-money-box dd.is-cobalt,
+:root[data-theme='dark'] .ai-credit-icon,
+:root[data-theme='dark'] .flow-steps-grid li.is-current {
+  color: var(--color-text);
+}
+
+/* AI Manager Floating Widget — Corbel Mono Obsidian FAB & Panel */
+.ai-mascot-fab,
+.ai-mascot-tooltip {
+  background: var(--cb-pill);
+  color: var(--cb-on-pill);
+}
+
+.ai-mascot-fab {
+  border: 1px solid var(--cb-line-2);
+  box-shadow: var(--cb-shadow-pop);
+}
+
+.ai-chat-popup {
+  border-radius: 22px;
+  background: var(--cb-surface);
+  color: var(--cb-text);
+  border-color: var(--cb-line);
+  box-shadow: var(--cb-shadow-pop);
+}
+
+.ai-msg-ai {
+  background: var(--cb-surface);
+  color: var(--cb-text);
+  border-color: var(--cb-line);
+}
+
+.ai-project-draft-row,
+.ai-drop-bucket > span {
+  color: var(--cb-muted);
+}
+
+.ai-project-draft-row > .input {
+  background: var(--cb-surface);
+  color: var(--cb-text);
+  border-color: var(--cb-line-2);
+}
+
+.ai-extract-box,
+.ai-project-draft-tasks,
+.ai-attached-file {
+  background: var(--cb-surface-2);
+  border-color: var(--cb-line);
+}
+
+.ai-extract-kind {
+  background: var(--cb-surface);
+  color: var(--cb-muted);
+  border-color: var(--cb-line);
+}
+
+.ai-extract-row input[type='checkbox'] {
+  accent-color: var(--cb-primary);
+}
+
+.ai-extract-done {
+  color: var(--cb-up);
+}
+
+.ai-project-draft-error {
+  color: var(--cb-down);
+}
+
+.ai-drop-bucket {
+  background: var(--cb-surface);
+  border-color: var(--cb-line-2);
+  color: var(--cb-text);
+}
+
+/* ============================================================================
+   6. Embedded Corbel Dashboard Components (.cb.cb-embedded)
+   ============================================================================ */
+.cb.cb-embedded {
+  background: transparent;
+  color: var(--cb-text);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  .cb.cb-embedded .cb-muted {
+    color: var(--cb-muted);
+  }
+  .cb.cb-embedded .cb-faint {
+    color: var(--cb-faint);
+  }
+  .cb.cb-embedded .cb-well {
+    background: var(--cb-well);
+  }
+  .cb.cb-embedded .cb-pane {
+    position: relative;
+    min-width: 0;
+    border-radius: 22px;
+    background: var(--cb-glass);
+    box-shadow: inset 0 0 0 1px var(--cb-rim), var(--cb-shadow);
+  }
+  .cb.cb-embedded .cb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--cb-glass-2);
+    box-shadow: inset 0 0 0 1px var(--cb-line-2);
+    color: var(--cb-text);
+    font-weight: 600;
+    font-size: 13px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .cb.cb-embedded .cb-btn-ink {
+    background: var(--cb-pill);
+    color: var(--cb-on-pill);
+    box-shadow: none;
+  }
+
+  .cb.cb-embedded .cb-delta {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--cb-up-soft);
+    color: var(--cb-up);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .cb.cb-embedded .cb-delta.is-down {
+    background: var(--cb-down-soft);
+    color: var(--cb-down);
+  }
+  .cb.cb-embedded .cb-delta.is-down svg {
+    transform: rotate(180deg);
+  }
+  .cb.cb-embedded .cb-delta.is-warn {
+    background: var(--cb-warn-soft);
+    color: var(--cb-warn);
+  }
+  .cb.cb-embedded .cb-delta.is-neutral {
+    background: var(--cb-well);
+    color: var(--cb-muted);
+  }
+
+  .cb.cb-embedded .cb-tile {
+    --cb-text: #121212;
+    --cb-muted: rgba(18, 18, 18, 0.72);
+    --cb-faint: rgba(18, 18, 18, 0.64);
+    --cb-well: rgba(18, 18, 18, 0.08);
+    --cb-line: rgba(18, 18, 18, 0.11);
+    --cb-line-2: rgba(18, 18, 18, 0.18);
+    --cb-surface: rgba(255, 255, 255, 0.8);
+    --cb-primary: #121212;
+    --cb-c1: #121212;
+    --cb-c2: rgba(18, 18, 18, 0.28);
+    --cb-c3: #121212;
+    color: var(--cb-text);
+    border-radius: 22px;
+    box-shadow: inset 0 0 0 1px rgba(18, 18, 18, 0.06);
+  }
+  .cb.cb-embedded[data-theme='dark'] .cb-tile:not(.cb-sky) {
+    --cb-text: #ededeb;
+    --cb-muted: rgba(237, 237, 235, 0.74);
+    --cb-faint: rgba(237, 237, 235, 0.62);
+    --cb-well: rgba(255, 255, 255, 0.08);
+    --cb-line: rgba(255, 255, 255, 0.1);
+    --cb-line-2: rgba(255, 255, 255, 0.18);
+    --cb-surface: #1b1a17;
+    --cb-primary: #ededeb;
+    --cb-c1: #ededeb;
+    --cb-c2: rgba(255, 255, 255, 0.26);
+    --cb-c3: #ededeb;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  .cb.cb-embedded .cb-sky {
+    background: var(--cb-sky);
+  }
+  .cb.cb-embedded .cb-mint {
+    background: var(--cb-mint);
+  }
+  .cb.cb-embedded .cb-lemon {
+    background: var(--cb-lemon);
+  }
+  .cb.cb-embedded .cb-coral {
+    background: var(--cb-coral);
+  }
+
+  .cb.cb-embedded .cb-ocean,
+  .cb.cb-embedded[data-theme='light'] .cb-sky {
+    --cb-text: #f6f6f4;
+    --cb-muted: rgba(246, 246, 244, 0.76);
+    --cb-faint: rgba(246, 246, 244, 0.64);
+    --cb-well: rgba(255, 255, 255, 0.12);
+    --cb-line: rgba(255, 255, 255, 0.14);
+    --cb-line-2: rgba(255, 255, 255, 0.22);
+    --cb-surface: var(--cb-ocean);
+    --cb-up: #8fe3c4;
+    --cb-up-soft: rgba(143, 227, 196, 0.18);
+    --cb-down: #ffb3a1;
+    --cb-down-soft: rgba(255, 179, 161, 0.18);
+    --cb-warn: #f5cc7a;
+    --cb-warn-soft: rgba(245, 204, 122, 0.18);
+    --cb-primary: #f6f6f4;
+    --cb-c1: var(--cb-oc-1);
+    --cb-c2: var(--cb-oc-2);
+    --cb-c3: var(--cb-oc-1);
+    --cb-c4: var(--cb-oc-3);
+    color: var(--cb-text);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  .cb.cb-embedded .cb-tile.is-cb-active {
+    outline: 2px solid var(--cb-text);
+    outline-offset: 2px;
+  }
+  .cb.cb-embedded .cb-ocean {
+    background: var(--cb-ocean);
+    border-radius: 22px;
+  }
+
+  .cb.cb-embedded .cb-hatch {
+    background: repeating-linear-gradient(-45deg, var(--cb-hatch) 0 2px, transparent 2px 7px), var(--cb-hatch-bg);
+  }
+  .cb.cb-embedded .cb-lens {
+    background: linear-gradient(180deg, var(--cb-primary-2), var(--cb-primary) 42%, var(--cb-primary-ink));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .cb.cb-embedded .cb-tip {
+    background: var(--cb-pill);
+    color: var(--cb-on-pill);
+    box-shadow: var(--cb-shadow-pop);
+  }
+}
+
+.cb.cb-embedded .dashboard-setup-strip {
+  border-radius: 16px;
+  border-color: var(--cb-line);
+  background: var(--cb-glass);
+  margin-bottom: 16px;
+}
+
+.cb.cb-embedded .dashboard-stitch-grid {
+  margin-top: 16px;
+  gap: 16px;
+}
+
+:root {
+  --fh-btn-trace: #121212;
+  --fh-btn-lift-shadow: 0 5px 12px -5px rgb(0 0 0 / 32%);
+}
+
+[data-theme='light'] {
+  --fh-btn-trace: #121212;
+}
+
+[data-theme='dark'] {
+  --fh-btn-trace: #f4f4f0;
+  --fh-btn-lift-shadow: 0 5px 12px -5px rgb(0 0 0 / 80%);
+}
+
+:is(.btn-danger, .btn-danger-text, .fh-btn-danger-trace) {
+  --fh-btn-trace: var(--cb-down);
+}
+
+.cb-btn:not(.cb-btn-ink, .cb-btn-ghost) {
+  --fh-btn-rest-shadow: inset 0 0 0 1px var(--cb-line-2);
+}
+
+:is(
+  .fh-btn-motion, .btn, .btn-primary, .btn-secondary, .btn-danger, .btn-danger-text, .btn-sm,
+  .cb-btn, .cb-btn-ink, .icon-button, .add-task-button, .badge-button, .user-menu-button,
+  .ai-fab, .ai-mascot-fab, .ai-icon-btn, .ai-chip, .ai-credit-pill, .ai-chat-link-chip,
+  .ai-brief-clear-file, .ai-brief-dropzone, .ai-ws-icon-btn, .ai-ws-pager-btn,
+  .ai-ws-jump-btn, .ai-ws-pill, .ai-ws-passed-toggle, .ai-ws-card-check, .analysis-quick-copy,
+  .analysis-stat-pill, .attach-dropzone, .board-collapsed, .contract-more-btn, .contract-upload-card, .dash-quick-chip,
+  .dp-trigger, .dp-nav, .dp-title-btn, .fh-icon-btn, .fh-mode-btn, .fh-mode-mini,
+  .fh-mobile-mode-pill, .fh-mobile-avatar-btn, .fh-profile-card, .fh-sidebar-collapse-btn,
+  .fh-ws-trigger, .focus-action-pill, .focus-check-btn, .focus-remind-btn, .focus-seg-btn,
+  .job-picker-card, .kanban-expand, .link-button, button.period-tab, .photo-chip-btn,
+  .photo-shot-zoom, .theme-toggle, .weekly-add-btn, .weekly-check-btn, .weekly-edit-btn,
+  .weekly-filter-pill, .weekly-nav-btn, .weekly-nav-today
+) {
+  @layer components {
+    position: relative;
+  }
+  overflow: visible;
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out;
+
+  &::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset: -4px;
+    padding: 1.5px;
+    border-radius: inherit;
+    opacity: 0;
+    background: conic-gradient(from 0deg,
+      var(--fh-btn-trace) 0deg var(--fh-btn-sweep),
+      transparent calc(var(--fh-btn-sweep) + 0.01deg));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    transition: --fh-btn-sweep 380ms ease-out, opacity 140ms ease-out;
+  }
+
+  &:is(:disabled, [aria-disabled='true']),
+  &:is(:disabled, [aria-disabled='true'])::after {
+    transition: none;
+  }
+
+  @media (hover: hover) {
+    &:hover:not(:disabled, [aria-disabled='true'])::after {
+      --fh-btn-sweep: 360deg;
+      opacity: 1;
+    }
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    &:hover:not(:disabled, [aria-disabled='true']) {
+      transform: translateY(-2px);
+      box-shadow: var(--fh-btn-lift-shadow), var(--fh-btn-rest-shadow, var(--tw-shadow, 0 0 #0000));
+
+      /* Keep the original bottom edge under the pointer while the button lifts. */
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 100% 0 auto;
+        height: 3px;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &:active:not(:disabled, [aria-disabled='true']) {
+      transform: translateY(0) scale(0.985);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &,
+    &::after {
+      transition: none;
+    }
+  }
+}

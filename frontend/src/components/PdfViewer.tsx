@@ -34,12 +34,18 @@ export function PdfViewer({ url, page, onPageChange, highlight }: PdfViewerProps
   const activeRendersRef = useRef<Set<PdfRenderTaskLike>>(new Set())
   const [docState, setDocState] = useState<{ url: string; doc: PDFDocumentProxy } | null>(null)
   const [errorUrl, setErrorUrl] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [zoomIndex, setZoomIndex] = useState(1)
   const [scale, setScale] = useState(1)
   const [frameWidth, setFrameWidth] = useState(0)
 
   const doc = docState?.url === url ? docState.doc : null
   const error = errorUrl === url
+  const retry = () => {
+    setErrorUrl(null)
+    setDocState(null)
+    setAttempt((current) => current + 1)
+  }
 
   // 문서 열기 (같은 출처라 세션 쿠키가 함께 간다)
   useEffect(() => {
@@ -52,7 +58,7 @@ export function PdfViewer({ url, page, onPageChange, highlight }: PdfViewerProps
       onError: () => setErrorUrl(url),
       getActiveRenders: () => activeRendersRef.current,
     })
-  }, [url])
+  }, [url, attempt])
 
   // 화면 폭 변화 추적
   useEffect(() => {
@@ -114,13 +120,12 @@ export function PdfViewer({ url, page, onPageChange, highlight }: PdfViewerProps
   return (
     <div className="pdf-viewer">
       <div className="pdf-toolbar">
-        <span className="muted">원본 PDF</span>
         <div className="pdf-controls">
           <button type="button" className="icon-button" aria-label="이전 페이지" disabled={safePage <= 1} onClick={() => onPageChange(safePage - 1)}>
             ‹
           </button>
           <span className="small" aria-live="polite">
-            {total ? `${safePage} / ${total} 페이지` : '불러오는 중'}
+            {error ? null : total ? `${safePage} / ${total}쪽` : '불러오는 중'}
           </span>
           <button type="button" className="icon-button" aria-label="다음 페이지" disabled={total === 0 || safePage >= total} onClick={() => onPageChange(safePage + 1)}>
             ›
@@ -142,10 +147,15 @@ export function PdfViewer({ url, page, onPageChange, highlight }: PdfViewerProps
       </div>
       <div className="pdf-frame" ref={frameRef}>
         {error ? (
-          <p className="center-block">PDF를 표시할 수 없어요. 원본을 내려받아 확인해 주세요.</p>
+          <div className="center-block">
+            <p role="alert">PDF를 표시할 수 없어요.</p>
+            <button type="button" className="btn btn-secondary" onClick={retry}>
+              다시 불러오기
+            </button>
+          </div>
         ) : (
           <div className="pdf-page">
-            <canvas ref={canvasRef} aria-label={`원본 ${safePage}페이지`} role="img" />
+            <canvas ref={canvasRef} aria-label={`원본 ${safePage}쪽`} role="img" />
             {box && (
               <div
                 ref={highlightRef}

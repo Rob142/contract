@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
-from app.extraction.fields import STAGE_RATIO
+from app.extraction.fields import FULL_PAYMENT, STAGE_RATIO
 
 STAGE_KIND = {
     "선금": "deposit",
@@ -55,17 +55,20 @@ def parse_payment_terms(text: str | None, total: Decimal) -> list[TermDraft]:
         return []
     found: list[tuple[str, Decimal, str | None]] = []
     for part in SEPARATORS.split(text):
+        last = 0
         for match in STAGE_RATIO.finditer(part):
             name = re.sub(r"\s+", "", match.group(1))
-            ratio = Decimal(match.group(2))
-            if not (Decimal(0) < ratio <= Decimal(100)):
-                continue
-            requirement = part[: match.start()].strip(" ,.:;") or None
+            ratio = Decimal(re.sub(r"\s+", "", match.group(2)).replace("−", "-"))
+            requirement = part[last : match.start()].strip(" ,.:;") or None
             found.append((name, ratio, requirement))
-    if not found:
-        return []
+            last = match.end()
+    if not found and (payment := FULL_PAYMENT.fullmatch(text)):
+        return [TermDraft(1, "other", "일시불 100%", Decimal(100), total, payment[1].strip() or None)]
 
-    amounts = split_amount(total, [r for _, r, _ in found])
+    ratios = [ratio for _, ratio, _ in found]
+    if any(ratio <= 0 for ratio in ratios) or sum(ratios) != 100:
+        return []
+    amounts = split_amount(total, ratios)
     return [
         TermDraft(
             seq=i,

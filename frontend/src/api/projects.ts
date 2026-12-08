@@ -121,10 +121,21 @@ export function useCreateTask(projectId: string) {
   })
 }
 
+export function useAddRecommendedTasks(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<Task[]>('POST', `/projects/${projectId}/recommended-tasks`),
+    onSuccess: (tasks) => {
+      qc.setQueryData(keys.tasks(projectId), tasks)
+      invalidateProjectViews(qc)
+    },
+  })
+}
+
 export function useUpdateTask(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...body }: TaskUpdate & { id: string }) => api<Task>('PATCH', `/tasks/${id}`, body),
+    mutationFn: ({ id, ...body }: Omit<TaskUpdate, 'shift_dependents'> & { id: string; shift_dependents?: boolean }) => api<Task>('PATCH', `/tasks/${id}`, body),
     onSuccess: (task) => {
       qc.setQueryData<Task[]>(keys.tasks(projectId), (old) => old?.map((t) => (t.id === task.id ? task : t)))
       void qc.invalidateQueries({ queryKey: keys.tasks(projectId) })

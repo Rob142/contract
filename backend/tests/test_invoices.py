@@ -10,6 +10,7 @@ from app.db.session import get_engine
 from app.services.payment_terms import parse_payment_terms, split_amount
 from tests.conftest import register
 from tests.pdfs import text_pdf
+from tests.test_client_service import actor, attachment, post, workspace
 from tests.test_contracts import CONTRACT_LINES, run_worker_once, upload
 
 API = "/api/v1"
@@ -24,10 +25,10 @@ def confirmed_contract(
     amount: str = "1000000",
     terms: str = "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%",
     final_due_date: str | None = None,
+    scope_lines: tuple[str, ...] = (),
 ) -> str:
-    contract_id = upload(client, text_pdf([CONTRACT_LINES]), title="브랜드 디자인 용역 계약서").json()[
-        "contract"
-    ]["id"]
+    pdf = text_pdf([CONTRACT_LINES + list(scope_lines)])
+    contract_id = upload(client, pdf, title="브랜드 디자인 용역 계약서").json()["contract"]["id"]
     run_worker_once()
     due = final_due_date or (today() + timedelta(days=14)).isoformat()
     res = client.patch(
@@ -41,8 +42,62 @@ def confirmed_contract(
     return contract_id
 
 
-def project_from_contract(client: TestClient) -> tuple[dict, dict]:
-    contract_id = confirmed_contract(client)
+def connect_invoice_customer(owner: TestClient, pid: str) -> TestClient:
+    email = "invoice-approver@example.com"
+    customer, _ = actor(owner, email)
+    wid = workspace(customer)
+    invitation = post(owner, f"/projects/{pid}/connection-invitations", {"email": email})
+    post(customer, "/invitations/accept", {"token": invitation["token"], "workspace_id": wid})
+    return customer
+
+
+def approve_invoice_delivery(
+    owner: TestClient, customer: TestClient, pid: str, obligation_id: str | None = None
+) -> dict:
+    payload = {"title": "작업 검수", "attachment_ids": [attachment(owner, pid)]}
+    if obligation_id:
+        payload["obligation_id"] = obligation_id
+    version = post(owner, f"/projects/{pid}/deliveries", payload)
+    post(customer, f"/versions/{version['id']}/reviews", {"kind": "approved"})
+    return version
+
+
+def approve_payment_stage(owner: TestClient, pid: str, term_id: str) -> None:
+    entitlements = owner.get(f"{API}/projects/{pid}/engine").json()["entitlements"]
+    entitlement = next(e for e in entitlements if e["payment_term_id"] == term_id)
+    customer = connect_invoice_customer(owner, pid)
+    approve_invoice_delivery(owner, customer, pid, entitlement["obligation_id"])
+
+
+def test_project_draft_suggests_only_explicit_scope_entries(client: TestClient) -> None:
+    register(client)
+    contract_id = confirmed_contract(
+        client,
+        scope_lines=(
+            "1. Design: Mobile homepage",
+            "2. Development: Responsive website",
+            "Deliverables: Source files and deployment guide",
+            "Payment: 50% after acceptance",
+            "Design: Mobile homepage",
+        ),
+    )
+
+    draft = client.post(f"{API}/contracts/{contract_id}/project-draft")
+
+    assert draft.status_code == 200
+    assert draft.json()["tasks"] == [
+        {"title": "Mobile homepage", "label": "디자인", "due_date": None},
+        {"title": "Responsive website", "label": "개발", "due_date": None},
+        {"title": "Source files and deployment guide", "label": "납품", "due_date": None},
+    ]
+
+
+def project_from_contract(
+    client: TestClient,
+    amount: str = "1000000",
+    terms: str = "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%",
+) -> tuple[dict, dict]:
+    contract_id = confirmed_contract(client, amount=amount, terms=terms)
     draft = client.post(f"{API}/contracts/{contract_id}/project-draft").json()
     body = {
         "name": draft["name"],
@@ -230,9 +285,11 @@ def test_demo_flow_issue_balance_and_partial_payment(client: TestClient) -> None
     )
     assert res.status_code == 201 and res.json()["payment_status"] == "paid"
 
-    # 잔금 50만 원 발행
+    # 고객 검수 후 잔금 50만 원 발행
+    approve_payment_stage(client, project["id"], terms["잔금 50%"])
     balance = stage_invoice(client, project["id"], terms["잔금 50%"], "500000", "디자인 잔금")
     assert balance["status"] == "draft" and balance["invoice_no"] is None and balance["total"] == "500000"
+    again = stage_invoice(client, project["id"], terms["잔금 50%"], "500000", "잔금 재청구")
     res = client.post(f"{API}/invoices/{balance['id']}/issue", json={}, headers=key())
     assert res.status_code == 200
     detail = res.json()
@@ -252,8 +309,7 @@ def test_demo_flow_issue_balance_and_partial_payment(client: TestClient) -> None
     paid = res.json()
     assert (paid["paid_amount"], paid["balance"], paid["payment_status"]) == ("300000", "200000", "partial")
 
-    # 같은 지급 단계 재청구 거절
-    again = stage_invoice(client, project["id"], terms["잔금 50%"], "500000", "잔금 재청구")
+    # 기존 초안으로 같은 지급 단계를 재청구하면 발행 단계에서 거절한다
     res = client.post(f"{API}/invoices/{again['id']}/issue", json={}, headers=key())
     assert res.status_code == 409 and res.json()["error"]["code"] == "over_billed"
 
@@ -728,7 +784,10 @@ def test_f11_hourly_task_over_billing_returns_409_over_billed(client: TestClient
 
 def test_f17_extra_quote_billing_tracking_and_reissue(client: TestClient) -> None:
     register(client)
-    project, _ = project_from_contract(client)
+    project = client.post(
+        f"{API}/projects",
+        json={"name": "추가 견적 테스트", "new_client_name": "모노 스튜디오", "use_template": False},
+    ).json()
     quote = client.post(
         f"{API}/projects/{project['id']}/extra-quotes",
         json={"title": "추가 시안", "amount": "50000"},
@@ -796,7 +855,10 @@ def test_p_be_05_extra_quote_prevents_over_billing_and_duplicate_billing(client:
     from app.main import create_app
 
     register(client)
-    project, _ = project_from_contract(client)
+    project = client.post(
+        f"{API}/projects",
+        json={"name": "추가 견적 테스트", "new_client_name": "모노 스튜디오", "use_template": False},
+    ).json()
     quote = client.post(
         f"{API}/projects/{project['id']}/extra-quotes",
         json={"title": "추가 시안 2종", "amount": "100000"},

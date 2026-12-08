@@ -34,9 +34,7 @@ export function LoginPage() {
   return (
     <form className="auth-form" onSubmit={onSubmit} noValidate>
       <div className="auth-form-head">
-        <p className="auth-eyebrow">다시 만나 반가워요</p>
         <h1>로그인</h1>
-        <p>진행 중인 프로젝트를 이어서 관리하세요.</p>
       </div>
 
       <TextField
@@ -44,7 +42,7 @@ export function LoginPage() {
         type="email"
         inputMode="email"
         autoComplete="username"
-        placeholder="이메일을 입력하세요"
+        placeholder="name@example.com"
         value={email}
         onChange={(e) => {
           setEmail(e.target.value)
@@ -57,7 +55,6 @@ export function LoginPage() {
         label="비밀번호"
         type="password"
         autoComplete="current-password"
-        placeholder="비밀번호를 입력하세요"
         value={password}
         onChange={(e) => {
           setPassword(e.target.value)
