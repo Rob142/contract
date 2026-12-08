@@ -2,8 +2,9 @@ import { useState, type CSSProperties } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 
 import type { User } from '../api/auth'
-import { useProjectCalendar, useProjects, useUndatedCalendarTasks, type ProjectStatus, type ProjectSummary } from '../api/projects'
+import { useCalendarTaskMutation, useDeletedCalendarTasks, useProjectCalendar, useProjects, useUndatedCalendarTasks, type ProjectStatus, type ProjectSummary, type ProjectCalendarUndatedTask } from '../api/projects'
 import { NewProjectDialog } from '../components/ProjectForm'
+import { Dialog } from '../components/Dialog'
 import { EmptyState, FilterTabs, LoadError, Loading, ProgressBar } from '../components/ui'
 import { formatMonthDay, formatWon, JOB_TYPE_SHORT, todayIso } from '../lib/format'
 import { calendarColors } from '../lib/calendarColors'
@@ -60,6 +61,10 @@ function MonthCalendar({ month, setMonth, colors }: { month: string; setMonth: (
   const today = todayIso()
   const calendar = useProjectCalendar(month)
   const undatedTasks = useUndatedCalendarTasks()
+  const deletedTasks = useDeletedCalendarTasks()
+  const mutation = useCalendarTaskMutation()
+  const [pendingDelete, setPendingDelete] = useState<ProjectCalendarUndatedTask | null>(null)
+  const [showDeleted, setShowDeleted] = useState(false)
   const [year, monthNumber] = month.split('-').map(Number) as [number, number]
   const firstWeekday = new Date(year, monthNumber - 1, 1).getDay()
   const dayCount = new Date(year, monthNumber, 0).getDate()
@@ -114,15 +119,39 @@ function MonthCalendar({ month, setMonth, colors }: { month: string; setMonth: (
             <p className="field-hint">날짜를 지정하면 해당 날짜의 달력에 표시돼요.</p>
             <div className="project-calendar-undated-list">
               {undatedTasks.data.map((task) => (
-                <Link key={task.task_id} to={`/projects/${task.project_id}`}
-                  className={`project-calendar-event${task.completed ? ' is-completed' : ''}`}
+                <div key={task.task_id} className={`project-calendar-event calendar-task-chip${task.completed ? ' is-completed' : ''}`}
                   style={task.completed ? undefined : { backgroundColor: colors.get(task.project_id) }}>
-                  {task.completed ? '✓ ' : ''}{task.project_name}) {task.label}{task.completed ? ' (완료)' : ''}
-                </Link>
+                  <Link to={`/projects/${task.project_id}`}>{task.completed ? '✓ ' : ''}{task.project_name}) {task.label}{task.completed ? ' (완료)' : ''}</Link>
+                  <button type="button" aria-label={`${task.project_name} ${task.label} 삭제`} onClick={() => setPendingDelete(task)}>×</button>
+                </div>
               ))}
             </div>
           </div>
         )}
+      {deletedTasks.isError && <LoadError error={deletedTasks.error} onRetry={() => void deletedTasks.refetch()} />}
+      <button type="button" className="link-button calendar-restore-toggle" onClick={() => setShowDeleted(!showDeleted)} aria-expanded={showDeleted}>
+        삭제한 할 일 다시 되돌리기 {showDeleted ? '▴' : '▾'}
+      </button>
+      {showDeleted && (deletedTasks.data?.length ? (
+        <div className="project-calendar-undated-list">
+          {deletedTasks.data.map((task) => (
+            <button key={task.task_id} type="button" className="project-calendar-event calendar-restore-button"
+              style={{ backgroundColor: colors.get(task.project_id) }} disabled={mutation.isPending}
+              onClick={() => mutation.mutate({ id: task.task_id, restore: true })}>
+              {task.project_name}) {task.label} · 복원
+            </button>
+          ))}
+        </div>
+      ) : <p className="field-hint">삭제한 할 일이 없어요.</p>)}
+      {mutation.isError && <p className="field-error" role="alert">처리하지 못했어요. 다시 시도해 주세요.</p>}
+      {pendingDelete && <Dialog open title="할 일 삭제" onClose={() => setPendingDelete(null)} footer={<>
+        <button type="button" className="btn btn-secondary" onClick={() => setPendingDelete(null)}>취소</button>
+        <button type="button" className="btn btn-danger" disabled={mutation.isPending}
+          onClick={() => mutation.mutate({ id: pendingDelete.task_id, restore: false }, { onSuccess: () => setPendingDelete(null) })}>삭제</button>
+      </>}>
+        <p>‘{pendingDelete.project_name}) {pendingDelete.label}’을(를) 삭제할까요? 프로젝트에서도 삭제되며 나중에 되돌릴 수 있어요.</p>
+        {mutation.isError && <p className="field-error" role="alert">삭제하지 못했어요. 다시 시도해 주세요.</p>}
+      </Dialog>}
     </section>
   )
 }
@@ -137,11 +166,13 @@ export function ProjectsPage() {
   const [month, setMonth] = useState(() => todayIso().slice(0, 7))
   const calendar = useProjectCalendar(month)
   const undatedTasks = useUndatedCalendarTasks()
+  const deletedTasks = useDeletedCalendarTasks()
   const colors = calendarColors([
     ...(allProjects.data?.items.map((project) => project.id) ?? []),
     ...(projects.data?.items.map((project) => project.id) ?? []),
     ...(calendar.data?.map((event) => event.project_id ?? event.contract_id ?? '') ?? []),
     ...(undatedTasks.data?.map((task) => task.project_id) ?? []),
+    ...(deletedTasks.data?.map((task) => task.project_id) ?? []),
   ].filter(Boolean))
   const [creating, setCreating] = useState(false)
 

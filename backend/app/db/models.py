@@ -206,6 +206,7 @@ class Task(TimestampMixin, Base):
     position: Mapped[int] = mapped_column(server_default="0")
     due_date: Mapped[date | None]
     completed_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
     hours: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     hourly_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
     source: Mapped[str] = mapped_column(Text, server_default="manual")

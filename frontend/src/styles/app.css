@@ -831,6 +831,12 @@ select.input {
 .project-calendar-undated { margin-top: 20px; }
 .project-calendar-undated h3 { margin: 0 0 4px; font-size: 15px; }
 .project-calendar-undated-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.calendar-task-chip { display: inline-flex; align-items: center; gap: 8px; }
+.calendar-task-chip a { color: inherit; text-decoration: none; }
+.calendar-task-chip a:hover { text-decoration: underline; }
+.calendar-task-chip button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 18px; line-height: 1; padding: 0 2px; }
+.calendar-restore-toggle { display: inline-block; margin-top: 16px; }
+.calendar-restore-button { border: 0; cursor: pointer; text-align: left; }
 
 .project-card[style*='--project-color'] {
   background: color-mix(in srgb, var(--project-color) 9%, var(--color-surface));

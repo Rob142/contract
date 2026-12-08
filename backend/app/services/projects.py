@@ -215,7 +215,7 @@ def get_owned_task(db: Session, owner_id: UUID, task_id: UUID) -> Task:
     task = db.execute(
         select(Task)
         .join(Project, Project.id == Task.project_id)
-        .where(Task.id == task_id, Project.owner_id == owner_id)
+        .where(Task.id == task_id, Project.owner_id == owner_id, Task.deleted_at.is_(None))
     ).scalar_one_or_none()
     if task is None:
         raise not_found("task")
@@ -226,7 +226,7 @@ def list_tasks(db: Session, project_id: UUID) -> list[TaskOut]:
     tasks = (
         db.execute(
             select(Task)
-            .where(Task.project_id == project_id)
+            .where(Task.project_id == project_id, Task.deleted_at.is_(None))
             .order_by(
                 case({"todo": 0, "doing": 1, "done": 2}, value=Task.status), Task.position, Task.created_at
             )
@@ -239,7 +239,9 @@ def list_tasks(db: Session, project_id: UUID) -> list[TaskOut]:
 
 def next_position(db: Session, project_id: UUID, status: str) -> int:
     current = db.execute(
-        select(func.max(Task.position)).where(Task.project_id == project_id, Task.status == status)
+        select(func.max(Task.position)).where(
+            Task.project_id == project_id, Task.status == status, Task.deleted_at.is_(None),
+        )
     ).scalar_one()
     return 0 if current is None else current + 1
 
@@ -255,7 +257,10 @@ def move_task(db: Session, project: Project, task: Task, status: str, index: int
     column = (
         db.execute(
             select(Task)
-            .where(Task.project_id == project.id, Task.status == status, Task.id != task.id)
+            .where(
+                Task.project_id == project.id, Task.status == status,
+                Task.id != task.id, Task.deleted_at.is_(None),
+            )
             .order_by(Task.position, Task.created_at)
         )
         .scalars()

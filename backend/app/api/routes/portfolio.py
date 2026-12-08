@@ -176,7 +176,9 @@ def portfolio_draft(
     """완료한 프로젝트에서 카드 초안을 만든다. 저장하지 않는다. 완료 전이어도 막지 않고 표시만 한다."""
     project = get_owned_project(db, user.id, project_id)
     last_done = db.execute(
-        select(func.max(Task.completed_at)).where(Task.project_id == project.id, Task.status == "done")
+        select(func.max(Task.completed_at)).where(
+            Task.project_id == project.id, Task.status == "done", Task.deleted_at.is_(None),
+        )
     ).scalar_one()
     end = last_done.date() if last_done else project.due_date
     deliverables = db.execute(

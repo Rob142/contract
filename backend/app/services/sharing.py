@@ -103,7 +103,9 @@ def add_revision_request(
     project = db.execute(select(Project).where(Project.id == project_id).with_for_update()).scalar_one()
     if (
         task_id is not None
-        and db.execute(select(Task.id).where(Task.id == task_id, Task.project_id == project_id)).first()
+        and db.execute(select(Task.id).where(
+            Task.id == task_id, Task.project_id == project_id, Task.deleted_at.is_(None),
+        )).first()
         is None
     ):
         raise not_found("task")
@@ -188,7 +190,7 @@ def build_public_project(db: Session, link: ShareLink) -> PublicProject:
     tasks = (
         db.execute(
             select(Task)
-            .where(Task.project_id == project.id)
+            .where(Task.project_id == project.id, Task.deleted_at.is_(None))
             .order_by(
                 case({"todo": 0, "doing": 1, "done": 2}, value=Task.status), Task.position, Task.created_at
             )

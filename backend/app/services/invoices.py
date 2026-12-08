@@ -168,7 +168,8 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
     carried = carried_by_term(db, [t.id for t in terms])
     tasks = list(
         db.execute(
-            select(Task).where(Task.project_id == project.id).order_by(Task.status.desc(), Task.position)
+            select(Task).where(Task.project_id == project.id, Task.deleted_at.is_(None))
+            .order_by(Task.status.desc(), Task.position)
         ).scalars()
     )
     task_billed = allocated_by_task(db, [t.id for t in tasks])
@@ -247,7 +248,9 @@ def build_items(db: Session, project: Project, body: InvoiceIn) -> tuple[list[In
         {
             t.id: t
             for t in db.execute(
-                select(Task).where(Task.id.in_(task_ids), Task.project_id == project.id)
+                select(Task).where(
+                    Task.id.in_(task_ids), Task.project_id == project.id, Task.deleted_at.is_(None),
+                )
             ).scalars()
         }
         if task_ids
@@ -402,7 +405,8 @@ def check_issuable(db: Session, invoice: Invoice, project: Project) -> None:
     if requested_tasks:
         locked_tasks = list(
             db.execute(
-                select(Task).where(Task.id.in_(requested_tasks)).order_by(Task.id).with_for_update()
+                select(Task).where(Task.id.in_(requested_tasks), Task.deleted_at.is_(None))
+                .order_by(Task.id).with_for_update()
             ).scalars()
         )
         task_billed = allocated_by_task(db, [t.id for t in locked_tasks])

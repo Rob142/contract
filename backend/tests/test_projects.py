@@ -201,6 +201,30 @@ def test_calendar_undated_tasks_follow_project_edits(client: TestClient) -> None
     assert client.get(path).json() == []
 
 
+def test_calendar_deleted_task_can_be_restored_with_details(client: TestClient) -> None:
+    register(client, email="restore-owner@example.com")
+    project = make_project(client)
+    task = add_task(client, project["id"], "검토")
+    task_id = task["id"]
+    checklist = client.post(f"{API}/tasks/{task_id}/checklist", json={"content": "내용 확인"})
+    assert checklist.status_code == 201
+    assert client.post(f"{API}/tasks/{task_id}/move", json={"status": "done", "index": 0}).status_code == 200
+    assert client.post(f"{API}/tasks/{task_id}/calendar-remove").status_code == 204
+    assert client.get(f"{API}/projects/{project['id']}/tasks").json() == []
+    assert client.get(f"{API}/projects/{project['id']}").json()["total_tasks"] == 0
+    deleted = client.get(f"{API}/projects/calendar-deleted").json()
+    assert len(deleted) == 1 and deleted[0]["task_id"] == task_id and deleted[0]["completed"]
+    other_client = TestClient(client.app)
+    register(other_client, email="restore-other@example.com")
+    assert other_client.get(f"{API}/projects/calendar-deleted").json() == []
+    assert other_client.post(f"{API}/tasks/{task_id}/restore").status_code == 404
+    restored = client.post(f"{API}/tasks/{task_id}/restore")
+    assert restored.status_code == 200 and restored.json()["status"] == "done"
+    assert restored.json()["checklist"][0]["content"] == "내용 확인"
+    assert client.get(f"{API}/projects/{project['id']}").json()["done_tasks"] == 1
+    assert client.get(f"{API}/projects/calendar-deleted").json() == []
+
+
 def test_writing_project_details_and_template(client: TestClient) -> None:
     register(client)
     project = make_project(

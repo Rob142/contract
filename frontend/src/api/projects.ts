@@ -54,6 +54,22 @@ export function useUndatedCalendarTasks() {
   })
 }
 
+export function useDeletedCalendarTasks() {
+  return useQuery({
+    queryKey: [...keys.projects, 'calendar-deleted'],
+    queryFn: () => api<ProjectCalendarUndatedTask[]>('GET', '/projects/calendar-deleted'),
+  })
+}
+
+export function useCalendarTaskMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, restore }: { id: string; restore: boolean }) =>
+      api('POST', `/tasks/${id}/${restore ? 'restore' : 'calendar-remove'}`),
+    onSuccess: () => invalidateProjectViews(qc),
+  })
+}
+
 export function useProjects(status: ProjectStatus | 'all') {
   return useQuery({
     queryKey: keys.projectList(status),
