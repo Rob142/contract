@@ -46,10 +46,24 @@ def to_summary(row: Any) -> ProjectSummary:
     p: Project = row.Project
     return ProjectSummary(
         id=p.id,
+        calendar_color=p.calendar_color,
         name=p.name,
         job_type=p.job_type,  # type: ignore[arg-type]
         status=p.status,  # type: ignore[arg-type]
         client=ClientRef(id=p.client_id, name=row.client_name),
+        contract_effective_date=p.contract_effective_date,
+        video_deliverables=p.video_deliverables,
+        writing_type=p.writing_type,  # type: ignore[arg-type]
+        marketing_type=p.marketing_type,  # type: ignore[arg-type]
+        ad_included=p.ad_included,
+        ad_budget=p.ad_budget,
+        ad_cost_responsibility=p.ad_cost_responsibility,  # type: ignore[arg-type]
+        marketing_kpi=p.marketing_kpi,
+        performance_obligation=p.performance_obligation,  # type: ignore[arg-type]
+        collaboration_type=p.collaboration_type,  # type: ignore[arg-type]
+        ppl_exposure_minutes=p.ppl_exposure_minutes,
+        payment_expected_date=p.payment_expected_date,
+        video_usage_scope=p.video_usage_scope,
         start_date=p.start_date,
         due_date=p.due_date,
         contract_amount=p.contract_amount,
@@ -172,6 +186,8 @@ def get_detail(db: Session, owner_id: UUID, project_id: UUID) -> ProjectDetail:
         **summary.model_dump(),
         contract_id=contract_id,
         included_revisions=row.Project.included_revisions,
+        draft_delivery_date=row.Project.draft_delivery_date,
+        draft_delivery_exempt=row.Project.draft_delivery_exempt,
         payment_terms=out_terms,
     )
 
@@ -200,7 +216,7 @@ def get_owned_task(db: Session, owner_id: UUID, task_id: UUID) -> Task:
     task = db.execute(
         select(Task)
         .join(Project, Project.id == Task.project_id)
-        .where(Task.id == task_id, Project.owner_id == owner_id)
+        .where(Task.id == task_id, Project.owner_id == owner_id, Task.deleted_at.is_(None))
     ).scalar_one_or_none()
     if task is None:
         raise not_found("task")
@@ -211,7 +227,7 @@ def list_tasks(db: Session, project_id: UUID) -> list[TaskOut]:
     tasks = (
         db.execute(
             select(Task)
-            .where(Task.project_id == project_id)
+            .where(Task.project_id == project_id, Task.deleted_at.is_(None))
             .order_by(
                 case({"todo": 0, "doing": 1, "done": 2}, value=Task.status), Task.position, Task.created_at
             )
@@ -224,7 +240,9 @@ def list_tasks(db: Session, project_id: UUID) -> list[TaskOut]:
 
 def next_position(db: Session, project_id: UUID, status: str) -> int:
     current = db.execute(
-        select(func.max(Task.position)).where(Task.project_id == project_id, Task.status == status)
+        select(func.max(Task.position)).where(
+            Task.project_id == project_id, Task.status == status, Task.deleted_at.is_(None),
+        )
     ).scalar_one()
     return 0 if current is None else current + 1
 
@@ -240,7 +258,10 @@ def move_task(db: Session, project: Project, task: Task, status: str, index: int
     column = (
         db.execute(
             select(Task)
-            .where(Task.project_id == project.id, Task.status == status, Task.id != task.id)
+            .where(
+                Task.project_id == project.id, Task.status == status,
+                Task.id != task.id, Task.deleted_at.is_(None),
+            )
             .order_by(Task.position, Task.created_at)
         )
         .scalars()

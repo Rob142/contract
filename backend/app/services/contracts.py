@@ -35,7 +35,7 @@ from app.schemas.contracts import (
     VersionRef,
 )
 
-FIELD_ORDER = ("contract_amount", "final_due_date", "payment_terms", "revision_count")
+FIELD_ORDER = ("contract_amount", "final_due_date", "payment_due_date", "payment_terms", "revision_count")
 
 STATUS_GROUPS: dict[str, tuple[str, ...]] = {
     "processing": ("uploaded", "extracting", "analyzing"),

@@ -67,6 +67,43 @@ def term_ids(client: TestClient, project_id: str) -> dict[str, str]:
     return {t["label"]: t["payment_term_id"] for t in cands["payment_terms"]}
 
 
+def test_confirmed_payment_date_flows_to_invoice_candidates(client: TestClient) -> None:
+    register(client)
+    contract_id = confirmed_contract(client, terms="최종 검수 후 잔금 100%")
+    response = client.patch(
+        f"{API}/contracts/{contract_id}/fields",
+        json={"values": {"payment_due_date": "2026-12-18"}, "confirm": True},
+    )
+    assert response.status_code == 200, response.text
+    draft = client.post(f"{API}/contracts/{contract_id}/project-draft").json()
+    assert draft["payment_terms"][0]["due_date"] == "2026-12-18"
+    term = draft["payment_terms"][0]
+    body = {
+        "name": "프로젝트", "new_client_name": "거래처", "job_type": draft["job_type"],
+        "contract_amount": draft["contract_amount"],
+        "payment_terms": [
+            {k: term[k] for k in ("stage", "label", "ratio", "amount", "requirement", "due_date")}
+        ],
+    }
+    project = client.post(f"{API}/contracts/{contract_id}/project", json=body, headers=key())
+    assert project.status_code == 201, project.text
+    candidates = client.get(f"{API}/projects/{project.json()['id']}/billing-candidates").json()
+    assert candidates["payment_terms"][0]["due_date"] == "2026-12-18"
+
+
+def test_multiple_payment_stages_do_not_assume_a_common_due_date(client: TestClient) -> None:
+    register(client)
+    contract_id = confirmed_contract(client)
+    response = client.patch(
+        f"{API}/contracts/{contract_id}/fields",
+        json={"values": {"payment_due_date": "2026-12-18"}, "confirm": True},
+    )
+    assert response.status_code == 200, response.text
+    draft = client.post(f"{API}/contracts/{contract_id}/project-draft").json()
+    assert len(draft["payment_terms"]) == 2
+    assert all(term["due_date"] is None for term in draft["payment_terms"])
+
+
 def stage_invoice(
     client: TestClient, project_id: str, term_id: str, amount: str, title: str, confirm: bool = True
 ) -> dict:
@@ -94,6 +131,35 @@ def stage_invoice(
 
 
 # ---------------------------------------------------------------- 지급 조건 나누기 (단위)
+def test_calendar_shows_contract_invoice_and_payment_dates(client: TestClient) -> None:
+    register(client)
+    due = today() + timedelta(days=8)
+    contract_id = confirmed_contract(client, final_due_date=due.isoformat())
+    month = due.strftime("%Y-%m")
+    events = client.get(f"{API}/projects/calendar", params={"month": month}).json()
+    assert any(event["contract_id"] == contract_id and event["kind"] == "contract_due" for event in events)
+
+    project, _ = project_from_contract(client)
+    ids = term_ids(client, project["id"])
+    with get_engine().begin() as conn:
+        conn.execute(text("UPDATE payment_terms SET due_date = :due WHERE id = :id"), {
+            "due": due, "id": ids["선금 50%"],
+        })
+    invoice = stage_invoice(client, project["id"], ids["선금 50%"], "500000", "1차 청구")
+    events = client.get(f"{API}/projects/calendar", params={"month": month}).json()
+    assert any(event["project_id"] == project["id"] and event["kind"] == "term" for event in events)
+    assert any(event["invoice_id"] == invoice["id"] and event["kind"] == "invoice_due" for event in events)
+    assert client.post(f"{API}/invoices/{invoice['id']}/issue", json={}, headers=key()).status_code == 200
+    payment = client.post(
+        f"{API}/invoices/{invoice['id']}/payments",
+        json={"amount": "100000", "paid_on": today().isoformat()}, headers=key(),
+    )
+    assert payment.status_code == 201, payment.text
+    events = client.get(f"{API}/projects/calendar", params={"month": today().strftime("%Y-%m")}).json()
+    assert any(event["invoice_id"] == invoice["id"] and event["kind"] == "invoice_issue" for event in events)
+    assert any(event["invoice_id"] == invoice["id"] and event["kind"] == "paid" for event in events)
+
+
 def test_extracted_terms_round_trip_into_stages_with_requirements() -> None:
     from app.extraction.fields import TextLine, find_fields
 
@@ -215,6 +281,9 @@ def test_project_creation_is_idempotent(client: TestClient) -> None:
 # ---------------------------------------------------------------- 시연 시나리오: 잔금 발행 → 부분 입금
 def test_demo_flow_issue_balance_and_partial_payment(client: TestClient) -> None:
     register(client)
+    assert client.patch(f"{API}/users/me", json={
+        "bank_account_holder": "김예금", "issuer_email": "work@example.com", "issuer_phone": "010-1234-5678"
+    }).status_code == 200
     project, _ = project_from_contract(client)
     terms = term_ids(client, project["id"])
 
@@ -239,6 +308,12 @@ def test_demo_flow_issue_balance_and_partial_payment(client: TestClient) -> None
     assert detail["invoice_no"] == f"INV-{today().year}-002"
     snap = detail["snapshot"]
     assert snap["issuer"]["name"] == "김지윤" and snap["client"]["name"] == "모노 스튜디오"
+    assert snap["issuer"]["bank_account_holder"] == "김예금"
+    assert snap["issuer"]["email"] == "work@example.com"
+    assert snap["issuer"]["phone"] == "010-1234-5678"
+    assert client.patch(f"{API}/users/me", json={"bank_account_holder": "다른 예금주"}).status_code == 200
+    saved_snapshot = client.get(f"{API}/invoices/{balance['id']}").json()["snapshot"]
+    assert saved_snapshot["issuer"]["bank_account_holder"] == "김예금"
     assert snap["items"][0]["payment_term"] == {"label": "잔금 50%", "requirement": "검수 완료 후"}
     assert snap["items"][0]["basis_note"] == "최종 납품 및 검수 확인"
 

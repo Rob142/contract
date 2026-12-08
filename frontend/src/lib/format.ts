@@ -13,6 +13,19 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   other: '기타 프리랜서',
 }
 
+export const JOB_TYPE_EMOJI: Record<JobType, string> = {
+  design: '🎨',
+  dev: '💻',
+  video: '🎬',
+  marketing: '📣',
+  writing: '✍️',
+  translation: '🌐',
+  education: '📚',
+  consulting: '💡',
+  photography: '📷',
+  other: '💼',
+}
+
 export const LLM_MODE_LABELS: Record<LlmMode, string> = {
   ask: '매번 선택',
   commercial: '상용 LLM API',

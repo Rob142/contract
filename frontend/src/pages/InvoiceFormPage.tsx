@@ -16,19 +16,18 @@ import { AmountField } from '../components/AmountField'
 import { SelectField, TextField } from '../components/Field'
 import { EmptyState, LoadError, Loading } from '../components/ui'
 import { resolveInvoicePrefill, type InvoicePrefillResult } from '../lib/balanceBilling'
-import { addDaysIso, formatWon, groupDigits, normalizeAmountDigits, todayKstIso } from '../lib/format'
+import { formatWon, groupDigits, normalizeAmountDigits } from '../lib/format'
 import {
   computeInvoiceTotals,
   extraQuoteRemaining,
   findIncompleteExtras,
   hourlyAmount,
   parseWonBigInt,
+  suggestedPaymentDueDate,
 } from '../lib/invoiceCalc'
 
 type StagePick = { checked: boolean; amount: string; basisNote: string; basisConfirmed: boolean }
 type ExtraRow = { description: string; detail: string; amount: string; extraQuoteId?: string | null }
-
-const defaultDueDate = () => addDaysIso(todayKstIso(), 14)
 
 function InvoiceForm({
   projectId,
@@ -49,7 +48,7 @@ function InvoiceForm({
 
   // 제목을 직접 고치기 전에는 고른 항목으로 자동 제안한다 (UX 문서 4장 A)
   const [manualTitle, setManualTitle] = useState<string | null>(initial?.title ?? null)
-  const [dueDate, setDueDate] = useState(initial?.due_date ?? defaultDueDate())
+  const [manualDueDate, setManualDueDate] = useState<string | null>(initial ? initial.due_date ?? '' : null)
   const [stages, setStages] = useState<Record<string, StagePick>>(() =>
     Object.fromEntries(
       candidates.payment_terms.map((t) => {
@@ -101,6 +100,7 @@ function InvoiceForm({
   const setExtra = (i: number, patch: Partial<ExtraRow>) => setExtras((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
   const pickedStages = candidates.payment_terms.filter((t) => stages[t.payment_term_id]?.checked)
+  const dueDate = manualDueDate ?? suggestedPaymentDueDate(pickedStages.map((t) => t.due_date))
   const pickedHourly = hourlyTasks.filter((t) => hourly[t.task_id])
   const validExtras = extras.filter((r) => r.description.trim() && r.amount)
   const incompleteExtras = findIncompleteExtras(extras)
@@ -403,7 +403,7 @@ function InvoiceForm({
               maxLength={100}
               hint={titleAuto && suggestedTitle ? '고른 항목으로 자동으로 지었어요. 직접 바꿀 수 있어요.' : undefined}
             />
-            <TextField label="지급 기한" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} hint="발행할 때 필요해요." />
+            <TextField label="지급 기한" type="date" value={dueDate} onChange={(e) => setManualDueDate(e.target.value)} hint={manualDueDate === null && dueDate ? '확인한 지급 단계의 날짜를 불러왔어요. 수정할 수 있어요.' : '발행할 때 필요해요. 계약서에 날짜가 없거나 지급일이 다르면 직접 입력해 주세요.'} />
             <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
               <button
                 type="button"
@@ -533,7 +533,7 @@ export function InvoiceFormPage() {
   }
 
   const issuerMissing = Boolean(
-    me.data && (!me.data.issuer_name || !me.data.bank_name || !me.data.bank_account || !me.data.issuer_contact),
+    me.data && (!me.data.name || !me.data.bank_name || !me.data.bank_account || !me.data.issuer_contact),
   )
 
   const projectOptions = (projects.data?.items ?? [])

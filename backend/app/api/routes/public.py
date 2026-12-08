@@ -72,7 +72,7 @@ def _link(token: str, db: Session) -> ShareLink:
 
 def _task_of(db: Session, link: ShareLink, task_id: UUID) -> Task:
     task = db.execute(
-        select(Task).where(Task.id == task_id, Task.project_id == link.project_id)
+        select(Task).where(Task.id == task_id, Task.project_id == link.project_id, Task.deleted_at.is_(None))
     ).scalar_one_or_none()
     if task is None:
         raise not_found("task")

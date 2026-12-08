@@ -92,6 +92,7 @@ class TermCandidate(BaseModel):
     label: str
     amount: Won
     requirement: str | None
+    due_date: date | None = None
     billed_amount: Won = Field(description="발행된 인보이스에 배분된 금액")
     drafted_amount: AggregatedWon = Field(description="초안 인보이스에 잡혀 있는 금액")
     carried_amount: Won = Field(

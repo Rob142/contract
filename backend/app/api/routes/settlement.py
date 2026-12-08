@@ -14,11 +14,50 @@ from app.core.clock import today
 from app.core.errors import AppError
 from app.db.models import Attachment, Project, StoredFile, User
 from app.db.session import get_db
-from app.schemas.settlement import EvidenceDoc, MonthDetail, MonthlyIncome, MonthlyIncomeOut, MonthProject
+from app.schemas.settlement import (
+    EvidenceDoc,
+    MonthDetail,
+    MonthlyIncome,
+    MonthlyIncomeOut,
+    MonthProject,
+    WritingPaymentSchedule,
+)
 
 router = APIRouter(prefix="/settlement", tags=["settlement"])
 
 MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+@router.get("/writing-payment-schedule", response_model=list[WritingPaymentSchedule])
+def writing_payment_schedule(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> list[WritingPaymentSchedule]:
+    return _payment_schedule(user, db, "writing")
+
+
+@router.get("/marketing-payment-schedule", response_model=list[WritingPaymentSchedule])
+def marketing_payment_schedule(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> list[WritingPaymentSchedule]:
+    return _payment_schedule(user, db, "marketing")
+
+
+def _payment_schedule(user: User, db: Session, job_type: str) -> list[WritingPaymentSchedule]:
+    rows = db.execute(
+        select(Project.id, Project.name, Project.payment_expected_date)
+        .where(
+            Project.owner_id == user.id,
+            Project.job_type == job_type,
+            Project.payment_expected_date.is_not(None),
+        )
+        .order_by(Project.payment_expected_date, Project.name)
+    ).all()
+    return [
+        WritingPaymentSchedule(
+            project_id=row.id, name=row.name, payment_expected_date=row.payment_expected_date
+        )
+        for row in rows if row.payment_expected_date is not None
+    ]
 
 
 def _month_start(value: str) -> date:

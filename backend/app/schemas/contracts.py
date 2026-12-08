@@ -9,7 +9,7 @@ from app.schemas.projects import ClientRef
 
 VersionStatus = Literal["uploaded", "extracting", "needs_review", "ready", "analyzing", "analyzed", "failed"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
-FieldKey = Literal["contract_amount", "final_due_date", "payment_terms", "revision_count"]
+FieldKey = Literal["contract_amount", "final_due_date", "payment_due_date", "payment_terms", "revision_count"]
 StatusGroup = Literal["processing", "needs_review", "ready", "analyzed", "failed"]
 
 
@@ -132,6 +132,7 @@ class FieldValues(BaseModel):
 
     contract_amount: str | None = Field(default=None, pattern=r"^\d{1,14}$")
     final_due_date: date | None = None
+    payment_due_date: date | None = None
     payment_terms: str | None = Field(default=None, max_length=200)
     revision_count: str | None = Field(default=None, max_length=50)
 

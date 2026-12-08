@@ -56,6 +56,20 @@ def test_create_project_with_new_client_and_money_as_string(client: TestClient) 
     assert second["client"]["id"] == clients[0]["id"]
 
 
+def test_project_colors_remain_stable_when_projects_are_added_or_removed(client: TestClient) -> None:
+    register(client)
+    first = make_project(client, name="첫 번째")
+    second = make_project(client, name="두 번째")
+    assert first["calendar_color"] != second["calendar_color"]
+    first_color = first["calendar_color"]
+    event = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert any(e["project_id"] == first["id"] and e["project_color"] == first_color for e in event)
+    make_project(client, name="세 번째")
+    assert client.get(f"{API}/projects/{first['id']}").json()["calendar_color"] == first_color
+    assert client.delete(f"{API}/projects/{second['id']}").status_code == 204
+    assert client.get(f"{API}/projects/{first['id']}").json()["calendar_color"] == first_color
+
+
 def test_project_validation(client: TestClient) -> None:
     register(client)
     res = client.post(
@@ -71,6 +85,255 @@ def test_project_validation(client: TestClient) -> None:
     assert res.status_code == 422
     res = client.post(f"{API}/projects", json={"name": "x", "new_client_name": "c", "contract_amount": -1})
     assert res.status_code == 422
+
+
+def test_video_draft_delivery_schedule(client: TestClient) -> None:
+    register(client)
+    project = make_project(
+        client, job_type="video", start_date=None, due_date="2026-11-27",
+        draft_delivery_date="2026-11-20", draft_delivery_exempt=False,
+    )
+    project_id = project["id"]
+    saved = client.get(f"{API}/projects/{project_id}").json()
+    assert saved["draft_delivery_date"] == "2026-11-20"
+    assert saved["draft_delivery_exempt"] is False
+    assert saved["due_date"] == "2026-11-27"
+
+    changed = client.patch(
+        f"{API}/projects/{project_id}",
+        json={"draft_delivery_date": None, "draft_delivery_exempt": True},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["draft_delivery_exempt"] is True
+    assert changed.json()["draft_delivery_date"] is None
+    invalid = client.patch(f"{API}/projects/{project_id}", json={"draft_delivery_date": "2026-11-20"})
+    assert invalid.status_code == 422
+    assert client.patch(
+        f"{API}/projects/{project_id}",
+        json={"draft_delivery_exempt": False, "draft_delivery_date": "2026-11-28"},
+    ).status_code == 422
+
+
+def test_contract_effective_date_saved_separately_from_project_start(client: TestClient) -> None:
+    register(client)
+    project = make_project(client, job_type="video", start_date=None, contract_effective_date="2026-11-01")
+    assert project["contract_effective_date"] == "2026-11-01"
+    assert project["start_date"] is None
+    project_id = project["id"]
+    saved = client.get(f"{API}/projects/{project_id}")
+    assert saved.json()["contract_effective_date"] == "2026-11-01"
+    updated = client.patch(f"{API}/projects/{project_id}", json={"contract_effective_date": "2026-11-03"})
+    assert updated.status_code == 200
+    assert updated.json()["contract_effective_date"] == "2026-11-03"
+    cleared = client.patch(f"{API}/projects/{project_id}", json={"contract_effective_date": None})
+    assert cleared.json()["contract_effective_date"] is None
+
+
+def test_video_project_optional_details_are_saved_and_updated(client: TestClient) -> None:
+    register(client)
+    project = make_project(
+        client, job_type="video", video_deliverables="롱폼 1편, 숏폼 2편",
+        payment_expected_date="2026-12-01", video_usage_scope="자사 채널 1년",
+    )
+    project_id = project["id"]
+    saved = client.get(f"{API}/projects/{project_id}").json()
+    assert saved["video_deliverables"] == "롱폼 1편, 숏폼 2편"
+    assert saved["payment_expected_date"] == "2026-12-01"
+    assert saved["video_usage_scope"] == "자사 채널 1년"
+    changed = client.patch(f"{API}/projects/{project_id}", json={
+        "video_deliverables": "숏폼 3편", "payment_expected_date": None, "video_usage_scope": "별도 협의",
+    })
+    assert changed.status_code == 200
+    assert changed.json()["video_deliverables"] == "숏폼 3편"
+    assert changed.json()["payment_expected_date"] is None
+    assert changed.json()["video_usage_scope"] == "별도 협의"
+
+
+def test_video_collaboration_and_ppl_exposure(client: TestClient) -> None:
+    register(client)
+    project = make_project(client, job_type="video", collaboration_type="ppl", ppl_exposure_minutes=3)
+    project_id = project["id"]
+    saved = client.get(f"{API}/projects/{project_id}").json()
+    assert saved["collaboration_type"] == "ppl"
+    assert saved["ppl_exposure_minutes"] == 3
+    invalid = client.patch(f"{API}/projects/{project_id}", json={"collaboration_type": "branded"})
+    assert invalid.status_code == 422
+    changed = client.patch(f"{API}/projects/{project_id}", json={
+        "collaboration_type": "branded", "ppl_exposure_minutes": None,
+    })
+    assert changed.status_code == 200
+    assert changed.json()["collaboration_type"] == "branded"
+    assert changed.json()["ppl_exposure_minutes"] is None
+    assert client.patch(f"{API}/projects/{project_id}", json={
+        "collaboration_type": "ppl", "ppl_exposure_minutes": 0,
+    }).status_code == 422
+
+
+def test_calendar_shows_month_events_for_owner(client: TestClient) -> None:
+    register(client, email="owner@example.com")
+    project = make_project(
+        client, job_type="video", contract_effective_date="2026-11-01",
+        draft_delivery_date="2026-11-15", draft_delivery_exempt=False,
+        payment_expected_date="2026-12-05",
+    )
+    add_task(client, project["id"], "편집", due_date="2026-11-18")
+    response = client.get(f"{API}/projects/calendar", params={"month": "2026-11"})
+    assert response.status_code == 200
+    assert {(item["date"], item["label"]) for item in response.json()} == {
+        ("2026-11-01", "계약일"), ("2026-11-12", "프로젝트 시작일"), ("2026-11-15", "초안 전달일"),
+        ("2026-11-18", "편집"), ("2026-11-20", "최종 업로드일"),
+    }
+    december = client.get(f"{API}/projects/calendar", params={"month": "2026-12"}).json()
+    assert [(item["date"], item["label"]) for item in december] == [("2026-12-05", "대금 지급 예정일")]
+    assert client.get(f"{API}/projects/calendar", params={"month": "2026-13"}).status_code == 422
+    client.cookies.clear()
+    register(client, email="other@example.com")
+    assert client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json() == []
+
+
+def test_calendar_undated_tasks_follow_project_edits(client: TestClient) -> None:
+    register(client, email="calendar-owner@example.com")
+    project = make_project(client)
+    task = add_task(client, project["id"], "기획")
+    path = f"{API}/projects/calendar-undated"
+    assert [(item["label"], item["completed"]) for item in client.get(path).json()] == [("기획", False)]
+    moved = client.post(f"{API}/tasks/{task['id']}/move", json={"status": "done", "index": 0})
+    assert moved.status_code == 200
+    assert client.get(path).json()[0]["completed"] is True
+    changed = client.patch(f"{API}/tasks/{task['id']}", json={"title": "기획 완료", "due_date": "2026-11-17"})
+    assert changed.status_code == 200
+    assert client.get(path).json() == []
+    events = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert any(e["task_id"] == task["id"] and e["label"] == "기획 완료" and e["completed"] for e in events)
+    assert client.delete(f"{API}/tasks/{task['id']}").status_code == 204
+    assert not any(e["task_id"] == task["id"] for e in client.get(
+        f"{API}/projects/calendar", params={"month": "2026-11"},
+    ).json())
+    add_task(client, project["id"], "비공개 작업")
+    client.cookies.clear()
+    register(client, email="calendar-other@example.com")
+    assert client.get(path).json() == []
+
+
+def test_calendar_deleted_task_can_be_restored_with_details(client: TestClient) -> None:
+    register(client, email="restore-owner@example.com")
+    project = make_project(client)
+    task = add_task(client, project["id"], "검토")
+    task_id = task["id"]
+    checklist = client.post(f"{API}/tasks/{task_id}/checklist", json={"content": "내용 확인"})
+    assert checklist.status_code == 201
+    assert client.post(f"{API}/tasks/{task_id}/move", json={"status": "done", "index": 0}).status_code == 200
+    assert client.post(f"{API}/tasks/{task_id}/calendar-remove").status_code == 204
+    assert client.get(f"{API}/projects/{project['id']}/tasks").json() == []
+    assert client.get(f"{API}/projects/{project['id']}").json()["total_tasks"] == 0
+    deleted = client.get(f"{API}/projects/calendar-deleted").json()
+    assert len(deleted) == 1 and deleted[0]["task_id"] == task_id and deleted[0]["completed"]
+    other_client = TestClient(client.app)
+    register(other_client, email="restore-other@example.com")
+    assert other_client.get(f"{API}/projects/calendar-deleted").json() == []
+    assert other_client.post(f"{API}/tasks/{task_id}/restore").status_code == 404
+    restored = client.post(f"{API}/tasks/{task_id}/restore")
+    assert restored.status_code == 200 and restored.json()["status"] == "done"
+    assert restored.json()["checklist"][0]["content"] == "내용 확인"
+    assert client.get(f"{API}/projects/{project['id']}").json()["done_tasks"] == 1
+    assert client.get(f"{API}/projects/calendar-deleted").json() == []
+
+
+def test_completed_project_hides_deleted_tasks_until_reopened(client: TestClient) -> None:
+    register(client)
+    project = make_project(client)
+    task = add_task(client, project["id"], "검토")
+    assert client.post(f"{API}/tasks/{task['id']}/calendar-remove").status_code == 204
+    assert len(client.get(f"{API}/projects/calendar-deleted").json()) == 1
+    response = client.patch(f"{API}/projects/{project['id']}", json={"status": "completed"})
+    assert response.status_code == 200
+    assert client.get(f"{API}/projects/calendar-deleted").json() == []
+    response = client.patch(f"{API}/projects/{project['id']}", json={"status": "active"})
+    assert response.status_code == 200
+    assert client.get(f"{API}/projects/calendar-deleted").json()[0]["task_id"] == task["id"]
+    assert client.post(f"{API}/tasks/{task['id']}/restore").status_code == 200
+
+
+def test_writing_project_details_and_template(client: TestClient) -> None:
+    register(client)
+    project = make_project(
+        client, job_type="writing", writing_type="blog_social", video_deliverables="2,000자 × 3편",
+        video_usage_scope="기업 공식 블로그 게시", draft_delivery_date="2026-11-15",
+        draft_delivery_exempt=False, payment_expected_date="2026-11-25", use_template=True,
+    )
+    assert project["writing_type"] == "blog_social"
+    assert project["video_deliverables"] == "2,000자 × 3편"
+    assert project["video_usage_scope"] == "기업 공식 블로그 게시"
+    titles = [task["title"] for task in client.get(f"{API}/projects/{project['id']}/tasks").json()]
+    assert titles == [
+        "계약 체결", "작성 가이드 확인", "원고 작성", "초안 전달", "피드백 및 수정",
+        "최종 원고 납품", "대금 정산",
+    ]
+    events = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert any(event["label"] == "초안 전달일" and event["date"] == "2026-11-15" for event in events)
+    assert any(event["label"] == "최종 원고 납품일" for event in events)
+    assert any(event["label"] == "대금 지급 예정일" for event in events)
+    schedule = client.get(f"{API}/settlement/writing-payment-schedule")
+    assert schedule.status_code == 200
+    assert schedule.json()[0]["payment_expected_date"] == "2026-11-25"
+    changed = client.patch(f"{API}/projects/{project['id']}", json={"writing_type": "article"})
+    assert changed.status_code == 200 and changed.json()["writing_type"] == "article"
+
+    exempt = make_project(client, job_type="writing", draft_delivery_exempt=True, use_template=True)
+    titles = [task["title"] for task in client.get(f"{API}/projects/{exempt['id']}/tasks").json()]
+    assert "초안 전달" not in titles and len(titles) == 6
+    events = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert not any(event["project_id"] == exempt["id"] and event["kind"] == "draft" for event in events)
+    client.cookies.clear()
+    register(client, email="other@example.com")
+    assert client.get(f"{API}/settlement/writing-payment-schedule").json() == []
+
+
+def test_template_omits_revision_only_when_count_is_zero(client: TestClient) -> None:
+    register(client)
+    for count in (0, 1, None):
+        project = make_project(client, job_type="video", included_revisions=count, use_template=True)
+        titles = [task["title"] for task in client.get(f"{API}/projects/{project['id']}/tasks").json()]
+        assert ("수정" in titles) is (count != 0)
+        assert "편집" in titles and "최종 납품" in titles
+
+    for job, preserved in (("writing", "피드백"), ("dev", "테스트"), ("other", "검수")):
+        project = make_project(client, job_type=job, included_revisions=0, use_template=True)
+        titles = [task["title"] for task in client.get(f"{API}/projects/{project['id']}/tasks").json()]
+        assert preserved in titles
+        assert all("수정" not in title for title in titles)
+
+
+def test_marketing_details_schedule_and_ad_budget_separation(client: TestClient) -> None:
+    register(client, email="marketer@example.com")
+    project = make_project(
+        client, job_type="marketing", contract_effective_date="2026-11-01",
+        payment_expected_date="2026-11-25", marketing_type="social", video_deliverables="게시물 8건",
+        ad_included=True, ad_budget="500000", ad_cost_responsibility="client",
+        marketing_kpi="팔로워 1,000명 증가", performance_obligation="none", use_template=True,
+    )
+    assert project["contract_amount"] == "1000000"
+    assert project["ad_budget"] == "500000"
+    saved = client.get(f"{API}/projects/{project['id']}").json()
+    assert saved["marketing_kpi"] == "팔로워 1,000명 증가"
+    assert saved["ad_cost_responsibility"] == "client"
+    titles = [t["title"] for t in client.get(f"{API}/projects/{project['id']}/tasks").json()]
+    assert titles == [
+        "계약 체결", "업무 가이드 확인", "마케팅 전략 수립", "마케팅 실행 및 운영",
+        "성과 분석 및 보고", "대금 정산",
+    ]
+    events = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert ("2026-11-20", "업무 종료일") in {(e["date"], e["label"]) for e in events}
+    assert ("2026-11-25", "대금 지급 예정일") in {(e["date"], e["label"]) for e in events}
+    assert client.get(f"{API}/settlement/marketing-payment-schedule").json()[0]["project_id"] == project["id"]
+    changed = client.patch(
+        f"{API}/projects/{project['id']}", json={"marketing_type": "brand", "ad_budget": "100"},
+    )
+    assert changed.status_code == 200
+    assert changed.json()["marketing_type"] == "brand" and changed.json()["contract_amount"] == "1000000"
+    client.cookies.clear()
+    register(client, email="other-marketer@example.com")
+    assert client.get(f"{API}/settlement/marketing-payment-schedule").json() == []
 
 
 def test_other_users_cannot_see_or_use_projects(client: TestClient) -> None:

@@ -109,6 +109,19 @@ def test_find_fields_reports_nothing_it_cannot_see() -> None:
     assert find_fields(lines) == []  # 없는 값·잘못된 날짜를 만들어 내지 않는다
 
 
+def test_payment_date_extraction_rejects_ambiguous_dates() -> None:
+    clause = TextLine("p1-b001", "갑은 2026년 12월 18일까지 을이 지정한 계좌로 대금을 지급한다.")
+    result = {field.key: field for field in find_fields([clause])}
+    assert (result["payment_due_date"].value, result["payment_due_date"].block_key) == (
+        "2026-12-18", "p1-b001",
+    )
+    two_dates = [clause, TextLine("p1-b002", "잔금은 2027년 1월 18일에 지급한다.")]
+    assert "payment_due_date" not in {field.key for field in find_fields(two_dates)}
+    assert "payment_due_date" not in {
+        field.key for field in find_fields([TextLine("p1-b003", "검수 후 30일 이내에 지급한다.")])
+    }
+
+
 def test_text_quality() -> None:
     assert text_quality("총 계약 금액은 1,000,000원") == 1.0
     assert text_quality("(cid:12)(cid:34)(cid:56) 금액") < 0.5
@@ -197,6 +210,7 @@ def test_upload_extract_and_review_flow(client: TestClient) -> None:
     assert {f["key"]: f["extracted_value"] for f in detail["fields"]} == {
         "contract_amount": None,
         "final_due_date": None,
+        "payment_due_date": None,
         "payment_terms": None,
         "revision_count": None,
     }

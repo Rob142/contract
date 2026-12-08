@@ -10,6 +10,9 @@ from app.schemas.common import AggregatedWon, Hours, JobType, Won
 ProjectStatus = Literal["active", "completed", "archived"]
 TaskStatus = Literal["todo", "doing", "done"]
 TaskSource = Literal["contract", "estimated", "manual", "template"]
+MarketingType = Literal["social", "performance", "content", "brand", "seo", "influencer", "other"]
+AdCostResponsibility = Literal["client", "reimbursed", "included", "unknown"]
+PerformanceObligation = Literal["none", "required", "unknown"]
 
 
 def _check_dates(start: date | None, due: date | None) -> None:
@@ -64,8 +67,23 @@ class ProjectCreate(BaseModel):
     client_id: UUID | None = None
     new_client_name: str | None = Field(default=None, min_length=1, max_length=100)
     job_type: JobType | None = None
+    contract_effective_date: date | None = None
+    video_deliverables: str | None = Field(default=None, max_length=500)
+    writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
+    marketing_type: MarketingType | None = None
+    ad_included: bool | None = None
+    ad_budget: Won | None = None
+    ad_cost_responsibility: AdCostResponsibility | None = None
+    marketing_kpi: str | None = Field(default=None, max_length=500)
+    performance_obligation: PerformanceObligation | None = None
+    collaboration_type: Literal["branded", "ppl"] | None = None
+    ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
+    payment_expected_date: date | None = None
+    video_usage_scope: str | None = Field(default=None, max_length=500)
     start_date: date | None = None
     due_date: date | None = None
+    draft_delivery_date: date | None = None
+    draft_delivery_exempt: bool | None = None
     contract_amount: Won = Field(default=Decimal(0))
     # true면 직군별 기본 단계를 작업으로 만든다
     use_template: bool = False
@@ -76,6 +94,12 @@ class ProjectCreate(BaseModel):
         if (self.client_id is None) == (self.new_client_name is None):
             raise ValueError("provide exactly one of client_id or new_client_name")
         _check_dates(self.start_date, self.due_date)
+        if self.ppl_exposure_minutes is not None and self.collaboration_type != "ppl":
+            raise ValueError("exposure duration requires PPL collaboration")
+        if self.draft_delivery_exempt and self.draft_delivery_date:
+            raise ValueError("draft delivery date must be empty when exempt")
+        if self.draft_delivery_date and self.due_date and self.draft_delivery_date > self.due_date:
+            raise ValueError("draft delivery date must be on or before upload date")
         return self
 
 
@@ -85,8 +109,23 @@ class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     client_id: UUID | None = None
     job_type: JobType | None = None
+    contract_effective_date: date | None = None
+    video_deliverables: str | None = Field(default=None, max_length=500)
+    writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
+    marketing_type: MarketingType | None = None
+    ad_included: bool | None = None
+    ad_budget: Won | None = None
+    ad_cost_responsibility: AdCostResponsibility | None = None
+    marketing_kpi: str | None = Field(default=None, max_length=500)
+    performance_obligation: PerformanceObligation | None = None
+    collaboration_type: Literal["branded", "ppl"] | None = None
+    ppl_exposure_minutes: int | None = Field(default=None, ge=1, le=2147483647)
+    payment_expected_date: date | None = None
+    video_usage_scope: str | None = Field(default=None, max_length=500)
     start_date: date | None = None
     due_date: date | None = None
+    draft_delivery_date: date | None = None
+    draft_delivery_exempt: bool | None = None
     contract_amount: Won | None = None
     status: ProjectStatus | None = None
     included_revisions: int | None = Field(default=None, ge=0, le=99)
@@ -115,10 +154,24 @@ class PaymentTermOut(BaseModel):
 
 class ProjectSummary(BaseModel):
     id: UUID
+    calendar_color: str
     name: str
     job_type: JobType
     status: ProjectStatus
     client: ClientRef
+    contract_effective_date: date | None = None
+    video_deliverables: str | None = None
+    writing_type: Literal["blog_social", "article", "copywriting", "script", "other"] | None = None
+    marketing_type: MarketingType | None = None
+    ad_included: bool | None = None
+    ad_budget: Won | None = None
+    ad_cost_responsibility: AdCostResponsibility | None = None
+    marketing_kpi: str | None = None
+    performance_obligation: PerformanceObligation | None = None
+    collaboration_type: Literal["branded", "ppl"] | None = None
+    ppl_exposure_minutes: int | None = None
+    payment_expected_date: date | None = None
+    video_usage_scope: str | None = None
     start_date: date | None
     due_date: date | None
     contract_amount: Won
@@ -135,6 +188,8 @@ class ProjectSummary(BaseModel):
 class ProjectDetail(ProjectSummary):
     contract_id: UUID | None = None
     included_revisions: int | None = None
+    draft_delivery_date: date | None = None
+    draft_delivery_exempt: bool | None = None
     payment_terms: list[PaymentTermOut]
 
 
@@ -143,6 +198,32 @@ class ProjectCounts(BaseModel):
     active: int
     completed: int
     archived: int
+
+
+class ProjectCalendarUndatedTask(BaseModel):
+    project_id: UUID
+    project_name: str
+    project_color: str
+    task_id: UUID
+    label: str
+    completed: bool
+
+
+class ProjectCalendarEvent(BaseModel):
+    project_id: UUID | None = None
+    project_color: str | None = None
+    project_name: str
+    date: date
+    label: str
+    kind: Literal[
+        "contract", "start", "draft", "due", "payment", "task", "term",
+        "invoice_issue", "invoice_due", "paid", "document", "contract_due",
+    ]
+    task_id: UUID | None = None
+    contract_id: UUID | None = None
+    invoice_id: UUID | None = None
+    event_id: UUID | None = None
+    completed: bool = False
 
 
 class ProjectList(BaseModel):

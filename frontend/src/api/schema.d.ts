@@ -90,6 +90,23 @@ export interface paths {
         patch: operations["update_me_api_v1_users_me_patch"];
         trace?: never;
     };
+    "/api/v1/users/me/profiles/{profile_id}/resident-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Resident Number */
+        get: operations["read_resident_number_api_v1_users_me_profiles__profile_id__resident_number_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/llm-models": {
         parameters: {
             query?: never;
@@ -214,6 +231,57 @@ export interface paths {
         patch: operations["update_client_api_v1_clients__client_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/calendar-deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Calendar Deleted */
+        get: operations["project_calendar_deleted_api_v1_projects_calendar_deleted_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/calendar-undated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Calendar Undated */
+        get: operations["project_calendar_undated_api_v1_projects_calendar_undated_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Calendar */
+        get: operations["project_calendar_api_v1_projects_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -325,6 +393,40 @@ export interface paths {
         put?: never;
         /** Create Task */
         post: operations["create_task_api_v1_projects__project_id__tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_id}/calendar-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Calendar Remove Task */
+        post: operations["calendar_remove_task_api_v1_tasks__task_id__calendar_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Task */
+        post: operations["restore_task_api_v1_tasks__task_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1381,6 +1483,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settlement/writing-payment-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Writing Payment Schedule */
+        get: operations["writing_payment_schedule_api_v1_settlement_writing_payment_schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settlement/marketing-payment-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Marketing Payment Schedule */
+        get: operations["marketing_payment_schedule_api_v1_settlement_marketing_payment_schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settlement/monthly-income": {
         parameters: {
             query?: never;
@@ -2112,7 +2248,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "contract_amount" | "final_due_date" | "payment_terms" | "revision_count";
+            key: "contract_amount" | "final_due_date" | "payment_due_date" | "payment_terms" | "revision_count";
             /** Extracted Value */
             extracted_value: string | null;
             /** Confirmed Value */
@@ -2132,6 +2268,8 @@ export interface components {
             contract_amount?: string | null;
             /** Final Due Date */
             final_due_date?: string | null;
+            /** Payment Due Date */
+            payment_due_date?: string | null;
             /** Payment Terms */
             payment_terms?: string | null;
             /** Revision Count */
@@ -3076,6 +3214,163 @@ export interface components {
             /** Version */
             version?: string | null;
         };
+        /** ProfessionalProfile */
+        ProfessionalProfile: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Job Type
+             * @enum {string}
+             */
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Issuer Name */
+            issuer_name?: string | null;
+            /** Issuer Display Name */
+            issuer_display_name?: string | null;
+            /** Issuer Display Name Auto */
+            issuer_display_name_auto?: boolean | null;
+            /** Issuer Contact */
+            issuer_contact?: string | null;
+            /** Issuer Email */
+            issuer_email?: string | null;
+            /** Issuer Phone */
+            issuer_phone?: string | null;
+            /** Bank Name */
+            bank_name?: string | null;
+            /** Bank Account */
+            bank_account?: string | null;
+            /** Bank Account Holder */
+            bank_account_holder?: string | null;
+            /** Photo Data Url */
+            photo_data_url?: string | null;
+            /** Profile Urls */
+            profile_urls?: string[];
+            /**
+             * Has Resident Number
+             * @default false
+             */
+            has_resident_number: boolean;
+            /** Resident First Six */
+            resident_first_six?: string | null;
+            /** Resident Seventh */
+            resident_seventh?: string | null;
+            /**
+             * Resident Number Conflict
+             * @default false
+             */
+            resident_number_conflict: boolean;
+        };
+        /** ProfessionalProfileUpdate */
+        ProfessionalProfileUpdate: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Job Type
+             * @enum {string}
+             */
+            job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Issuer Name */
+            issuer_name?: string | null;
+            /** Issuer Display Name */
+            issuer_display_name?: string | null;
+            /** Issuer Display Name Auto */
+            issuer_display_name_auto?: boolean | null;
+            /** Issuer Contact */
+            issuer_contact?: string | null;
+            /** Issuer Email */
+            issuer_email?: string | null;
+            /** Issuer Phone */
+            issuer_phone?: string | null;
+            /** Bank Name */
+            bank_name?: string | null;
+            /** Bank Account */
+            bank_account?: string | null;
+            /** Bank Account Holder */
+            bank_account_holder?: string | null;
+            /** Photo Data Url */
+            photo_data_url?: string | null;
+            /** Profile Urls */
+            profile_urls?: string[];
+            /**
+             * Has Resident Number
+             * @default false
+             */
+            has_resident_number: boolean;
+            /** Resident First Six */
+            resident_first_six?: string | null;
+            /** Resident Seventh */
+            resident_seventh?: string | null;
+            /**
+             * Resident Number Conflict
+             * @default false
+             */
+            resident_number_conflict: boolean;
+            /** Resident Number */
+            resident_number?: string | null;
+        };
+        /** ProjectCalendarEvent */
+        ProjectCalendarEvent: {
+            /** Project Id */
+            project_id?: string | null;
+            /** Project Color */
+            project_color?: string | null;
+            /** Project Name */
+            project_name: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "contract" | "start" | "draft" | "due" | "payment" | "task" | "term" | "invoice_issue" | "invoice_due" | "paid" | "document" | "contract_due";
+            /** Task Id */
+            task_id?: string | null;
+            /** Contract Id */
+            contract_id?: string | null;
+            /** Invoice Id */
+            invoice_id?: string | null;
+            /** Event Id */
+            event_id?: string | null;
+            /**
+             * Completed
+             * @default false
+             */
+            completed: boolean;
+        };
+        /** ProjectCalendarUndatedTask */
+        ProjectCalendarUndatedTask: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Project Color */
+            project_color: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Label */
+            label: string;
+            /** Completed */
+            completed: boolean;
+        };
         /** ProjectCounts */
         ProjectCounts: {
             /** All */
@@ -3100,10 +3395,40 @@ export interface components {
             new_client_name?: string | null;
             /** Job Type */
             job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Video Deliverables */
+            video_deliverables?: string | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: number | string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Video Usage Scope */
+            video_usage_scope?: string | null;
             /** Start Date */
             start_date?: string | null;
             /** Due Date */
             due_date?: string | null;
+            /** Draft Delivery Date */
+            draft_delivery_date?: string | null;
+            /** Draft Delivery Exempt */
+            draft_delivery_exempt?: boolean | null;
             /**
              * Contract Amount
              * @default 0
@@ -3124,6 +3449,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Calendar Color */
+            calendar_color: string;
             /** Name */
             name: string;
             /**
@@ -3137,6 +3464,32 @@ export interface components {
              */
             status: "active" | "completed" | "archived";
             client: components["schemas"]["ClientRef"];
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Video Deliverables */
+            video_deliverables?: string | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Video Usage Scope */
+            video_usage_scope?: string | null;
             /** Start Date */
             start_date: string | null;
             /** Due Date */
@@ -3169,6 +3522,10 @@ export interface components {
             contract_id?: string | null;
             /** Included Revisions */
             included_revisions?: number | null;
+            /** Draft Delivery Date */
+            draft_delivery_date?: string | null;
+            /** Draft Delivery Exempt */
+            draft_delivery_exempt?: boolean | null;
             /** Payment Terms */
             payment_terms: components["schemas"]["PaymentTermOut"][];
         };
@@ -3256,6 +3613,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Calendar Color */
+            calendar_color: string;
             /** Name */
             name: string;
             /**
@@ -3269,6 +3628,32 @@ export interface components {
              */
             status: "active" | "completed" | "archived";
             client: components["schemas"]["ClientRef"];
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Video Deliverables */
+            video_deliverables?: string | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Video Usage Scope */
+            video_usage_scope?: string | null;
             /** Start Date */
             start_date: string | null;
             /** Due Date */
@@ -3306,10 +3691,40 @@ export interface components {
             client_id?: string | null;
             /** Job Type */
             job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
+            /** Contract Effective Date */
+            contract_effective_date?: string | null;
+            /** Video Deliverables */
+            video_deliverables?: string | null;
+            /** Writing Type */
+            writing_type?: ("blog_social" | "article" | "copywriting" | "script" | "other") | null;
+            /** Marketing Type */
+            marketing_type?: ("social" | "performance" | "content" | "brand" | "seo" | "influencer" | "other") | null;
+            /** Ad Included */
+            ad_included?: boolean | null;
+            /** Ad Budget */
+            ad_budget?: number | string | null;
+            /** Ad Cost Responsibility */
+            ad_cost_responsibility?: ("client" | "reimbursed" | "included" | "unknown") | null;
+            /** Marketing Kpi */
+            marketing_kpi?: string | null;
+            /** Performance Obligation */
+            performance_obligation?: ("none" | "required" | "unknown") | null;
+            /** Collaboration Type */
+            collaboration_type?: ("branded" | "ppl") | null;
+            /** Ppl Exposure Minutes */
+            ppl_exposure_minutes?: number | null;
+            /** Payment Expected Date */
+            payment_expected_date?: string | null;
+            /** Video Usage Scope */
+            video_usage_scope?: string | null;
             /** Start Date */
             start_date?: string | null;
             /** Due Date */
             due_date?: string | null;
+            /** Draft Delivery Date */
+            draft_delivery_date?: string | null;
+            /** Draft Delivery Exempt */
+            draft_delivery_exempt?: boolean | null;
             /** Contract Amount */
             contract_amount?: number | string | null;
             /** Status */
@@ -3511,6 +3926,11 @@ export interface components {
             job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Agree Terms */
             agree_terms: boolean;
+        };
+        /** ResidentNumberOut */
+        ResidentNumberOut: {
+            /** Resident Number */
+            resident_number: string;
         };
         /** ResultOut */
         ResultOut: {
@@ -3862,6 +4282,8 @@ export interface components {
             amount: string;
             /** Requirement */
             requirement: string | null;
+            /** Due Date */
+            due_date?: string | null;
             /**
              * Billed Amount
              * @description 발행된 인보이스에 배분된 금액
@@ -3951,11 +4373,24 @@ export interface components {
             email: string;
             /** Name */
             name: string;
+            /** Legal Name */
+            legal_name: string | null;
+            /** Personal Phone */
+            personal_phone: string | null;
             /**
              * Job Type
              * @enum {string}
              */
             job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
+            /** Profiles */
+            profiles: components["schemas"]["ProfessionalProfile"][];
+            /** Primary Profile Id */
+            primary_profile_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
             /**
              * Default Llm Mode
              * @enum {string}
@@ -3987,10 +4422,16 @@ export interface components {
             issuer_display_name: string | null;
             /** Issuer Contact */
             issuer_contact: string | null;
+            /** Issuer Email */
+            issuer_email: string | null;
+            /** Issuer Phone */
+            issuer_phone: string | null;
             /** Bank Name */
             bank_name: string | null;
             /** Bank Account */
             bank_account: string | null;
+            /** Bank Account Holder */
+            bank_account_holder: string | null;
         };
         /**
          * UserUpdate
@@ -3999,6 +4440,16 @@ export interface components {
         UserUpdate: {
             /** Name */
             name?: string | null;
+            /** Legal Name */
+            legal_name?: string | null;
+            /** Personal Phone */
+            personal_phone?: string | null;
+            /** Profiles */
+            profiles?: components["schemas"]["ProfessionalProfileUpdate"][] | null;
+            /** Primary Profile Id */
+            primary_profile_id?: string | null;
+            /** Profiles Version */
+            profiles_version?: string | null;
             /** Job Type */
             job_type?: ("dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other") | null;
             /** Default Llm Mode */
@@ -4021,10 +4472,16 @@ export interface components {
             issuer_display_name?: string | null;
             /** Issuer Contact */
             issuer_contact?: string | null;
+            /** Issuer Email */
+            issuer_email?: string | null;
+            /** Issuer Phone */
+            issuer_phone?: string | null;
             /** Bank Name */
             bank_name?: string | null;
             /** Bank Account */
             bank_account?: string | null;
+            /** Bank Account Holder */
+            bank_account_holder?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -4094,6 +4551,21 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** WritingPaymentSchedule */
+        WritingPaymentSchedule: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Payment Expected Date
+             * Format: date
+             */
+            payment_expected_date: string;
         };
     };
     responses: never;
@@ -4250,6 +4722,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_resident_number_api_v1_users_me_profiles__profile_id__resident_number_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResidentNumberOut"];
                 };
             };
             /** @description Validation Error */
@@ -4513,6 +5016,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_calendar_deleted_api_v1_projects_calendar_deleted_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalendarUndatedTask"][];
+                };
+            };
+        };
+    };
+    project_calendar_undated_api_v1_projects_calendar_undated_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalendarUndatedTask"][];
+                };
+            };
+        };
+    };
+    project_calendar_api_v1_projects_calendar_get: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalendarEvent"][];
                 };
             };
             /** @description Validation Error */
@@ -4838,6 +5412,66 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calendar_remove_task_api_v1_tasks__task_id__calendar_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_task_api_v1_tasks__task_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7139,6 +7773,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    writing_payment_schedule_api_v1_settlement_writing_payment_schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingPaymentSchedule"][];
+                };
+            };
+        };
+    };
+    marketing_payment_schedule_api_v1_settlement_marketing_payment_schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingPaymentSchedule"][];
                 };
             };
         };

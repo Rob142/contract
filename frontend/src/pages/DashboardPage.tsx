@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 
 import type { User } from '../api/auth'
+import { useContracts } from '../api/contracts'
 import { useDashboard, type Dashboard } from '../api/projects'
 import { NewProjectDialog } from '../components/ProjectForm'
 import { EmptyState, LoadError, Loading, ProgressBar } from '../components/ui'
@@ -103,6 +104,7 @@ function Kpi({ label, value, sub, to }: { label: string; value: string; sub: str
 export function DashboardPage() {
   const user = useOutletContext<User>()
   const dashboard = useDashboard()
+  const contracts = useContracts('all', '')
   const [creating, setCreating] = useState(false)
 
   const head = (
@@ -135,8 +137,9 @@ export function DashboardPage() {
   }
 
   const d = dashboard.data
-  const issuerReady = Boolean(user.issuer_name && user.bank_name && user.bank_account && user.issuer_contact)
+  const issuerReady = Boolean(user.name && user.bank_name && user.bank_account && user.issuer_contact)
   const hasProject = d.active_projects > 0 || d.projects.length > 0
+  const hasContract = (contracts.data?.items.length ?? 0) > 0
   const showOnboarding = !issuerReady || !hasProject
 
   return (
@@ -152,8 +155,9 @@ export function DashboardPage() {
             <li>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <span>
+                  <span className="badge badge-gray">1단계</span>{' '}
                   <span className={issuerReady ? 'badge badge-green' : 'badge badge-amber'}>
-                    {issuerReady ? '완료' : '1단계'}
+                    {issuerReady ? '완료' : '진행 중'}
                   </span>{' '}
                   <strong>발행자·입금 계좌 정보 등록</strong>
                   <span className="muted small"> · 인보이스 발행에 필요해요</span>
@@ -168,7 +172,13 @@ export function DashboardPage() {
             <li>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <span>
-                  <span className="badge badge-gray">2단계</span> <strong>계약서 PDF 올리기 (선택)</strong>
+                  <span className="badge badge-gray">2단계</span>{' '}
+                  {contracts.isSuccess && (
+                    <span className={hasContract ? 'badge badge-green' : 'badge badge-amber'}>
+                      {hasContract ? '완료' : '진행 중'}
+                    </span>
+                  )}{' '}
+                  <strong>계약서 PDF 올리기 (선택)</strong>
                   <span className="muted small"> · 금액·지급 조건을 자동 추출해요</span>
                 </span>
                 <Link to="/contracts" className="link-strong small">
@@ -179,8 +189,9 @@ export function DashboardPage() {
             <li>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <span>
+                  <span className="badge badge-gray">3단계</span>{' '}
                   <span className={hasProject ? 'badge badge-green' : 'badge badge-amber'}>
-                    {hasProject ? '완료' : '3단계'}
+                    {hasProject ? '완료' : '진행 중'}
                   </span>{' '}
                   <strong>첫 프로젝트 시작하기</strong>
                 </span>

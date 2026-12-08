@@ -29,7 +29,12 @@ class User(TimestampMixin, Base):
     email: Mapped[str] = mapped_column(Text)
     password_hash: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
+    legal_name: Mapped[str | None] = mapped_column(Text)
+    personal_phone: Mapped[str | None] = mapped_column(Text)
     job_type: Mapped[str] = mapped_column(Text)
+    profiles: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    primary_profile_id: Mapped[str] = mapped_column(Text, server_default="default")
+    resident_number_encrypted: Mapped[str | None] = mapped_column(Text)
     default_llm_mode: Mapped[str] = mapped_column(Text, server_default="ask")
     commercial_llm_model: Mapped[str | None] = mapped_column(Text)
     commercial_llm_api_key: Mapped[str | None] = mapped_column(Text)
@@ -41,9 +46,47 @@ class User(TimestampMixin, Base):
     issuer_name: Mapped[str | None] = mapped_column(Text)
     issuer_display_name: Mapped[str | None] = mapped_column(Text)
     issuer_contact: Mapped[str | None] = mapped_column(Text)
+    issuer_email: Mapped[str | None] = mapped_column(Text)
+    issuer_phone: Mapped[str | None] = mapped_column(Text)
     bank_name: Mapped[str | None] = mapped_column(Text)
     bank_account: Mapped[str | None] = mapped_column(Text)
+    bank_account_holder: Mapped[str | None] = mapped_column(Text)
     terms_agreed_at: Mapped[datetime]
+
+    @property
+    def profiles_public(self) -> list[dict[str, Any]]:
+        from app.core.security import decrypt_secret
+
+        profiles = [dict(profile) for profile in (self.profiles or [])]
+        if not profiles:
+            profiles = [{"id": "default", "label": "프로필 1"}]
+        legacy_numbers = [
+            profile.get("resident_number_encrypted") for profile in profiles
+            if profile.get("resident_number_encrypted")
+        ]
+        encrypted_number = self.resident_number_encrypted
+        conflict = not encrypted_number and len(legacy_numbers) > 1
+        if not encrypted_number and len(legacy_numbers) == 1:
+            encrypted_number = legacy_numbers[0]
+        resident_number = decrypt_secret(encrypted_number) if encrypted_number else None
+        valid_number = resident_number if resident_number and len(resident_number) == 13 else None
+        for profile in profiles:
+            profile.pop("resident_number_encrypted", None)
+            profile["has_resident_number"] = bool(encrypted_number)
+            profile["resident_first_six"] = valid_number[:6] if valid_number else None
+            profile["resident_seventh"] = valid_number[6] if valid_number else None
+            profile["resident_number_conflict"] = conflict
+            if "issuer_email" not in profile and "issuer_phone" not in profile:
+                contact = profile.get("issuer_contact") or ""
+                profile["issuer_email"] = contact if "@" in contact else None
+                profile["issuer_phone"] = contact if contact and "@" not in contact else None
+            if profile["id"] == (self.primary_profile_id or "default"):
+                for field in (
+                    "name", "job_type", "issuer_name", "issuer_display_name", "issuer_contact",
+                    "bank_name", "bank_account", "bank_account_holder", "issuer_email", "issuer_phone",
+                ):
+                    profile[field] = getattr(self, field)
+        return profiles
 
     @property
     def has_commercial_llm_api_key(self) -> bool:
@@ -124,13 +167,29 @@ class Project(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    calendar_color: Mapped[str] = mapped_column(Text, default="#116e64")
     # (client_id, owner_id)·(contract_version_id, owner_id) 복합 FK는 DB가 강제한다
     client_id: Mapped[uuid.UUID]
     contract_version_id: Mapped[uuid.UUID | None]
     name: Mapped[str] = mapped_column(Text)
     job_type: Mapped[str] = mapped_column(Text)
+    contract_effective_date: Mapped[date | None]
+    video_deliverables: Mapped[str | None] = mapped_column(Text)
+    writing_type: Mapped[str | None] = mapped_column(Text)
+    marketing_type: Mapped[str | None] = mapped_column(Text)
+    ad_included: Mapped[bool | None]
+    ad_budget: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
+    ad_cost_responsibility: Mapped[str | None] = mapped_column(Text)
+    marketing_kpi: Mapped[str | None] = mapped_column(Text)
+    performance_obligation: Mapped[str | None] = mapped_column(Text)
+    collaboration_type: Mapped[str | None] = mapped_column(Text)
+    ppl_exposure_minutes: Mapped[int | None]
+    payment_expected_date: Mapped[date | None]
+    video_usage_scope: Mapped[str | None] = mapped_column(Text)
     start_date: Mapped[date | None]
     due_date: Mapped[date | None]
+    draft_delivery_date: Mapped[date | None]
+    draft_delivery_exempt: Mapped[bool | None]
     contract_amount: Mapped[Decimal] = mapped_column(Numeric(14, 0), server_default="0")
     currency: Mapped[str] = mapped_column(Text, server_default="KRW")
     status: Mapped[str] = mapped_column(Text, server_default="active")
@@ -148,6 +207,7 @@ class Task(TimestampMixin, Base):
     position: Mapped[int] = mapped_column(server_default="0")
     due_date: Mapped[date | None]
     completed_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
     hours: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     hourly_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 0))
     source: Mapped[str] = mapped_column(Text, server_default="manual")

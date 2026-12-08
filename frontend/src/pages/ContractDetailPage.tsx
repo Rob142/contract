@@ -40,6 +40,7 @@ type FormValues = Record<FieldKey, string>
 const EMPTY_VALUES: FormValues = {
   contract_amount: '',
   final_due_date: '',
+  payment_due_date: '',
   payment_terms: '',
   revision_count: '',
 }
@@ -52,6 +53,7 @@ function initialValues(fields: ContractField[]): FormValues {
   return {
     contract_amount: value('contract_amount'),
     final_due_date: value('final_due_date'),
+    payment_due_date: value('payment_due_date'),
     payment_terms: value('payment_terms'),
     revision_count: value('revision_count'),
   }
@@ -59,7 +61,7 @@ function initialValues(fields: ContractField[]): FormValues {
 
 function displayValue(key: FieldKey, value: string): string {
   if (key === 'contract_amount') return formatWon(value)
-  if (key === 'final_due_date') return formatFullDate(value)
+  if (key === 'final_due_date' || key === 'payment_due_date') return formatFullDate(value)
   return value
 }
 
@@ -148,6 +150,7 @@ function ReviewCard({
   const payload = {
     contract_amount: values.contract_amount || null,
     final_due_date: values.final_due_date || null,
+    payment_due_date: values.payment_due_date || null,
     payment_terms: values.payment_terms.trim() || null,
     revision_count: values.revision_count.trim() || null,
   }
@@ -218,8 +221,12 @@ function ReviewCard({
             <dd>{formatWon(fieldByKey.contract_amount?.confirmed_value)}</dd>
           </div>
           <div>
-            <dt>최종 납기</dt>
+            <dt>{contract.job_type === 'video' ? '업로드일' : '최종 납기'}</dt>
             <dd>{fieldByKey.final_due_date?.confirmed_value ? formatFullDate(fieldByKey.final_due_date.confirmed_value) : '—'}</dd>
+          </div>
+          <div>
+            <dt>지급일</dt>
+            <dd>{fieldByKey.payment_due_date?.confirmed_value ? formatFullDate(fieldByKey.payment_due_date.confirmed_value) : '미정'}</dd>
           </div>
           <div>
             <dt>수정 횟수</dt>
@@ -263,9 +270,14 @@ function ReviewCard({
           {hint('contract_amount')}
         </p>
 
-        <TextField id="review-final-due-date" label="최종 납기" type="date" value={values.final_due_date} onChange={(e) => set('final_due_date', e.target.value)} />
+        <TextField id="review-final-due-date" label={contract.job_type === 'video' ? '업로드일' : '최종 납기'} type="date" value={values.final_due_date} onChange={(e) => set('final_due_date', e.target.value)} />
         <p className={fieldByKey.final_due_date?.extracted_value ? 'field-hint review-hint' : 'field-hint review-hint is-missing'}>
           {hint('final_due_date')}
+        </p>
+
+        <TextField label="지급일 (선택)" type="date" value={values.payment_due_date} onChange={(e) => set('payment_due_date', e.target.value)} />
+        <p className={fieldByKey.payment_due_date?.extracted_value ? 'field-hint review-hint' : 'field-hint review-hint is-missing'}>
+          {hint('payment_due_date')}
         </p>
 
         <PaymentTermsField

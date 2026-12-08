@@ -1,7 +1,11 @@
+import base64
+import binascii
+from datetime import datetime
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.schemas.common import JobType
 
@@ -40,13 +44,86 @@ class LlmModelCreate(BaseModel):
     api_key: str | None = Field(default=None, max_length=500)
 
 
+class ProfessionalProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=100)
+    label: str = Field(min_length=1, max_length=50)
+    name: str = Field(min_length=1, max_length=50)
+    job_type: JobType
+    issuer_name: str | None = Field(default=None, max_length=100)
+    issuer_display_name: str | None = Field(default=None, max_length=100)
+    issuer_display_name_auto: bool | None = None
+    issuer_contact: str | None = Field(default=None, max_length=200)
+    issuer_email: str | None = Field(default=None, max_length=200)
+    issuer_phone: str | None = Field(default=None, max_length=50)
+    bank_name: str | None = Field(default=None, max_length=50)
+    bank_account: str | None = Field(default=None, max_length=100)
+    bank_account_holder: str | None = Field(default=None, max_length=100)
+    photo_data_url: str | None = Field(default=None, max_length=200_000)
+    profile_urls: list[str] = Field(default_factory=list)
+    has_resident_number: bool = False
+    resident_first_six: str | None = None
+    resident_seventh: str | None = None
+    resident_number_conflict: bool = False
+
+    @field_validator("profile_urls")
+    @classmethod
+    def validate_profile_urls(cls, values: list[str]) -> list[str]:
+        result = []
+        for value in values:
+            url = value.strip()
+            try:
+                parsed = urlsplit(url)
+                port = parsed.port
+            except ValueError as exc:
+                raise ValueError("invalid profile URL") from exc
+            if (
+                len(url) > 2048 or any(char.isspace() for char in url)
+                or parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or parsed.username or parsed.password or port == 0
+            ):
+                raise ValueError("invalid profile URL")
+            result.append(url)
+        return result
+
+    @field_validator("photo_data_url")
+    @classmethod
+    def validate_photo(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        prefix = "data:image/jpeg;base64,"
+        if not value.startswith(prefix):
+            raise ValueError("invalid profile image")
+        try:
+            image = base64.b64decode(value[len(prefix):], validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("invalid profile image") from exc
+        if not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"):
+            raise ValueError("invalid profile image")
+        return value
+
+
+class ProfessionalProfileUpdate(ProfessionalProfile):
+    resident_number: str | None = Field(default=None, pattern=r"^[0-9]{13}$")
+
+
+class ResidentNumberOut(BaseModel):
+    resident_number: str
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     email: str
     name: str
+    legal_name: str | None
+    personal_phone: str | None
     job_type: JobType
+    profiles: list[ProfessionalProfile] = Field(validation_alias="profiles_public")
+    primary_profile_id: str
+    updated_at: datetime
     default_llm_mode: LlmMode
     commercial_llm_model: str | None = None
     commercial_llm_api_base: str | None = None
@@ -58,8 +135,11 @@ class UserOut(BaseModel):
     issuer_name: str | None
     issuer_display_name: str | None
     issuer_contact: str | None
+    issuer_email: str | None
+    issuer_phone: str | None
     bank_name: str | None
     bank_account: str | None
+    bank_account_holder: str | None
 
 
 class UserUpdate(BaseModel):
@@ -68,6 +148,11 @@ class UserUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=1, max_length=50)
+    legal_name: str | None = Field(default=None, max_length=50)
+    personal_phone: str | None = Field(default=None, max_length=50)
+    profiles: list[ProfessionalProfileUpdate] | None = Field(default=None, min_length=1, max_length=20)
+    primary_profile_id: str | None = Field(default=None, min_length=1, max_length=100)
+    profiles_version: datetime | None = None
     job_type: JobType | None = None
     default_llm_mode: LlmMode | None = None
     commercial_llm_model: str | None = Field(default=None, max_length=200)
@@ -79,8 +164,11 @@ class UserUpdate(BaseModel):
     issuer_name: str | None = Field(default=None, max_length=100)
     issuer_display_name: str | None = Field(default=None, max_length=100)
     issuer_contact: str | None = Field(default=None, max_length=200)
+    issuer_email: str | None = Field(default=None, max_length=200)
+    issuer_phone: str | None = Field(default=None, max_length=50)
     bank_name: str | None = Field(default=None, max_length=50)
     bank_account: str | None = Field(default=None, max_length=100)
+    bank_account_holder: str | None = Field(default=None, max_length=100)
 
 
 class PasswordChangeIn(BaseModel):

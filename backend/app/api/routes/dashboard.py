@@ -206,7 +206,7 @@ def build_todos(db: Session, owner_id: object, day: date) -> list[Todo]:
             """
             SELECT t.title, t.due_date, p.id AS project_id, p.name
               FROM tasks t JOIN projects p ON p.id = t.project_id
-             WHERE p.owner_id = :owner AND p.status = 'active' AND t.status <> 'done'
+             WHERE p.owner_id = :owner AND p.status = 'active' AND t.status <> 'done' AND t.deleted_at IS NULL
                AND t.due_date <= :soon
              ORDER BY t.due_date, t.position
             """
@@ -335,7 +335,10 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
     next_month_dt = datetime(next_month.year, next_month.month, next_month.day, tzinfo=tz)
 
     # 진행 중 프로젝트의 미완료 작업
-    open_tasks = and_(Project.owner_id == user.id, Project.status == "active", Task.status != "done")
+    open_tasks = and_(
+        Project.owner_id == user.id, Project.status == "active",
+        Task.status != "done", Task.deleted_at.is_(None),
+    )
     task_base = select(Task).join(Project, Project.id == Task.project_id)
 
     active_projects = db.execute(
@@ -363,6 +366,7 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
         .where(
             Project.owner_id == user.id,
             Task.status == "done",
+            Task.deleted_at.is_(None),
             Task.completed_at >= month_start_dt,
             Task.completed_at < next_month_dt,
         )

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 
 import { useLogout, type User } from '../api/auth'
-import { avatarInitial } from '../lib/format'
 import { ContractToast } from './Toast'
 import { BoardIcon, ChevronDownIcon, FileIcon, HomeIcon, LedgerIcon, PortfolioIcon, ReceiptIcon } from './icons'
 
@@ -58,8 +57,7 @@ function UserMenu({ user }: { user: User }) {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="avatar">{avatarInitial(user.name)}</span>
-        <span className="user-menu-name">{user.name}</span>
+        <span className="user-menu-name">{user.legal_name?.trim() || '내 계정'}</span>
         <ChevronDownIcon size={18} />
       </button>
       {open && (

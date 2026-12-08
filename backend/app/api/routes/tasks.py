@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.clock import now_utc
 from app.core.errors import AppError, not_found
 from app.core.versioning import assert_version
 from app.db.models import Project, Task, TaskChecklistItem, User
@@ -20,6 +21,33 @@ from app.schemas.projects import (
 from app.services.projects import get_owned_project, get_owned_task, list_tasks, move_task
 
 router = APIRouter(tags=["tasks"])
+
+
+@router.post("/tasks/{task_id}/calendar-remove", status_code=204, response_class=Response)
+def calendar_remove_task(
+    task_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> None:
+    task = get_owned_task(db, user.id, task_id)
+    if task.due_date is not None:
+        raise AppError(409, "task_has_due_date", "task has a due date")
+    task.deleted_at = now_utc()
+    db.commit()
+
+
+@router.post("/tasks/{task_id}/restore", response_model=TaskOut)
+def restore_task(
+    task_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> Task:
+    task = db.execute(
+        select(Task).join(Project, Project.id == Task.project_id)
+        .where(Task.id == task_id, Project.owner_id == user.id, Task.deleted_at.is_not(None))
+    ).scalar_one_or_none()
+    if task is None:
+        raise not_found("task")
+    task.deleted_at = None
+    db.commit()
+    db.refresh(task)
+    return task
 
 
 @router.patch("/tasks/{task_id}", response_model=TaskOut)
@@ -67,7 +95,7 @@ def _owned_item(db: Session, owner_id: UUID, item_id: UUID) -> TaskChecklistItem
         select(TaskChecklistItem)
         .join(Task, Task.id == TaskChecklistItem.task_id)
         .join(Project, Project.id == Task.project_id)
-        .where(TaskChecklistItem.id == item_id, Project.owner_id == owner_id)
+        .where(TaskChecklistItem.id == item_id, Project.owner_id == owner_id, Task.deleted_at.is_(None))
     ).scalar_one_or_none()
     if item is None:
         raise not_found("checklist item")

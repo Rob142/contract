@@ -5,6 +5,8 @@ import type { components } from './schema'
 
 type S = components['schemas']
 export type Dashboard = S['Dashboard']
+export type ProjectCalendarEvent = S['ProjectCalendarEvent']
+export type ProjectCalendarUndatedTask = S['ProjectCalendarUndatedTask']
 export type ProjectSummary = S['ProjectSummary']
 export type ProjectDetail = S['ProjectDetail']
 export type ProjectList = S['ProjectList']
@@ -36,6 +38,36 @@ function invalidateProjectViews(qc: QueryClient) {
 // ---------------------------------------------------------------- 조회
 export function useDashboard() {
   return useQuery({ queryKey: keys.dashboard, queryFn: () => api<Dashboard>('GET', '/dashboard') })
+}
+
+export function useProjectCalendar(month: string) {
+  return useQuery({
+    queryKey: [...keys.projects, 'calendar', month],
+    queryFn: () => api<ProjectCalendarEvent[]>('GET', `/projects/calendar?month=${encodeURIComponent(month)}`),
+  })
+}
+
+export function useUndatedCalendarTasks() {
+  return useQuery({
+    queryKey: [...keys.projects, 'calendar-undated'],
+    queryFn: () => api<ProjectCalendarUndatedTask[]>('GET', '/projects/calendar-undated'),
+  })
+}
+
+export function useDeletedCalendarTasks() {
+  return useQuery({
+    queryKey: [...keys.projects, 'calendar-deleted'],
+    queryFn: () => api<ProjectCalendarUndatedTask[]>('GET', '/projects/calendar-deleted'),
+  })
+}
+
+export function useCalendarTaskMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, restore }: { id: string; restore: boolean }) =>
+      api('POST', `/tasks/${id}/${restore ? 'restore' : 'calendar-remove'}`),
+    onSuccess: () => invalidateProjectViews(qc),
+  })
 }
 
 export function useProjects(status: ProjectStatus | 'all') {

@@ -55,3 +55,9 @@ export function computeUnbilledAmount(
     .reduce((sum, i) => sum + parseWonBigInt(i.total), 0n)
   return parseWonBigInt(contractAmount) - billed
 }
+
+/** 선택한 지급 단계의 날짜가 모두 같고 확인된 경우에만 지급 기한을 제안한다. */
+export function suggestedPaymentDueDate(dates: readonly (string | null | undefined)[]): string {
+  const first = dates[0]
+  return first && dates.every((date) => date === first) ? first : ''
+}

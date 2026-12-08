@@ -1,12 +1,36 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { useMonthDetail, useMonthlyIncome, useEvidence, type IncomeFilter } from '../api/sharing'
+import { api } from '../api/client'
+import type { components } from '../api/schema'
 import { EmptyState, LoadError, Loading } from '../components/ui'
 import { formatFullDate, formatWon } from '../lib/format'
 import { addMonthsYm, currentKstYearMonth, monthLastDay, validateCustomMonthRange } from '../lib/settlementPeriod'
 
 type PeriodPreset = '3m' | '6m' | '12m' | 'year' | 'custom'
+
+function WritingPaymentSchedule({ job = 'writing' }: { job?: 'writing' | 'marketing' }) {
+  const schedule = useQuery({
+    queryKey: ['projects', `${job}-payment-schedule`],
+    queryFn: () => api<components['schemas']['WritingPaymentSchedule'][]>('GET', `/settlement/${job}-payment-schedule`),
+  })
+  if (!schedule.data?.length) return null
+  return (
+    <section className="card" aria-labelledby={`${job}-payment-schedule`}>
+      <h2 id={`${job}-payment-schedule`} className="card-title">{job === 'writing' ? '원고' : '마케팅'} 대금 지급 예정일</h2>
+      <p className="field-hint">계약에 기록한 예정일이며 실제 입금 내역과는 별도예요.</p>
+      <ul className="row-list">
+        {schedule.data.map((item) => (
+          <li key={item.project_id}>
+            <Link to={`/projects/${item.project_id}`}>{item.name} · {formatFullDate(item.payment_expected_date)}</Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 function MonthSelect({
   label,
@@ -391,6 +415,8 @@ export function SettlementPage() {
       {!rangeInvalid && (
         <div className="stack">
           <MonthlyIncomeCard filter={incomeFilter} periodLabel={periodLabel} />
+          <WritingPaymentSchedule />
+          <WritingPaymentSchedule job="marketing" />
           <EvidenceCard fromDate={evFromDate} toDate={evToDate} />
         </div>
       )}
