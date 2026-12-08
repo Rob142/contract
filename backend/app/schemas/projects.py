@@ -199,6 +199,14 @@ class ProjectCounts(BaseModel):
     archived: int
 
 
+class ProjectCalendarUndatedTask(BaseModel):
+    project_id: UUID
+    project_name: str
+    task_id: UUID
+    label: str
+    completed: bool
+
+
 class ProjectCalendarEvent(BaseModel):
     project_id: UUID | None = None
     project_name: str

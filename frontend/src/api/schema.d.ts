@@ -231,6 +231,23 @@ export interface paths {
         patch: operations["update_client_api_v1_clients__client_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/calendar-undated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Project Calendar Undated */
+        get: operations["project_calendar_undated_api_v1_projects_calendar_undated_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/calendar": {
         parameters: {
             query?: never;
@@ -3280,6 +3297,25 @@ export interface components {
              */
             completed: boolean;
         };
+        /** ProjectCalendarUndatedTask */
+        ProjectCalendarUndatedTask: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Label */
+            label: string;
+            /** Completed */
+            completed: boolean;
+        };
         /** ProjectCounts */
         ProjectCounts: {
             /** All */
@@ -4930,6 +4966,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    project_calendar_undated_api_v1_projects_calendar_undated_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCalendarUndatedTask"][];
                 };
             };
         };

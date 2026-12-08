@@ -30,6 +30,7 @@ from app.db.models import (
 from app.db.session import get_db
 from app.schemas.projects import (
     ProjectCalendarEvent,
+    ProjectCalendarUndatedTask,
     ProjectCounts,
     ProjectCreate,
     ProjectDetail,
@@ -55,6 +56,26 @@ from app.services.projects import (
 from app.services.templates import apply_template
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+
+
+@router.get("/calendar-undated", response_model=list[ProjectCalendarUndatedTask])
+def project_calendar_undated(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> list[ProjectCalendarUndatedTask]:
+    rows = (
+        db.query(Task, Project)
+        .join(Project, Project.id == Task.project_id)
+        .filter(Project.owner_id == user.id, Task.due_date.is_(None))
+        .order_by(Project.name, Task.position, Task.id)
+        .all()
+    )
+    return [
+        ProjectCalendarUndatedTask(
+            project_id=project.id, project_name=project.name, task_id=task.id,
+            label=task.title, completed=task.status == "done",
+        )
+        for task, project in rows
+    ]
 
 
 @router.get("/calendar", response_model=list[ProjectCalendarEvent])

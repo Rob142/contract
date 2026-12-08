@@ -1,19 +1,20 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router'
 
 import type { User } from '../api/auth'
-import { useProjectCalendar, useProjects, type ProjectStatus, type ProjectSummary } from '../api/projects'
+import { useProjectCalendar, useProjects, useUndatedCalendarTasks, type ProjectStatus, type ProjectSummary } from '../api/projects'
 import { NewProjectDialog } from '../components/ProjectForm'
 import { EmptyState, FilterTabs, LoadError, Loading, ProgressBar } from '../components/ui'
 import { formatMonthDay, formatWon, JOB_TYPE_SHORT, todayIso } from '../lib/format'
+import { calendarColors } from '../lib/calendarColors'
 
 type Filter = ProjectStatus | 'all'
 const FILTERS: Filter[] = ['all', 'active', 'completed', 'archived']
 const FILTER_LABELS: Record<Filter, string> = { all: '전체', active: '진행 중', completed: '완료', archived: '보관' }
 
-function ProjectCard({ project }: { project: ProjectSummary }) {
+function ProjectCard({ project, color }: { project: ProjectSummary; color?: string }) {
   return (
-    <article className="card project-card">
+    <article className="card project-card" style={color ? { '--project-color': color } as CSSProperties : undefined}>
       <div className="project-card-top">
         <span className="badge badge-gray">{JOB_TYPE_SHORT[project.job_type]}</span>
         {project.status !== 'active' && (
@@ -55,18 +56,10 @@ function ProjectCard({ project }: { project: ProjectSummary }) {
   )
 }
 
-const CALENDAR_COLORS = ['#116e64', '#7252a0', '#a14d39', '#315c9c', '#875d13', '#a13c6a', '#416c36']
-
-function projectColor(id: string): string {
-  let hash = 0
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  return CALENDAR_COLORS[hash % CALENDAR_COLORS.length]!
-}
-
-function MonthCalendar() {
+function MonthCalendar({ month, setMonth, colors }: { month: string; setMonth: (month: string) => void; colors: Map<string, string> }) {
   const today = todayIso()
-  const [month, setMonth] = useState(today.slice(0, 7))
   const calendar = useProjectCalendar(month)
+  const undatedTasks = useUndatedCalendarTasks()
   const [year, monthNumber] = month.split('-').map(Number) as [number, number]
   const firstWeekday = new Date(year, monthNumber - 1, 1).getDay()
   const dayCount = new Date(year, monthNumber, 0).getDate()
@@ -103,7 +96,7 @@ function MonthCalendar() {
                   <span className="project-calendar-number">{day}</span>
                   <div className="project-calendar-events">
                     {events.map((event) => (
-                      <Link key={`${event.project_id ?? event.contract_id}-${event.kind}-${event.event_id ?? event.task_id ?? ''}`} to={event.invoice_id ? `/invoices/${event.invoice_id}` : event.project_id ? `/projects/${event.project_id}` : `/contracts/${event.contract_id}`} className="project-calendar-event" style={{ backgroundColor: projectColor(event.project_id ?? event.contract_id ?? '') }} title={`${event.project_name}) ${event.label}${event.completed ? ' (완료)' : ''}`}>
+                      <Link key={`${event.project_id ?? event.contract_id}-${event.kind}-${event.event_id ?? event.task_id ?? ''}`} to={event.invoice_id ? `/invoices/${event.invoice_id}` : event.project_id ? `/projects/${event.project_id}` : `/contracts/${event.contract_id}`} className={`project-calendar-event${event.completed ? ' is-completed' : ''}`} style={event.completed ? undefined : { backgroundColor: colors.get(event.project_id ?? event.contract_id ?? '') }} title={`${event.project_name}) ${event.label}${event.completed ? ' (완료)' : ''}`}>
                         {event.completed ? '✓ ' : ''}{event.project_name}) {event.label}
                       </Link>
                     ))}
@@ -114,6 +107,22 @@ function MonthCalendar() {
           </div>
         </div>
       )}
+      {undatedTasks.isError ? <LoadError error={undatedTasks.error} onRetry={() => void undatedTasks.refetch()} /> :
+        undatedTasks.data && undatedTasks.data.length > 0 && (
+          <div className="project-calendar-undated">
+            <h3>마감일이 없는 할 일</h3>
+            <p className="field-hint">날짜를 지정하면 해당 날짜의 달력에 표시돼요.</p>
+            <div className="project-calendar-undated-list">
+              {undatedTasks.data.map((task) => (
+                <Link key={task.task_id} to={`/projects/${task.project_id}`}
+                  className={`project-calendar-event${task.completed ? ' is-completed' : ''}`}
+                  style={task.completed ? undefined : { backgroundColor: colors.get(task.project_id) }}>
+                  {task.completed ? '✓ ' : ''}{task.project_name}) {task.label}{task.completed ? ' (완료)' : ''}
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
     </section>
   )
 }
@@ -124,6 +133,16 @@ export function ProjectsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const filter = (FILTERS.find((f) => f === searchParams.get('status')) ?? 'active') as Filter
   const projects = useProjects(filter)
+  const allProjects = useProjects('all')
+  const [month, setMonth] = useState(() => todayIso().slice(0, 7))
+  const calendar = useProjectCalendar(month)
+  const undatedTasks = useUndatedCalendarTasks()
+  const colors = calendarColors([
+    ...(allProjects.data?.items.map((project) => project.id) ?? []),
+    ...(projects.data?.items.map((project) => project.id) ?? []),
+    ...(calendar.data?.map((event) => event.project_id ?? event.contract_id ?? '') ?? []),
+    ...(undatedTasks.data?.map((task) => task.project_id) ?? []),
+  ].filter(Boolean))
   const [creating, setCreating] = useState(false)
 
   const counts = projects.data?.counts
@@ -169,13 +188,13 @@ export function ProjectsPage() {
         <>
           <div className="project-grid">
             {projects.data.items.map((p) => (
-              <ProjectCard key={p.id} project={p} />
+              <ProjectCard key={p.id} project={p} color={colors.get(p.id)} />
             ))}
           </div>
         </>
       )}
 
-      <MonthCalendar />
+      <MonthCalendar month={month} setMonth={setMonth} colors={colors} />
 
       {creating && <NewProjectDialog defaultJobType={user.job_type} onClose={() => setCreating(false)} />}
     </>

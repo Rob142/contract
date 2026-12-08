@@ -826,6 +826,20 @@ select.input {
   text-decoration: none;
 }
 .project-calendar-event:hover { color: #fff; text-decoration: underline; }
+.project-calendar-event.is-completed,
+.project-calendar-event.is-completed:hover { background: #e4e7eb; color: #27313b; }
+.project-calendar-undated { margin-top: 20px; }
+.project-calendar-undated h3 { margin: 0 0 4px; font-size: 15px; }
+.project-calendar-undated-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+.project-card[style*='--project-color'] {
+  background: color-mix(in srgb, var(--project-color) 9%, var(--color-surface));
+}
+
+:root[data-theme='dark'] .project-card[style*='--project-color'],
+:root:not([data-theme]) .project-card[style*='--project-color'] {
+  background: color-mix(in srgb, var(--project-color) 22%, var(--color-surface));
+}
 
 .project-date-fields.is-video {
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -177,6 +177,30 @@ def test_calendar_shows_month_events_for_owner(client: TestClient) -> None:
     assert client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json() == []
 
 
+def test_calendar_undated_tasks_follow_project_edits(client: TestClient) -> None:
+    register(client, email="calendar-owner@example.com")
+    project = make_project(client)
+    task = add_task(client, project["id"], "기획")
+    path = f"{API}/projects/calendar-undated"
+    assert [(item["label"], item["completed"]) for item in client.get(path).json()] == [("기획", False)]
+    moved = client.post(f"{API}/tasks/{task['id']}/move", json={"status": "done", "index": 0})
+    assert moved.status_code == 200
+    assert client.get(path).json()[0]["completed"] is True
+    changed = client.patch(f"{API}/tasks/{task['id']}", json={"title": "기획 완료", "due_date": "2026-11-17"})
+    assert changed.status_code == 200
+    assert client.get(path).json() == []
+    events = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert any(e["task_id"] == task["id"] and e["label"] == "기획 완료" and e["completed"] for e in events)
+    assert client.delete(f"{API}/tasks/{task['id']}").status_code == 204
+    assert not any(e["task_id"] == task["id"] for e in client.get(
+        f"{API}/projects/calendar", params={"month": "2026-11"},
+    ).json())
+    add_task(client, project["id"], "비공개 작업")
+    client.cookies.clear()
+    register(client, email="calendar-other@example.com")
+    assert client.get(path).json() == []
+
+
 def test_writing_project_details_and_template(client: TestClient) -> None:
     register(client)
     project = make_project(
