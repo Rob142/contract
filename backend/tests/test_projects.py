@@ -212,6 +212,21 @@ def test_writing_project_details_and_template(client: TestClient) -> None:
     assert client.get(f"{API}/settlement/writing-payment-schedule").json() == []
 
 
+def test_template_omits_revision_only_when_count_is_zero(client: TestClient) -> None:
+    register(client)
+    for count in (0, 1, None):
+        project = make_project(client, job_type="video", included_revisions=count, use_template=True)
+        titles = [task["title"] for task in client.get(f"{API}/projects/{project['id']}/tasks").json()]
+        assert ("수정" in titles) is (count != 0)
+        assert "편집" in titles and "최종 납품" in titles
+
+    for job, preserved in (("writing", "피드백"), ("dev", "테스트"), ("other", "검수")):
+        project = make_project(client, job_type=job, included_revisions=0, use_template=True)
+        titles = [task["title"] for task in client.get(f"{API}/projects/{project['id']}/tasks").json()]
+        assert preserved in titles
+        assert all("수정" not in title for title in titles)
+
+
 def test_marketing_details_schedule_and_ad_budget_separation(client: TestClient) -> None:
     register(client, email="marketer@example.com")
     project = make_project(

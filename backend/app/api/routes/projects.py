@@ -255,6 +255,7 @@ def create_project(
         apply_template(
             db, project.id, project.job_type, project.start_date, project.due_date,
             draft_delivery_exempt=bool(project.draft_delivery_exempt),
+            included_revisions=project.included_revisions,
         )
     db.commit()
     return get_detail(db, user.id, project.id)

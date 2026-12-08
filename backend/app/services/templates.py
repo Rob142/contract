@@ -52,11 +52,16 @@ def apply_template(
     due: date | None = None,
     *,
     draft_delivery_exempt: bool = False,
+    included_revisions: int | None = None,
 ) -> int:
     """기존 작업 뒤에 템플릿 단계를 붙인다. 만든 개수를 돌려준다."""
     titles = template_for(job_type)
     if job_type == "writing" and draft_delivery_exempt:
         titles.remove("초안 전달")
+    if included_revisions == 0:
+        # 검수·테스트 등 수정과 별개인 업무는 유지한다.
+        without_revision = {"피드백 및 수정": "피드백", "테스트·수정": "테스트", "검수·수정": "검수"}
+        titles = [without_revision.get(title, title) for title in titles if title != "수정"]
     first = db.execute(
         select(func.coalesce(func.max(Task.position) + 1, 0)).where(Task.project_id == project_id)
     ).scalar_one()
