@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-FIELD_KEYS = ("contract_amount", "final_due_date", "payment_terms", "revision_count")
+FIELD_KEYS = ("contract_amount", "final_due_date", "payment_due_date", "payment_terms", "revision_count")
 REQUIRED_FIELD_KEYS = ("contract_amount", "final_due_date", "payment_terms")
 
 
@@ -163,9 +163,15 @@ def find_fields(lines: Sequence[TextLine]) -> list[FieldCandidate]:
     period_end: FieldCandidate | None = None
     stages: dict[str, str] = {}  # 단계 이름 → "요건 단계 N%" (문서 순서, 처음 나온 것)
     stage_block: str | None = None
+    payment_dates: dict[str, str] = {}
 
     for line in lines:
         text = line.text
+        # 여러 날짜가 함께 있거나 문서에 서로 다른 지급일이 있으면 단계별 연결을 추측하지 않는다.
+        dates = list(re.finditer(DATE, text))
+        if len(dates) == 1 and re.search(_spaced("지급", "지불", "입금"), text):
+            if iso := _iso(*dates[0].group(1, 2, 3)):
+                payment_dates[iso] = line.key
         if "contract_amount" not in found:
             if m := AMOUNT.search(text):
                 found["contract_amount"] = FieldCandidate(
@@ -192,4 +198,7 @@ def find_fields(lines: Sequence[TextLine]) -> list[FieldCandidate]:
         found["final_due_date"] = period_end
     if stages and stage_block:
         found["payment_terms"] = FieldCandidate("payment_terms", " · ".join(stages.values()), stage_block)
+    if len(payment_dates) == 1:
+        value, block_key = next(iter(payment_dates.items()))
+        found["payment_due_date"] = FieldCandidate("payment_due_date", value, block_key)
     return [found[k] for k in FIELD_KEYS if k in found]

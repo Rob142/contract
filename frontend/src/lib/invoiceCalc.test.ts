@@ -7,7 +7,18 @@ import {
   findIncompleteExtras,
   hourlyAmount,
   parseWonBigInt,
+  suggestedPaymentDueDate,
 } from './invoiceCalc'
+
+describe('suggestedPaymentDueDate', () => {
+  it('uses only an unambiguous date shared by all selected stages', () => {
+    expect(suggestedPaymentDueDate([])).toBe('')
+    expect(suggestedPaymentDueDate(['2026-12-18'])).toBe('2026-12-18')
+    expect(suggestedPaymentDueDate(['2026-12-18', '2026-12-18'])).toBe('2026-12-18')
+    expect(suggestedPaymentDueDate(['2026-12-18', null])).toBe('')
+    expect(suggestedPaymentDueDate(['2026-12-18', '2026-12-20'])).toBe('')
+  })
+})
 
 describe('parseWonBigInt & hourlyAmount', () => {
   it('parses integer and decimal Won strings via BigInt', () => {

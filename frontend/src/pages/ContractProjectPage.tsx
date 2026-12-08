@@ -24,7 +24,7 @@ import { forgetLinkTarget, recallLinkTarget } from '../lib/linkTarget'
 const NEW_CLIENT = '__new__'
 const JOB_OPTIONS = Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label }))
 
-type Term = { stage: Stage; label: string; amount: string; requirement: string }
+type Term = { stage: Stage; label: string; amount: string; requirement: string; due_date?: string }
 type TaskRow = { title: string; label: string; due_date: string }
 
 const NEW_PROJECT = ''
@@ -61,6 +61,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
       label: t.label,
       amount: normalizeDraftAmount(t.amount),
       requirement: t.requirement ?? '',
+      due_date: t.due_date ?? '',
     })),
   )
   const [tasks, setTasks] = useState<TaskRow[]>(() => draft.tasks.map((t) => ({ title: t.title, label: t.label ?? '', due_date: t.due_date ?? '' })))
@@ -139,6 +140,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
             label: t.label.trim(),
             amount: t.amount,
             requirement: t.requirement.trim() || null,
+            due_date: t.due_date || null,
           })),
           tasks: tasks
             .filter((t) => t.title.trim())
@@ -395,7 +397,7 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => { setSinglePayment(true); setTerms(splitContractTerms(amount, '100')) }}
+                  onClick={() => { setSinglePayment(true); setTerms(splitContractTerms(amount, '100').map((t) => ({ ...t, due_date: draft.payment_terms.length === 1 ? draft.payment_terms[0]?.due_date ?? '' : '' }))) }}
                 >
                   완료 후 일시 지급
                 </button>
@@ -442,6 +444,8 @@ function ProjectDraftForm({ contractId, draft, initialProjectId }: { contractId:
                     maxLength={200}
                     onChange={(e) => setTerm(i, { requirement: e.target.value })}
                   />
+                  <TextField label="지급일 (선택)" type="date" value={t.due_date ?? ''}
+                    onChange={(e) => setTerm(i, { due_date: e.target.value })} />
                 </li>
               )})}
             </ul>

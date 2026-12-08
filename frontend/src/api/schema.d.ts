@@ -2180,7 +2180,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "contract_amount" | "final_due_date" | "payment_terms" | "revision_count";
+            key: "contract_amount" | "final_due_date" | "payment_due_date" | "payment_terms" | "revision_count";
             /** Extracted Value */
             extracted_value: string | null;
             /** Confirmed Value */
@@ -2200,6 +2200,8 @@ export interface components {
             contract_amount?: string | null;
             /** Final Due Date */
             final_due_date?: string | null;
+            /** Payment Due Date */
+            payment_due_date?: string | null;
             /** Payment Terms */
             payment_terms?: string | null;
             /** Revision Count */
@@ -4185,6 +4187,8 @@ export interface components {
             amount: string;
             /** Requirement */
             requirement: string | null;
+            /** Due Date */
+            due_date?: string | null;
             /**
              * Billed Amount
              * @description 발행된 인보이스에 배분된 금액

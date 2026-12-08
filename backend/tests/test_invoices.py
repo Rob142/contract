@@ -67,6 +67,43 @@ def term_ids(client: TestClient, project_id: str) -> dict[str, str]:
     return {t["label"]: t["payment_term_id"] for t in cands["payment_terms"]}
 
 
+def test_confirmed_payment_date_flows_to_invoice_candidates(client: TestClient) -> None:
+    register(client)
+    contract_id = confirmed_contract(client, terms="최종 검수 후 잔금 100%")
+    response = client.patch(
+        f"{API}/contracts/{contract_id}/fields",
+        json={"values": {"payment_due_date": "2026-12-18"}, "confirm": True},
+    )
+    assert response.status_code == 200, response.text
+    draft = client.post(f"{API}/contracts/{contract_id}/project-draft").json()
+    assert draft["payment_terms"][0]["due_date"] == "2026-12-18"
+    term = draft["payment_terms"][0]
+    body = {
+        "name": "프로젝트", "new_client_name": "거래처", "job_type": draft["job_type"],
+        "contract_amount": draft["contract_amount"],
+        "payment_terms": [
+            {k: term[k] for k in ("stage", "label", "ratio", "amount", "requirement", "due_date")}
+        ],
+    }
+    project = client.post(f"{API}/contracts/{contract_id}/project", json=body, headers=key())
+    assert project.status_code == 201, project.text
+    candidates = client.get(f"{API}/projects/{project.json()['id']}/billing-candidates").json()
+    assert candidates["payment_terms"][0]["due_date"] == "2026-12-18"
+
+
+def test_multiple_payment_stages_do_not_assume_a_common_due_date(client: TestClient) -> None:
+    register(client)
+    contract_id = confirmed_contract(client)
+    response = client.patch(
+        f"{API}/contracts/{contract_id}/fields",
+        json={"values": {"payment_due_date": "2026-12-18"}, "confirm": True},
+    )
+    assert response.status_code == 200, response.text
+    draft = client.post(f"{API}/contracts/{contract_id}/project-draft").json()
+    assert len(draft["payment_terms"]) == 2
+    assert all(term["due_date"] is None for term in draft["payment_terms"])
+
+
 def stage_invoice(
     client: TestClient, project_id: str, term_id: str, amount: str, title: str, confirm: bool = True
 ) -> dict:

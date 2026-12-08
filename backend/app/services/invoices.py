@@ -7,6 +7,7 @@
 """
 
 from collections.abc import Sequence
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
@@ -41,6 +42,7 @@ from app.schemas.invoices import (
     TaskCandidate,
     TermCandidate,
 )
+from app.services.contracts import confirmed_values
 from app.services.lineage import TERM_LINEAGE_CTE
 
 WON = Decimal(1)
@@ -157,6 +159,10 @@ def project_terms(db: Session, project: Project, *, lock: bool = False) -> list[
 
 def billing_candidates(db: Session, project: Project) -> BillingCandidates:
     terms = project_terms(db, project)
+    confirmed_payment_date = None
+    if len(terms) == 1 and project.contract_version_id:
+        value = confirmed_values(db, project.contract_version_id).get("payment_due_date")
+        confirmed_payment_date = date.fromisoformat(value) if value else None
     issued = allocated_by_term(db, [t.id for t in terms], ("issued",))
     drafted = allocated_by_term(db, [t.id for t in terms], ("draft",))
     carried = carried_by_term(db, [t.id for t in terms])
@@ -197,6 +203,7 @@ def billing_candidates(db: Session, project: Project) -> BillingCandidates:
                 label=t.label,
                 amount=t.amount,
                 requirement=t.requirement,
+                due_date=t.due_date or confirmed_payment_date,
                 billed_amount=issued.get(t.id, zero),
                 drafted_amount=drafted.get(t.id, zero),
                 carried_amount=carried.get(t.id, zero),

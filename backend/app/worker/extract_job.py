@@ -18,7 +18,7 @@ from app.db.models import (
 )
 from app.db.session import get_sessionmaker
 from app.extraction.extractor import ExtractionCancelledError, PageResult, extract_pdf
-from app.extraction.fields import TextLine, find_fields
+from app.extraction.fields import FIELD_KEYS, TextLine, find_fields
 from app.extraction.ocr import OcrEngine
 from app.worker.queue import (
     ClaimedJob,
@@ -153,7 +153,7 @@ def save_extraction(db: Session, job: ClaimedJob, version: ContractVersion, page
             select(ContractField).where(ContractField.contract_version_id == version.id)
         ).scalars()
     }
-    for key in ("contract_amount", "final_due_date", "payment_terms", "revision_count"):
+    for key in FIELD_KEYS:
         candidate = candidates.get(key)
         field = existing.get(key) or ContractField(contract_version_id=version.id, field_key=key)
         field.extracted_value = candidate.value if candidate else None

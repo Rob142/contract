@@ -474,6 +474,7 @@ def project_draft(
     values = confirmed_values(db, version.id)
     amount = Decimal(values.get("contract_amount") or 0)
     terms = parse_payment_terms(values.get("payment_terms"), amount)
+    payment_date = values.get("payment_due_date")
     drafts = [
         PaymentTermDraft(
             seq=t.seq,
@@ -482,9 +483,13 @@ def project_draft(
             ratio=t.ratio,
             amount=t.amount,
             requirement=t.requirement,  # type: ignore[arg-type]
+            due_date=date.fromisoformat(payment_date) if payment_date and len(terms) == 1 else None,
         )
         for t in terms
-    ] or [PaymentTermDraft(seq=1, stage="other", label="일시불 100%", ratio=Decimal(100), amount=amount)]
+    ] or [PaymentTermDraft(
+        seq=1, stage="other", label="일시불 100%", ratio=Decimal(100), amount=amount,
+        due_date=date.fromisoformat(payment_date) if payment_date else None,
+    )]
     due = values.get("final_due_date")
     due_date = date.fromisoformat(due) if due else None
     cur_today = today()
