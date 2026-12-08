@@ -56,6 +56,20 @@ def test_create_project_with_new_client_and_money_as_string(client: TestClient) 
     assert second["client"]["id"] == clients[0]["id"]
 
 
+def test_project_colors_remain_stable_when_projects_are_added_or_removed(client: TestClient) -> None:
+    register(client)
+    first = make_project(client, name="첫 번째")
+    second = make_project(client, name="두 번째")
+    assert first["calendar_color"] != second["calendar_color"]
+    first_color = first["calendar_color"]
+    event = client.get(f"{API}/projects/calendar", params={"month": "2026-11"}).json()
+    assert any(e["project_id"] == first["id"] and e["project_color"] == first_color for e in event)
+    make_project(client, name="세 번째")
+    assert client.get(f"{API}/projects/{first['id']}").json()["calendar_color"] == first_color
+    assert client.delete(f"{API}/projects/{second['id']}").status_code == 204
+    assert client.get(f"{API}/projects/{first['id']}").json()["calendar_color"] == first_color
+
+
 def test_project_validation(client: TestClient) -> None:
     register(client)
     res = client.post(
@@ -223,6 +237,21 @@ def test_calendar_deleted_task_can_be_restored_with_details(client: TestClient) 
     assert restored.json()["checklist"][0]["content"] == "내용 확인"
     assert client.get(f"{API}/projects/{project['id']}").json()["done_tasks"] == 1
     assert client.get(f"{API}/projects/calendar-deleted").json() == []
+
+
+def test_completed_project_hides_deleted_tasks_until_reopened(client: TestClient) -> None:
+    register(client)
+    project = make_project(client)
+    task = add_task(client, project["id"], "검토")
+    assert client.post(f"{API}/tasks/{task['id']}/calendar-remove").status_code == 204
+    assert len(client.get(f"{API}/projects/calendar-deleted").json()) == 1
+    response = client.patch(f"{API}/projects/{project['id']}", json={"status": "completed"})
+    assert response.status_code == 200
+    assert client.get(f"{API}/projects/calendar-deleted").json() == []
+    response = client.patch(f"{API}/projects/{project['id']}", json={"status": "active"})
+    assert response.status_code == 200
+    assert client.get(f"{API}/projects/calendar-deleted").json()[0]["task_id"] == task["id"]
+    assert client.post(f"{API}/tasks/{task['id']}/restore").status_code == 200
 
 
 def test_writing_project_details_and_template(client: TestClient) -> None:

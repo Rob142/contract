@@ -167,6 +167,7 @@ class Project(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    calendar_color: Mapped[str] = mapped_column(Text, default="#116e64")
     # (client_id, owner_id)·(contract_version_id, owner_id) 복합 FK는 DB가 강제한다
     client_id: Mapped[uuid.UUID]
     contract_version_id: Mapped[uuid.UUID | None]

@@ -174,6 +174,15 @@ export function ProjectsPage() {
     ...(undatedTasks.data?.map((task) => task.project_id) ?? []),
     ...(deletedTasks.data?.map((task) => task.project_id) ?? []),
   ].filter(Boolean))
+  for (const project of [...(allProjects.data?.items ?? []), ...(projects.data?.items ?? [])]) {
+    colors.set(project.id, project.calendar_color)
+  }
+  for (const event of calendar.data ?? []) {
+    if (event.project_id && event.project_color) colors.set(event.project_id, event.project_color)
+  }
+  for (const task of [...(undatedTasks.data ?? []), ...(deletedTasks.data ?? [])]) {
+    colors.set(task.project_id, task.project_color)
+  }
   const [creating, setCreating] = useState(false)
 
   const counts = projects.data?.counts

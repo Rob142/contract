@@ -46,6 +46,7 @@ def to_summary(row: Any) -> ProjectSummary:
     p: Project = row.Project
     return ProjectSummary(
         id=p.id,
+        calendar_color=p.calendar_color,
         name=p.name,
         job_type=p.job_type,  # type: ignore[arg-type]
         status=p.status,  # type: ignore[arg-type]

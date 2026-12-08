@@ -3320,6 +3320,8 @@ export interface components {
         ProjectCalendarEvent: {
             /** Project Id */
             project_id?: string | null;
+            /** Project Color */
+            project_color?: string | null;
             /** Project Name */
             project_name: string;
             /**
@@ -3357,6 +3359,8 @@ export interface components {
             project_id: string;
             /** Project Name */
             project_name: string;
+            /** Project Color */
+            project_color: string;
             /**
              * Task Id
              * Format: uuid
@@ -3445,6 +3449,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Calendar Color */
+            calendar_color: string;
             /** Name */
             name: string;
             /**
@@ -3607,6 +3613,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Calendar Color */
+            calendar_color: string;
             /** Name */
             name: string;
             /**

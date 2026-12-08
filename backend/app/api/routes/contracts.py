@@ -65,6 +65,7 @@ from app.services.contracts import (
     to_summary,
 )
 from app.services.payment_terms import parse_payment_terms
+from app.services.project_colors import next_project_color
 from app.services.projects import ensure_contract_detachable, get_owned_client, get_owned_project
 from app.services.projects import get_detail as get_project_detail
 from app.services.sharing import recompute_over_limit
@@ -603,6 +604,7 @@ def create_project_from_contract(
         else:
             project = Project(
                 owner_id=user.id,
+                calendar_color=next_project_color(db, user.id),
                 client_id=client.id,
                 contract_version_id=version.id,
                 name=body.name.strip(),

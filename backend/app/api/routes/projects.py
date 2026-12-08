@@ -42,6 +42,7 @@ from app.schemas.projects import (
 )
 from app.schemas.revision import RevisionDraft, RevisionDraftIn, RevisionIn
 from app.services.contract_revision import apply_revision, build_draft
+from app.services.project_colors import next_project_color
 from app.services.projects import (
     count_by_status,
     ensure_contract_detachable,
@@ -64,12 +65,13 @@ def project_calendar_deleted(
 ) -> list[ProjectCalendarUndatedTask]:
     rows = (
         db.query(Task, Project).join(Project, Project.id == Task.project_id)
-        .filter(Project.owner_id == user.id, Task.deleted_at.is_not(None))
+        .filter(Project.owner_id == user.id, Project.status != "completed", Task.deleted_at.is_not(None))
         .order_by(Project.name, Task.deleted_at.desc(), Task.id).all()
     )
     return [
         ProjectCalendarUndatedTask(
-            project_id=project.id, project_name=project.name, task_id=task.id,
+            project_id=project.id, project_name=project.name,
+            project_color=project.calendar_color, task_id=task.id,
             label=task.title, completed=task.status == "done",
         ) for task, project in rows
     ]
@@ -88,7 +90,8 @@ def project_calendar_undated(
     )
     return [
         ProjectCalendarUndatedTask(
-            project_id=project.id, project_name=project.name, task_id=task.id,
+            project_id=project.id, project_name=project.name,
+            project_color=project.calendar_color, task_id=task.id,
             label=task.title, completed=task.status == "done",
         )
         for task, project in rows
@@ -232,6 +235,10 @@ def project_calendar(
             project_name=project.name if project else contract.title,
             date=confirmed_date, label=label, kind="contract_due", contract_id=contract.id, event_id=field.id,
         ))
+    colors = {project.id: project.calendar_color for project in projects}
+    for event in events:
+        if event.project_id:
+            event.project_color = colors.get(event.project_id)
     return sorted(events, key=lambda event: (event.date, event.project_name, event.kind, event.label))
 
 
@@ -264,6 +271,7 @@ def create_project(
 
     project = Project(
         owner_id=user.id,
+        calendar_color=next_project_color(db, user.id),
         client_id=client.id,
         name=body.name.strip(),
         job_type=body.job_type or user.job_type,

@@ -154,6 +154,7 @@ class PaymentTermOut(BaseModel):
 
 class ProjectSummary(BaseModel):
     id: UUID
+    calendar_color: str
     name: str
     job_type: JobType
     status: ProjectStatus
@@ -202,6 +203,7 @@ class ProjectCounts(BaseModel):
 class ProjectCalendarUndatedTask(BaseModel):
     project_id: UUID
     project_name: str
+    project_color: str
     task_id: UUID
     label: str
     completed: bool
@@ -209,6 +211,7 @@ class ProjectCalendarUndatedTask(BaseModel):
 
 class ProjectCalendarEvent(BaseModel):
     project_id: UUID | None = None
+    project_color: str | None = None
     project_name: str
     date: date
     label: str
