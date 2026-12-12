@@ -517,11 +517,16 @@ const DOC_TYPES = [
   ['other', '기타'],
 ] as const
 
-export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks: Task[] }) {
+export function AttachmentsCard({ projectId, tasks, jobType }: { projectId: string; tasks: Task[]; jobType?: string }) {
   const list = useAttachments(projectId)
   const actions = useAttachmentActions(projectId)
   const fileRef = useRef<HTMLInputElement>(null)
-  const [kind, setKind] = useState<AttachmentKind>('deliverable')
+  const [pickedKind, setKind] = useState<AttachmentKind>('deliverable')
+  // 시안 보드가 보이면(디자인이거나 시안이 이미 있으면) 시안은 위의 시안 보드에서 올리고 관리한다
+  const draftsOnBoard = jobType === 'design' || (list.data ?? []).some((a) => a.kind === 'draft')
+  const kind: AttachmentKind = draftsOnBoard && pickedKind === 'draft' ? 'deliverable' : pickedKind
+  const kinds = (['deliverable', 'draft', 'evidence', 'other'] as const).filter((k) => !(draftsOnBoard && k === 'draft'))
+  const files = (list.data ?? []).filter((a) => !(draftsOnBoard && a.kind === 'draft'))
   const [taskId, setTaskId] = useState('')
   const [docType, setDocType] = useState('')
   const [issuedOn, setIssuedOn] = useState('')
@@ -597,20 +602,22 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
             자료·파일
           </h2>
           <p className="muted small" style={{ margin: '2px 0 0' }}>
-            결과물·시안은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요.
+            {draftsOnBoard
+              ? '결과물은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요. 시안은 위의 시안 보드에서 올려요.'
+              : '결과물·시안은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요.'}
           </p>
         </div>
-        {(list.data?.length ?? 0) > 0 && <span className="badge badge-gray">{list.data?.length}건</span>}
+        {files.length > 0 && <span className="badge badge-gray">{files.length}건</span>}
       </div>
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
-      ) : (list.data ?? []).length === 0 ? (
+      ) : files.length === 0 ? (
         <EmptyState title="올린 자료가 없어요." />
       ) : (
         <ul className="attach-list">
-          {(list.data ?? []).map((a) => {
+          {files.map((a) => {
             const fileUrl = `/api/v1/attachments/${a.id}/file`
             return (
               <li key={a.id} className="attach-item">
@@ -671,7 +678,7 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
 
       <form className="attach-panel" onSubmit={onLink}>
         <div className="period-segmented" role="tablist" aria-label="자료 종류">
-          {(['deliverable', 'draft', 'evidence', 'other'] as const).map((k) => (
+          {kinds.map((k) => (
             <button
               key={k}
               type="button"
@@ -1135,7 +1142,28 @@ export function SelectionCard({ projectId }: { projectId: string }) {
 export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobType: string }) {
   const board = useDraftBoard(projectId)
   const pinActions = usePinActions(projectId)
+  const fileActions = useAttachmentActions(projectId)
+  const draftFileRef = useRef<HTMLInputElement>(null)
+  const [draftTitle, setDraftTitle] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [active, setActive] = useState<string | null>(null)
+
+  const uploadDraft = () => {
+    const file = draftFileRef.current?.files?.[0]
+    if (!file) return
+    fileActions.remove.reset()
+    const form = new FormData()
+    form.append('file', file)
+    form.append('kind', 'draft')
+    if (draftTitle.trim()) form.append('title', draftTitle.trim())
+    fileActions.addFile.mutate(form, {
+      onSuccess: () => setDraftTitle(''),
+      onSettled: () => {
+        if (draftFileRef.current) draftFileRef.current.value = '' // 같은 파일을 다시 고를 수 있게
+      },
+    })
+  }
+  const fileError = errorText(fileActions.addFile.error ?? fileActions.remove.error)
 
   if (board.isPending) return <Loading />
   if (board.isError) {
@@ -1167,10 +1195,37 @@ export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobT
           {choice.note && ` 메모: ${choice.note}`} 이후 방향을 크게 바꾸는 요청은 범위 밖 작업으로 추가 견적을 안내할 수 있어요.
         </p>
       )}
+      <div className="inline-add">
+        <input
+          className="input"
+          value={draftTitle}
+          onChange={(e) => setDraftTitle(e.target.value)}
+          placeholder="시안 이름 (선택, 예: A안 블루)"
+          aria-label="시안 이름"
+          maxLength={200}
+        />
+        <input
+          ref={draftFileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp,application/pdf"
+          className="visually-hidden"
+          id="draft-file"
+          disabled={fileActions.addFile.isPending}
+          onChange={uploadDraft}
+        />
+        <label htmlFor="draft-file" className="btn btn-primary" aria-disabled={fileActions.addFile.isPending}>
+          {fileActions.addFile.isPending ? '올리는 중…' : '+ 시안 올리기'}
+        </label>
+      </div>
+      {fileError && (
+        <p className="field-error" role="alert">
+          {fileError}
+        </p>
+      )}
       {drafts.length === 0 ? (
         <EmptyState title="올린 시안이 없어요.">
           <p className="muted small">
-            아래 자료·파일에서 종류를 <strong>시안</strong>으로 골라 이미지를 올리면 공유 페이지의 시안 보드에 표시돼요.
+            시안 이미지를 올리면 고객이 공유 페이지에서 고르고, 이미지 위에 핀으로 의견을 남길 수 있어요.
           </p>
         </EmptyState>
       ) : (
@@ -1199,6 +1254,28 @@ export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobT
                     <span className={open > 0 ? 'badge badge-amber' : 'badge badge-gray'}>
                       {open > 0 ? `핀 ${open}개 남음` : '핀 모두 반영'}
                     </span>
+                  )}
+                  {confirmDelete === d.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-danger-text btn-sm"
+                        disabled={fileActions.remove.isPending}
+                        onClick={() => {
+                          fileActions.addFile.reset()
+                          fileActions.remove.mutate(d.id, { onSettled: () => setConfirmDelete(null) })
+                        }}
+                      >
+                        정말 삭제
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmDelete(null)}>
+                        취소
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="link-button small" onClick={() => setConfirmDelete(d.id)}>
+                      삭제
+                    </button>
                   )}
                 </div>
                 {d.pins.length > 0 && (

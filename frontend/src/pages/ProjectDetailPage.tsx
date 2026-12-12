@@ -1165,7 +1165,7 @@ export function ProjectDetailPage() {
           {p.job_type === 'photography' && <SelectionCard projectId={p.id} />}
           <FreelancerProjectTools id={p.id} section="deliveries" />
           <ClientProjectView id={p.id} embedded section="deliveries" />
-          <AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} />
+          <AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} jobType={p.job_type} />
         </div>
       )}
 
