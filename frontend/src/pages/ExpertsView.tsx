@@ -479,10 +479,10 @@ export function ProfileEditor() {
             {services.map((item) => (
               <div key={item.id} className="cs-card" style={{ padding: 16 }}>
                 <h4>{item.name}</h4>
-                <Area label={`${item.name} 포함 수량 및 범위`} name={`scope-${item.id}`} value={item.initial.scope} required />
-                <Input label={`${item.name} 가격 (원)`} name={`price-${item.id}`} type="number" min="0" value={item.initial.price ?? ''} />
-                <Input label={`${item.name} 포함 수정 횟수`} name={`revisions-${item.id}`} type="number" min="0" max="99" value={item.initial.revisions ?? ''} />
-                <Input label={`${item.name} 예상 작업일 수`} name={`days-${item.id}`} type="number" min="1" max="365" value={item.initial.days ?? ''} />
+                <Area label="포함 수량 및 범위" name={`scope-${item.id}`} value={item.initial.scope} required />
+                <Input label="가격 (원)" name={`price-${item.id}`} type="number" min="0" value={item.initial.price ?? ''} />
+                <Input label="포함 수정 횟수" name={`revisions-${item.id}`} type="number" min="0" max="99" value={item.initial.revisions ?? ''} />
+                <Input label="예상 작업일 수" name={`days-${item.id}`} type="number" min="1" max="365" value={item.initial.days ?? ''} />
               </div>
             ))}
             <Select
