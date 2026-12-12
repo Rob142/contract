@@ -6,10 +6,19 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session_token
 from app.core.audit import record_audit
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import decrypt_secret, encrypt_secret, hash_password, token_digest, verify_password
 from app.core.url_safety import validate_api_base
-from app.db.models import User, UserSession
+from app.db.models import (
+    Attachment,
+    ClientProjectLink,
+    Project,
+    StoredFile,
+    User,
+    UserSession,
+    WorkspaceMember,
+)
 from app.db.session import get_db
 from app.schemas.users import LlmModelCreate, PasswordChangeIn, ResidentNumberOut, UserOut, UserUpdate
 
@@ -42,6 +51,41 @@ def _sync_active_llm_fields(user: User) -> None:
 @router.get("/me", response_model=UserOut)
 def read_me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+@router.get("/me/plan-usage")
+def plan_usage(
+    workspace: uuid.UUID | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    projects = select(func.count(Project.id)).where(Project.status == "active")
+    if workspace:
+        members = select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace)
+        if not db.scalar(members.where(WorkspaceMember.user_id == user.id, WorkspaceMember.role == "owner")):
+            raise AppError(404, "not_found", "workspace not found")
+        linked = projects.join(ClientProjectLink, ClientProjectLink.project_id == Project.id).where(
+            ClientProjectLink.workspace_id == workspace
+        )
+        return {
+            "projects": db.scalar(linked),
+            "seats": db.scalar(select(func.count()).select_from(members.subquery())),
+        }
+
+    owned = (StoredFile.owner_id == user.id, StoredFile.deleted_at.is_(None))
+    project_id = select(Attachment.project_id).where(
+        Attachment.file_id == StoredFile.id, Attachment.owner_id == user.id
+    ).limit(1).scalar_subquery()
+    largest = db.execute(
+        select(StoredFile.original_name, StoredFile.size_bytes, project_id)
+        .where(*owned).order_by(StoredFile.size_bytes.desc(), StoredFile.id).limit(10)
+    )
+    return {
+        "projects": db.scalar(projects.where(Project.owner_id == user.id)),
+        "used": db.scalar(select(func.coalesce(func.sum(StoredFile.size_bytes), 0)).where(*owned)),
+        "limit": get_settings().max_user_storage_mb * 1024 * 1024,
+        "files": [{"name": name, "size": size, "project": pid} for name, size, pid in largest],
+    }
 
 
 @router.get("/me/resident-number", response_model=ResidentNumberOut)

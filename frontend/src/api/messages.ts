@@ -102,7 +102,7 @@ const MESSAGES: Record<string, string> = {
   invalid_cursor: '목록 위치 정보가 올바르지 않아요. 처음부터 다시 불러와 주세요.',
   invalid_api_base: '사용할 수 없는 Base URL이에요. 공인된 http/https 주소를 입력해 주세요.',
   invalid_extra_quote: '이 프로젝트의 추가 견적이 아니에요.',
-  storage_quota_exceeded: '저장 용량 한도를 넘었어요. 쓰지 않는 파일이나 계약서를 정리한 뒤 다시 시도해 주세요.',
+  storage_quota_exceeded: '저장 용량 한도를 넘었어요. 설정의 요금제 및 사용량에서 큰 파일을 정리하거나 외부 링크로 공유해 주세요.',
   llm_invalid_json: '모델 응답 형식이 올바르지 않았어요. 다시 시도해 주세요.',
   llm_invalid_output: '모델 응답 형식이 올바르지 않았어요. 다시 시도해 주세요.',
   rule_violation: '입력 또는 변경할 수 없는 상태예요. 조건을 확인해 주세요.',

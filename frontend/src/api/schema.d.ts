@@ -150,6 +150,23 @@ export interface paths {
         patch: operations["update_me_api_v1_users_me_patch"];
         trace?: never;
     };
+    "/api/v1/users/me/plan-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Plan Usage */
+        get: operations["plan_usage_api_v1_users_me_plan_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/resident-number": {
         parameters: {
             query?: never;
@@ -3943,7 +3960,10 @@ export interface components {
         };
         /** Body_add_file_api_v1_projects__project_id__attachments_file_post */
         Body_add_file_api_v1_projects__project_id__attachments_file_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Kind
@@ -3987,7 +4007,10 @@ export interface components {
         };
         /** Body_upload_contract_api_v1_contracts_post */
         Body_upload_contract_api_v1_contracts_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Title */
             title?: string | null;
@@ -3998,17 +4021,26 @@ export interface components {
         };
         /** Body_upload_contract_version_api_v1_contracts__contract_id__versions_post */
         Body_upload_contract_version_api_v1_contracts__contract_id__versions_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_inquiry_file_api_v1_client_service_inquiries__iid__files_post */
         Body_upload_inquiry_file_api_v1_client_service_inquiries__iid__files_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_material_api_v1_client_service_projects__pid__materials_post */
         Body_upload_material_api_v1_client_service_projects__pid__materials_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Note
@@ -8318,6 +8350,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_usage_api_v1_users_me_plan_usage_get: {
+        parameters: {
+            query?: {
+                workspace?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

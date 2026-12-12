@@ -365,6 +365,7 @@ export function SettingsPage() {
             <h1 className="page-title">내 정보와 설정</h1>
           </div>
           <div className="save-bar">
+            <Link className="btn btn-secondary" to="/plans">요금제 및 사용량</Link>
             <span className="save-status" role="status">
               {update.isError ? '' : justSaved ? '저장했어요.' : dirty ? '저장하지 않은 변경사항이 있어요.' : ''}
             </span>
@@ -532,6 +533,7 @@ export function SettingsPage() {
       </form>
 
       <AiCreditsSection />
+      <Link className="link-strong" to="/plans?view=credits">크레딧 충전·요금제 비교</Link>
 
       <SecuritySection />
     </div>

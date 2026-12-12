@@ -287,7 +287,10 @@ function ClientWorkspaceSection({ tab, projectId }: { tab: string; projectId?: s
         <InquiriesView key={wid} wid={wid} canWrite={current?.role !== 'viewer'} canAccept={current?.role === 'owner' || current?.role === 'admin'} />
       )}
       {!invalidExplicitWorkspace && tab === 'team' && wid && !resume && (
-        <TeamSettings key={wid} wid={wid} current={current!} meId={meId} />
+        <>
+          {current?.role === 'owner' && <Link className="btn btn-secondary" to={`/plans?workspace=${wid}`}>기업 요금제 및 좌석</Link>}
+          <TeamSettings key={wid} wid={wid} current={current!} meId={meId} />
+        </>
       )}
     </div>
   )

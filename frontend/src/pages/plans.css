@@ -1,0 +1,86 @@
+.plans .settings-tabs,
+.plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.plans-note {
+  padding: 16px;
+  background: var(--color-primary-soft);
+  border-radius: 12px;
+  margin: 14px 0;
+  line-height: 1.65;
+}
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px;
+}
+.plan-grid > * {
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.plan-grid strong {
+  font-size: 19px;
+}
+.plan-grid article button {
+  margin-top: auto;
+}
+.plan-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  line-height: 1.6;
+}
+.plan-content :is(h3, p) {
+  margin: 0;
+}
+.plan-content label {
+  display: block;
+}
+.plan-content input,
+.plan-content select {
+  max-width: 100%;
+}
+.plan-content progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--color-primary);
+}
+.plan-scroll {
+  overflow: auto;
+}
+.plan-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.plan-scroll :is(th, td) {
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+.plan-scroll td {
+  white-space: nowrap;
+}
+.plan-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+}
+.plans img {
+  max-height: 90px;
+  object-fit: contain;
+}
+@media (max-width: 620px) {
+  .plans .settings-tabs {
+    position: static;
+  }
+  .plans .dialog-foot {
+    flex-wrap: wrap;
+  }
+}

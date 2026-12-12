@@ -308,6 +308,7 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
   const creditBalance = credits.data?.balance
   const hasServerAi = Boolean(credits.data?.has_server_ai)
   const canUsePaidAi = hasServerAi && (creditBalance ?? 0) > 0
+  const expectedCost = resolvedIntent === 'chat' ? 1 : 2
   const showAiConsent = canUsePaidAi && aiDrafts.data?.ai_external_enabled === false
   const briefCreditNote = canUsePaidAi ? ' · 2크레딧' : ''
   const isRuleOnly = credits.data !== undefined && (!hasServerAi || (creditBalance ?? 0) <= 0)
@@ -919,6 +920,13 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
           </div>
 
           <form className="ai-chat-foot" onSubmit={(e) => void handleSubmit(e)}>
+            {hasServerAi && creditBalance !== undefined && (
+              <div className="small muted">
+                {creditBalance < expectedCost
+                  ? <Link to="/plans?view=credits" onClick={closeWidget}>크레딧 부족 · 충전과 요금제 비교</Link>
+                  : `AI 사용 시 ${expectedCost}개 차감 · 예상 잔액 ${creditBalance - expectedCost}개`}
+              </div>
+            )}
             {showAiConsent && (
               <div className="ai-consent-bar">
                 <span>이 프로젝트는 AI 분석이 꺼져 있어 기본 정리만 실행돼요</span>

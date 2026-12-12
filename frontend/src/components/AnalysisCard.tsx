@@ -91,9 +91,10 @@ export function AnalysisCard({ contract }: { contract: ContractDetail }) {
             ) : llm.isPending || credits.isPending ? (
               <span role="status">잔액 확인 중…</span>
             ) : available && creditData?.has_server_ai ? (
-              enoughCredits ? <strong>공자 AI · 3크레딧</strong> : (
+              enoughCredits ? <><strong>공자 AI · 3크레딧</strong> · 검토 후 {creditData.balance - 3}개</> : (
                 <p className="field-error small" role="status">
                   계약 검토에 3크레딧이 필요해요 (현재 {creditData.balance}크레딧 남음)
+                  <Link to="/plans?view=credits"> 충전·요금제 비교</Link>
                 </p>
               )
             ) : (
