@@ -1255,8 +1255,11 @@ def experts(
             if search_query not in " ".join(searchable).casefold():
                 continue
         price = data.get("price")
-        if budget is not None and price is not None and Decimal(price) > budget:
-            continue
+        if budget is not None:
+            items = data.get("service_items") or []
+            prices = [item.get("price") for item in items] if items else [price]
+            if all(value is not None and Decimal(value) > budget for value in prices):
+                continue
         available = data.get("available_from")
         if due and available and date.fromisoformat(available) > due:
             continue

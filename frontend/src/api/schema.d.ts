@@ -6305,6 +6305,8 @@ export interface components {
             job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Services */
             services: string[];
+            /** Service Items */
+            service_items?: components["schemas"]["ProfileService"][] | null;
             /** Scope */
             scope: string;
             /** Price */
@@ -6344,6 +6346,19 @@ export interface components {
             rights: string;
             /** Portfolio */
             portfolio?: components["schemas"]["PortfolioWork"][];
+        };
+        /** ProfileService */
+        ProfileService: {
+            /** Name */
+            name: string;
+            /** Scope */
+            scope: string;
+            /** Price */
+            price?: number | string | null;
+            /** Revisions */
+            revisions?: number | null;
+            /** Days */
+            days?: number | null;
         };
         /** ProjectCounts */
         ProjectCounts: {

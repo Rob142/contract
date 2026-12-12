@@ -95,6 +95,8 @@ export function ExpertProfileDrawer({
     ['원본 파일', profile.originals],
     ['사용 권한', profile.rights],
   ]
+  const serviceItems = profile.service_items ?? []
+  const sharedTerms = serviceItems.length ? terms.filter(([label]) => !['예상 비용', '기간·수정', '제공 범위'].includes(label ?? '')) : terms
 
   return (
     <Dialog open onClose={close} title={profile.name} variant="drawer">
@@ -179,8 +181,19 @@ export function ExpertProfileDrawer({
         {section === 'scope' && (
           <section className="grid gap-2">
             <h3 className="text-lg font-bold">의뢰 범위·비용</h3>
+            {serviceItems.map((item, index) => (
+              <div key={`${item.name}-${index}`} className="rounded-xl border border-[var(--cb-line)] p-4">
+                <h4 className="font-semibold">{item.name}</h4>
+                <p className="mt-2 whitespace-pre-wrap text-sm">{item.scope}</p>
+                <p className="mt-2 text-sm text-[var(--cb-muted)]">
+                  {item.price == null ? '가격 협의' : `${Number(item.price).toLocaleString('ko-KR')}원${profile.price_type === 'from' ? '부터' : ''}`}
+                  {item.revisions == null ? '' : ` · 수정 ${item.revisions}회`}
+                  {item.days == null ? '' : ` · 약 ${item.days}일`}
+                </p>
+              </div>
+            ))}
             <dl className="divide-y divide-[var(--cb-line)]">
-              {terms.map(([label, value]) => (
+              {sharedTerms.map(([label, value]) => (
                 <div key={label} className="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-3 text-sm">
                   <dt className="text-[var(--cb-muted)]">{label}</dt>
                   <dd className="leading-relaxed whitespace-pre-wrap">{value}</dd>

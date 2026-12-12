@@ -272,6 +272,23 @@ def test_tasks_are_private_until_published(client):
     assert task["title"] == "Internal note" and "hourly_rate" not in task
 
 
+def test_profile_service_details_are_saved_and_budget_search_uses_all_services(client):
+    freelancer, _ = actor(client, "service-owner@example.com", "freelancer")
+    buyer, _ = actor(client, "service-buyer@example.com")
+    published_portfolio(freelancer)
+    items = [
+        dict(name="촬영", scope="1회 촬영", price="3000000", revisions=0, days=3),
+        dict(name="편집", scope="영상 1편", price="500000", revisions=2, days=5),
+    ]
+    body = {**PROFILE, "published": True, "services": [i["name"] for i in items], "service_items": items}
+    response = freelancer.put(P + "/profile", json=body)
+    assert response.status_code == 200
+    assert freelancer.get(P + "/profile").json()["service_items"] == items
+    assert buyer.get(P + "/experts", params={"budget": "500000"}).json()[0]["service_items"] == items
+    assert buyer.get(P + "/experts", params={"budget": "400000"}).json() == []
+    assert freelancer.put(P + "/profile", json={**body, "services": ["촬영"]}).status_code == 422
+
+
 def test_marketplace_opt_in_and_separate_publication_consents(client):
     f, fid = actor(client, "f@example.com", "freelancer")
     a, _ = actor(client, "a@example.com")

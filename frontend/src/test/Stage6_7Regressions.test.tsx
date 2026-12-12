@@ -407,6 +407,39 @@ it('S6-05/06 101번째 프로젝트로 카드를 만들고 저장을 연타해�
   expect(host.querySelector('dialog[open]')).toBeNull()
 })
 
+it('제공 업무별 범위와 가격을 추가하고 각각 저장한다', async () => {
+  respond((url, options) => {
+    if (url.pathname.endsWith('/profile') && options?.method === 'PUT') return json({})
+    if (url.pathname.endsWith('/profile')) return json({ ...expert, scope: '기존 범위' })
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  await change('#profile-service-input', '영상 편집')
+  await click('추가')
+  const scopeInputs = host.querySelectorAll<HTMLTextAreaElement>('textarea[name^="scope-"]')
+  expect(scopeInputs).toHaveLength(2)
+  await change('textarea[name="scope-saved-0"]', '로고 2개')
+  const secondScope = scopeInputs[1]
+  expect(secondScope).toBeDefined()
+  await change(`textarea[name="${secondScope?.name}"]`, '영상 1편')
+  const secondPrice = host.querySelectorAll<HTMLInputElement>('input[name^="price-"]')[1]
+  await change(`input[name="${secondPrice?.name}"]`, '500000')
+  const rename = host.querySelector<HTMLButtonElement>('button[aria-label="영상 편집 이름 수정"]')
+  await act(async () => rename?.click())
+  await change('input[aria-label="영상 편집 이름 수정"]', '숏폼 편집')
+  await click('완료')
+  expect(host.textContent).toContain('업무 세부 사항')
+  expect(secondScope?.value).toBe('영상 1편')
+  expect(secondPrice?.value).toBe('500000')
+  await click('프로필 저장')
+  const body = JSON.parse(String(writes('/profile')[0]?.[1]?.body))
+  expect(body.service_items).toMatchObject([
+    { name: '로고 디자인', scope: '로고 2개' },
+    { name: '숏폼 편집', scope: '영상 1편', price: '500000' },
+  ])
+})
+
 it('S6-07 외부 작업은 제한을 확인하고 목록에 넣은 뒤 편집할 수 있다', async () => {
   respond((url) => {
     if (url.pathname.endsWith('/profile')) return json(expert)
