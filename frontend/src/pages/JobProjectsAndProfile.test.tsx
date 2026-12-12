@@ -90,9 +90,9 @@ describe('직군별 프로젝트 · 설정 · 통합 지급 예정일 UI', () =>
 
   it('SettingsPage는 프로필 URL, 예금주·분리 연락처, 마스킹된 주민등록번호와 전체 보기 버튼을 렌더링한다', () => {
     const qc = makeQc()
-    const html = renderToStaticMarkup(
+    const renderSettings = (hash: string) => renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/settings']}>
+        <MemoryRouter initialEntries={[`/settings${hash}`]}>
           <Routes>
             <Route element={<Outlet context={SAMPLE_USER} />}>
               <Route path="/settings" element={<SettingsPage />} />
@@ -101,14 +101,21 @@ describe('직군별 프로젝트 · 설정 · 통합 지급 예정일 UI', () =>
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    expect(html).toContain('프로필 URL 1')
-    expect(html).toContain('https://youtube.com/@taehee')
-    expect(html).toContain('발행자 이메일')
-    expect(html).toContain('발행자 전화번호')
-    expect(html).toContain('예금주')
-    expect(html).toContain('주민등록번호 (암호화 보관 · 선택)')
-    expect(html).toContain('950412 - 2******')
-    expect(html).toContain('전체 보기')
+    const profile = renderSettings('#profile')
+    expect(profile).toContain('프로필 URL 1')
+    expect(profile).toContain('https://youtube.com/@taehee')
+    expect(profile).toContain('이메일 인증')
+    expect(profile).not.toContain('발행자 이메일')
+
+    const issuer = renderSettings('#issuer')
+    expect(issuer).toContain('발행자 이메일')
+    expect(issuer).toContain('발행자 전화번호')
+    expect(issuer).toContain('예금주')
+    expect(issuer).toContain('주민등록번호 (암호화 보관 · 선택)')
+    expect(issuer).toContain('950412 - 2******')
+    expect(issuer).toContain('전체 보기')
+    expect(issuer).not.toContain('이메일 인증')
+    expect(renderSettings('#security')).not.toContain('이메일 인증')
   })
 
   it('SettlementPage는 전체 직군 통합 계약 대금 지급 예정일 카드를 표시한다', () => {

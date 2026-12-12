@@ -28,7 +28,7 @@ import { Badge } from '@/components/ui/badge'
 import { CB_EXPO } from '@/components/ui/corbel-charts'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { normalizeActionText, summarizeNotifications, type InboxRow } from '../lib/actionSummary'
-import { avatarInitial } from '../lib/format'
+import { ProfileAvatar } from './ProfileAvatar'
 import { cn } from '@/lib/utils'
 import { clearTabContext, getTabWorkspace, setTabWorkspace } from '../lib/workspaceContext'
 import { AiManagerWidget } from './AiManagerWidget'
@@ -375,9 +375,7 @@ function SidebarProfileCard({ user, collapsed }: { user: User; collapsed: boolea
         title={collapsed ? `${user.name} · 내 정보와 설정` : undefined}
         {...menu.triggerProps}
       >
-        <span className="avatar fh-profile-avatar grid h-9 w-9 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]">
-          {avatarInitial(user.name)}
-        </span>
+        <ProfileAvatar name={user.name} userId={user.id} className="fh-profile-avatar grid h-9 w-9 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]" />
         <span className="fh-profile-meta min-w-0 flex-1">
           <strong className="block truncate text-[13px] font-semibold text-[var(--cb-text)]">{user.name}</strong>
           <small className="block truncate text-[11.5px] text-[var(--cb-faint)]">{user.email}</small>
@@ -402,9 +400,7 @@ function MobileUserMenu({ user }: { user: User }) {
         aria-label={`${user.name} 프로필 및 설정`}
         {...menu.triggerProps}
       >
-        <span className="avatar grid h-8 w-8 place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]">
-          {avatarInitial(user.name)}
-        </span>
+        <ProfileAvatar name={user.name} userId={user.id} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]" />
       </button>
       <ProfileMenu menu={menu} logout={logout} onLogout={handleLogout} mobile />
     </div>

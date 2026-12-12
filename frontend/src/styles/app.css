@@ -733,6 +733,40 @@ select.input {
   grid-column: span 2;
 }
 
+.settings-bank-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.profile-photo-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+
+.profile-photo-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+@media (max-width: 639px) {
+  .settings-bank-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .center-screen {
   display: grid;
   place-items: center;

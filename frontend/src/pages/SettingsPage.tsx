@@ -13,10 +13,11 @@ import {
   type User,
   type UserUpdate,
 } from '../api/auth'
-import { ApiError, fieldErrorsOf } from '../api/client'
+import { api, ApiError, fieldErrorsOf } from '../api/client'
 import { messageOf } from '../api/messages'
 import { SelectField, TextField } from '../components/Field'
-import { avatarInitial, JOB_TYPE_LABELS } from '../lib/format'
+import { JOB_TYPE_LABELS } from '../lib/format'
+import { ProfileAvatar, refreshProfileAvatar } from '../components/ProfileAvatar'
 import { syncDefaultLlmMode } from '../lib/settingsSync'
 import { showToast } from '../lib/toast'
 
@@ -63,6 +64,61 @@ const SECTIONS = [
 ] as const
 
 const JOB_OPTIONS = Object.entries(JOB_TYPE_LABELS).map(([value, label]) => ({ value, label }))
+
+function ProfilePhotoControls() {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function upload(file: File) {
+    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+      setError('2MB 이하의 JPG 또는 PNG 사진을 선택해 주세요.')
+      return
+    }
+    setPending(true)
+    setError('')
+    try {
+      const body = new FormData()
+      body.append('file', file)
+      await api<void>('PUT', '/users/me/avatar', body)
+      refreshProfileAvatar()
+      showToast('프로필 사진을 저장했어요.')
+    } catch {
+      setError('사진을 저장하지 못했어요. 다시 시도해 주세요.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function remove() {
+    setPending(true)
+    setError('')
+    try {
+      await api<void>('DELETE', '/users/me/avatar')
+      refreshProfileAvatar()
+      showToast('프로필 사진을 삭제했어요.')
+    } catch {
+      setError('사진을 삭제하지 못했어요. 다시 시도해 주세요.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <div className="profile-photo-controls">
+      <label className="btn btn-secondary btn-sm">
+        사진 선택
+        <input type="file" accept="image/jpeg,image/png" disabled={pending} className="profile-photo-input" onChange={(event) => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (file) void upload(file)
+        }} />
+      </label>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={pending} onClick={() => void remove()}>사진 삭제</button>
+      <span className="field-hint">JPG 또는 PNG · 최대 2MB</span>
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </div>
+  )
+}
 
 function toForm(user: User): FormState {
   const fallbackContact = user.issuer_contact ?? ''
@@ -317,7 +373,8 @@ export function SettingsPage() {
   const location = useLocation()
   const update = useUpdateMe()
 
-  const initialTab = location.hash ? location.hash.replace('#', '') : 'profile'
+  const requestedSection = location.hash.replace('#', '')
+  const activeSection = SECTIONS.some((section) => section.id === requestedSection) ? requestedSection : 'profile'
   const [saved, setSaved] = useState(() => toForm(user))
   const [form, setForm] = useState(saved)
   const [prevUserMode, setPrevUserMode] = useState(user.default_llm_mode)
@@ -327,9 +384,6 @@ export function SettingsPage() {
     setSaved(synced.saved)
     setForm(synced.form)
   }
-  const [activeSection, setActiveSection] = useState<string>(
-    SECTIONS.some((s) => s.id === initialTab) ? initialTab : 'profile',
-  )
   const [justSaved, setJustSaved] = useState(false)
 
   const changes = diff(form, saved)
@@ -376,14 +430,14 @@ export function SettingsPage() {
 
         <nav className="settings-tabs" aria-label="설정 섹션">
           {SECTIONS.map((s) => (
-            <a
+            <Link
               key={s.id}
-              href={`#${s.id}`}
+              to={{ hash: `#${s.id}` }}
               className={activeSection === s.id ? 'active' : undefined}
-              onClick={() => setActiveSection(s.id)}
+              aria-current={activeSection === s.id ? 'page' : undefined}
             >
               {s.label}
-            </a>
+            </Link>
           ))}
         </nav>
 
@@ -393,18 +447,20 @@ export function SettingsPage() {
           </div>
         )}
 
-        <div className="grid-2">
+        <div>
+          {activeSection === 'profile' && (
           <section id="profile" className="card settings-section" aria-labelledby="profile-title">
             <h2 id="profile-title" className="card-title">
               프로필
             </h2>
             <div className="profile-head">
-              <span className="avatar avatar-lg">{avatarInitial(saved.name)}</span>
+              <ProfileAvatar name={saved.name} userId={user.id} className="avatar-lg" />
               <div>
                 <strong>{saved.name}</strong>
                 <span>{saved.job_type ? `기본 직군 · ${JOB_TYPE_LABELS[saved.job_type]}` : '기본 직군 미설정'}</span>
               </div>
             </div>
+            <ProfilePhotoControls />
             <ThemeSelectorCard />
             <div className="form-grid">
               <TextField
@@ -468,7 +524,9 @@ export function SettingsPage() {
               )}
             </div>
           </section>
+          )}
 
+          {activeSection === 'issuer' && (
           <section id="issuer" className="card settings-section" aria-labelledby="issuer-title">
             <h2 id="issuer-title" className="card-title">
               문서 발행 정보
@@ -502,38 +560,40 @@ export function SettingsPage() {
                 onChange={(e) => set('issuer_phone', e.target.value)}
                 maxLength={50}
               />
-              <TextField
-                label="입금 은행"
-                value={form.bank_name}
-                onChange={(e) => set('bank_name', e.target.value)}
-                maxLength={50}
-              />
-              <TextField
-                label="계좌번호"
-                autoComplete="off"
-                value={form.bank_account}
-                onChange={(e) => set('bank_account', e.target.value)}
-                maxLength={100}
-              />
-              <TextField
-                label="예금주"
-                value={form.bank_account_holder}
-                onChange={(e) => set('bank_account_holder', e.target.value)}
-                maxLength={100}
-                fieldClassName="span-2"
-              />
+              <div className="settings-bank-fields span-2">
+                <TextField
+                  label="입금 은행"
+                  value={form.bank_name}
+                  onChange={(e) => set('bank_name', e.target.value)}
+                  maxLength={50}
+                />
+                <TextField
+                  label="계좌번호"
+                  autoComplete="off"
+                  value={form.bank_account}
+                  onChange={(e) => set('bank_account', e.target.value)}
+                  maxLength={100}
+                />
+                <TextField
+                  label="예금주"
+                  value={form.bank_account_holder}
+                  onChange={(e) => set('bank_account_holder', e.target.value)}
+                  maxLength={100}
+                />
+              </div>
             </div>
             <ResidentNumberSection user={user} />
             <p className="field-hint" style={{ margin: '16px 0 0' }}>
               발행된 인보이스에는 발행 시점의 정보가 유지됩니다.
             </p>
           </section>
+          )}
         </div>
       </form>
 
-      <AiCreditsSection />
-
-      <SecuritySection />
+      {activeSection === 'profile' && <EmailVerificationCard />}
+      {activeSection === 'ai' && <AiCreditsSection />}
+      {activeSection === 'security' && <SecuritySection />}
     </div>
   )
 }
@@ -743,7 +803,6 @@ function SecuritySection() {
 
   return (
     <>
-      <EmailVerificationCard />
       <section id="security" className="card settings-section" aria-labelledby="security-title" style={{ marginTop: 24 }}>
       <h2 id="security-title" className="card-title">
         보안

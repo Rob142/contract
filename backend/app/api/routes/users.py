@@ -1,11 +1,14 @@
 import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, File, Response, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session_token
 from app.core.audit import record_audit
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import decrypt_secret, encrypt_secret, hash_password, token_digest, verify_password
 from app.core.url_safety import validate_api_base
@@ -42,6 +45,47 @@ def _sync_active_llm_fields(user: User) -> None:
 @router.get("/me", response_model=UserOut)
 def read_me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+def _avatar_path(user: User) -> Path:
+    return Path(get_settings().storage_root) / "avatars" / str(user.id)
+
+
+@router.get("/me/avatar")
+def read_avatar(user: User = Depends(get_current_user)) -> FileResponse:
+    path = _avatar_path(user)
+    if not path.is_file():
+        raise AppError(404, "not_found", "profile image not found")
+    data = path.read_bytes()
+    media_type = "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+    return FileResponse(
+        path, media_type=media_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.put("/me/avatar", status_code=204, response_class=Response)
+async def update_avatar(file: UploadFile = File(...), user: User = Depends(get_current_user)) -> None:
+    data = await file.read(2 * 1024 * 1024 + 1)
+    if len(data) > 2 * 1024 * 1024:
+        raise AppError(413, "avatar_too_large", "사진은 2MB 이하로 올려 주세요.")
+    is_png = data.startswith(b"\x89PNG\r\n\x1a\n")
+    is_jpeg = data.startswith(b"\xff\xd8\xff")
+    if not (is_png or is_jpeg):
+        raise AppError(422, "invalid_avatar", "JPG 또는 PNG 사진을 올려 주세요.")
+    path = _avatar_path(user)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}-{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_bytes(data)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@router.delete("/me/avatar", status_code=204, response_class=Response)
+def delete_avatar(user: User = Depends(get_current_user)) -> None:
+    _avatar_path(user).unlink(missing_ok=True)
 
 
 @router.get("/me/resident-number", response_model=ResidentNumberOut)
