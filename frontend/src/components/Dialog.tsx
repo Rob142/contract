@@ -134,7 +134,7 @@ export function ConfirmDialog({
   onClose: () => void
   onConfirm: () => void | Promise<void>
   title: string
-  message: string
+  message?: string
   confirmLabel?: string
   cancelLabel?: string
   danger?: boolean
@@ -164,7 +164,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="confirm-dialog-message">{message}</p>
+      {message && <p className="confirm-dialog-message">{message}</p>}
       {error}
     </Dialog>
   )

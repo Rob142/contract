@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useNavigate } from 'react-router'
 
@@ -16,7 +16,8 @@ import {
 } from '../api/projects'
 import { AmountField } from './AmountField'
 import { CREATION_JOB_TYPE_HINT, CREATION_JOB_TYPE_OPTIONS, DefaultJobTypeCheckbox, useSaveDefaultJobType } from './CreationJobType'
-import { Dialog, confirmDiscard } from './Dialog'
+import { ConfirmDialog, Dialog, confirmDiscard } from './Dialog'
+import { isValidDateInput, normalizeDateInput } from '../lib/dateInput'
 import { SelectField, TextField } from './Field'
 import {
   AD_COST_OPTIONS,
@@ -97,6 +98,17 @@ type FormState = {
   includedShots: string
 }
 
+const DATE_FIELDS = {
+  startDate: 'start_date', dueDate: 'due_date', draftDeliveryDate: 'draft_delivery_date',
+  contractEffectiveDate: 'contract_effective_date', paymentExpectedDate: 'payment_expected_date', shootDate: 'shoot_date',
+} as const
+
+function normalizeDates(f: FormState): FormState {
+  const normalized = { ...f }
+  for (const key of Object.keys(DATE_FIELDS) as (keyof typeof DATE_FIELDS)[]) normalized[key] = normalizeDateInput(f[key])
+  return normalized
+}
+
 function validate(f: FormState): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!f.name.trim()) errors.name = '프로젝트명을 입력해 주세요.'
@@ -104,6 +116,8 @@ function validate(f: FormState): Record<string, string> {
   if (f.revisionPolicy === 'rounds' && f.includedRevisions === '') errors.included_revisions = '합의한 포함 회차를 입력해 주세요.'
   if (f.clientChoice === NEW_CLIENT && !f.newClientName.trim()) errors.client = '거래처 이름을 입력해 주세요.'
   if (!f.clientChoice) errors.client = '거래처를 선택해 주세요.'
+  if (f.amount && (!/^\d+$/.test(f.amount) || f.amount.replace(/^0+/, '').length > 14)) errors.contract_amount = '금액은 14자리 이하의 원 단위 정수로 입력해 주세요.'
+  if (f.jobType === 'marketing' && f.adIncluded && f.adBudget && (!/^\d+$/.test(f.adBudget) || f.adBudget.replace(/^0+/, '').length > 14)) errors.ad_budget = '예산은 14자리 이하의 원 단위 정수로 입력해 주세요.'
   if (f.startDate && f.dueDate && f.dueDate < f.startDate) errors.due_date = `${dueLabelForJob(f.jobType)}은 시작일 이후여야 해요.`
   if ((f.jobType === 'video' || f.jobType === 'writing') && !f.draftDeliveryExempt && f.draftDeliveryDate && f.dueDate && f.draftDeliveryDate > f.dueDate) {
     errors.due_date = `${dueLabelForJob(f.jobType)}은 초안 전달일 이후여야 해요.`
@@ -114,7 +128,36 @@ function validate(f: FormState): Record<string, string> {
       errors.ppl_exposure_minutes = '1분 이상의 정수로 입력해 주세요.'
     }
   }
+  for (const [key, field] of Object.entries(DATE_FIELDS)) {
+    if (key === 'shootDate' && f.jobType !== 'photography') continue
+    if (key === 'draftDeliveryDate' && (f.draftDeliveryExempt || !['video', 'writing'].includes(f.jobType))) continue
+    const value = f[key as keyof typeof DATE_FIELDS]
+    if (value && !isValidDateInput(value)) errors[field] = '실제 날짜를 입력해 주세요. 예: 2027-01-01 또는 20270101'
+  }
   return errors
+}
+
+function optionalFields(f: FormState): Record<string, [string, boolean]> {
+  return {
+    due_date: [dueLabelForJob(f.jobType), Boolean(f.dueDate)],
+    contract_amount: ['예상 금액', Boolean(f.amount)],
+    start_date: ['시작일', Boolean(f.startDate)],
+    contract_effective_date: ['계약 효력 시작일', Boolean(f.contractEffectiveDate)],
+    payment_expected_date: ['대금 지급 예정일', Boolean(f.paymentExpectedDate)],
+    deliverables_summary: [deliverablesLabelForJob(f.jobType), Boolean(f.deliverablesSummary.trim())],
+    usage_scope: [usageScopeLabelForJob(f.jobType), Boolean(f.usageScope.trim())],
+    revision_policy: ['수정 요청 처리', f.revisionPolicy !== 'unspecified'],
+    ...(['video', 'writing'].includes(f.jobType) && !f.draftDeliveryExempt ? { draft_delivery_date: ['초안 전달일', Boolean(f.draftDeliveryDate)] as [string, boolean] } : {}),
+    ...(f.jobType === 'photography' ? { shoot_date: ['촬영일', Boolean(f.shootDate)] as [string, boolean], included_shots: ['포함 보정 컷 수', Boolean(f.includedShots)] as [string, boolean] } : {}),
+    ...(f.jobType === 'writing' ? { writing_type: ['작성 유형', Boolean(f.writingType)] as [string, boolean] } : {}),
+    ...(f.jobType === 'video' ? { collaboration_type: ['협업 유형', Boolean(f.collaborationType)] as [string, boolean], ...(f.collaborationType === 'ppl' ? { ppl_exposure_minutes: ['PPL 노출 시간', Boolean(f.pplExposureMinutes)] as [string, boolean] } : {}) } : {}),
+    ...(f.jobType === 'marketing' ? {
+      marketing_type: ['마케팅 유형', Boolean(f.marketingType)] as [string, boolean],
+      marketing_kpi: ['성과 목표 KPI', Boolean(f.marketingKpi.trim())] as [string, boolean],
+      performance_obligation: ['성과 보장 조건', f.performanceObligation !== 'unknown'] as [string, boolean],
+      ...(f.adIncluded ? { ad_budget: ['광고 집행 예산', Boolean(f.adBudget)] as [string, boolean], ad_cost_responsibility: ['광고비 부담 방식', Boolean(f.adCostResponsibility) && f.adCostResponsibility !== 'unknown'] as [string, boolean] } : {}),
+    } : {}),
+  }
 }
 
 function buildJobDetails(f: FormState): ProjectJobDetailsInput | null {
@@ -173,14 +216,18 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
   const tasks = useTasks(project?.id ?? '', !!project && project.job_type === 'photography')
   const defaultJob = useSaveDefaultJobType()
   const [saveAsDefault, setSaveAsDefault] = useState(false)
-  const [form, setForm] = useState(initial)
+  const [rawForm, setForm] = useState(initial)
+  const form = normalizeDates(rawForm)
   const [jobPickerOpen, setJobPickerOpen] = useState(!initial.jobType)
   const [detailsOpen, setDetailsOpen] = useState(hasExtraContractDetails(project))
   const reduceMotion = useReducedMotion()
-  const [touched, setTouched] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
+  const [confirmIncomplete, setConfirmIncomplete] = useState(false)
+  const errorSummary = useRef<HTMLDivElement>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const changedShootDate = project?.job_type === 'photography' && !!form.shootDate && form.shootDate !== project.shoot_date
-  const shiftedTasks = changedShootDate
+  const shiftedTasks = changedShootDate && isValidDateInput(form.shootDate)
     ? (tasks.data ?? []).filter((task) => task.shoot_offset_days != null && task.status !== 'done').map((task) => ({
       id: task.id,
       title: task.title,
@@ -204,15 +251,42 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
   }
   const clientErrors = validate(effectiveForm)
   const serverErrors = fieldErrorsOf(mutation.error)
-  const errors = touched ? clientErrors : {}
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }))
+  const labels = { name: '프로젝트명', client: '거래처', client_id: '거래처', new_client_name: '거래처 이름', job_type: '이번 작업', included_revisions: '포함 수정 회차', ...Object.fromEntries(Object.entries(optionalFields(form)).map(([key, [label]]) => [key, label])) }
+  const errors: Record<string, string> = { ...Object.fromEntries(Object.keys(serverErrors).map((key) => [key, `${labels[key as keyof typeof labels] ?? '프로젝트 정보'} 입력값을 확인해 주세요.`])), ...Object.fromEntries(Object.entries(localErrors).filter(([key]) => clientErrors[key])) }
+  const clientError = errors.client ?? errors.client_id ?? errors.new_client_name
+  if (clientError) errors.client = clientError
+  const hasMissing = Object.values(optionalFields(form)).some(([, filled]) => !filled)
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setForm((f) => ({ ...f, [key]: value }))
+    mutation.reset()
+  }
+  useEffect(() => {
+    if (attempt || mutation.error) errorSummary.current?.focus()
+  }, [attempt, mutation.error])
 
   const existingClientOptions = (clients.data ?? []).map((c) => ({ value: c.id, label: c.name }))
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    setTouched(true)
-    if (saving || !form.jobType || Object.keys(clientErrors).length > 0) return
+    if (saving) return
+    mutation.reset()
+    setAttempt((value) => value + 1)
+    setLocalErrors(clientErrors)
+    if (Object.keys(clientErrors).length > 0) {
+      setDetailsOpen(true)
+      if (!form.jobType) setJobPickerOpen(true)
+      return
+    }
+    if (hasMissing) {
+      setConfirmIncomplete(true)
+      return
+    }
+    save()
+  }
+
+  const save = () => {
+    if (saving || !form.jobType || Object.keys(validate(effectiveForm)).length > 0) return
+    setConfirmIncomplete(false)
     if (changedShootDate && (tasks.isPending || tasks.isError)) return
 
     const jobType = form.jobType
@@ -302,9 +376,15 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
 
   return (
     <Dialog open wide onClose={close} title={title} footer={footer}>
-      <form id="project-form" className="form-grid" onSubmit={onSubmit} noValidate>
+      {Object.values(errors).some(Boolean) && <div ref={errorSummary} tabIndex={-1} className="alert alert-error" role="alert">
+        다음 항목을 확인해 주세요.
+        <ul>{Object.entries(errors).filter(([key, value]) => value && !['client_id', 'new_client_name'].includes(key)).map(([key, value]) => <li key={key}>{labels[key as keyof typeof labels] ?? key}: {value}</li>)}</ul>
+      </div>}
+      <form id="project-form" className="form-grid" onSubmit={onSubmit} onChangeCapture={() => mutation.reset()} aria-busy={saving} noValidate>
+        <p className="field-hint span-2">프로젝트명·거래처·이번 작업은 필수입니다. 계약 조건과 세부 사항은 나중에 입력할 수 있어요.</p>
         <TextField
           label="프로젝트명"
+          required
           value={form.name}
           onChange={(e) => set('name', e.target.value)}
           maxLength={100}
@@ -441,14 +521,12 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
           value={form.dueDate}
           min={form.startDate || (!form.draftDeliveryExempt && form.draftDeliveryDate) || undefined}
           onChange={(e) => set('dueDate', e.target.value)}
-          error={errors.due_date}
-        />
+        error={errors.due_date} />
         <AmountField
           label={project ? '계약 금액' : '예상 금액 (선택)'}
           value={form.amount}
           onChange={(v) => set('amount', v)}
-          error={serverErrors.contract_amount ? '금액을 확인해 주세요.' : undefined}
-        />
+        error={errors.contract_amount} />
         {form.jobType === 'photography' && (
           <>
             <TextField
@@ -457,7 +535,7 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
               value={form.shootDate}
               onChange={(e) => set('shootDate', e.target.value)}
               hint="촬영일 기준 단계(보정·납품 등)의 마감이 이 날짜를 따라 움직여요."
-            />
+            error={errors.shoot_date} />
             {changedShootDate && <div className="span-2 notice stack-xs" role="status">
               <strong>촬영일 변경 시 자동 단계 마감</strong>
               {tasks.isPending && <span>변경될 마감을 확인하는 중입니다…</span>}
@@ -471,10 +549,10 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
               value={form.includedShots}
               onChange={(e) => set('includedShots', e.target.value.replace(/\D/g, '').slice(0, 4))}
               hint="고객 셀렉이 이 수를 넘으면 초과 컷을 알려 줘요. 비워 두면 세지 않아요."
-            />
+            error={errors.included_shots} />
           </>
         )}
-        <details className="span-2 job-details-fold" open={detailsOpen || Boolean(errors.ppl_exposure_minutes) || Boolean(errors.included_revisions)} onToggle={(e) => setDetailsOpen(e.currentTarget.open)}>
+        <details className="span-2 job-details-fold" open={detailsOpen || Object.keys(serverErrors).length > 0 || Boolean(errors.ppl_exposure_minutes) || Boolean(errors.included_revisions)} onToggle={(e) => setDetailsOpen(e.currentTarget.open)}>
           <summary>계약 조건과 작업 세부 사항 <span className="field-hint">확인한 내용만 입력</span></summary>
           <div className="form-grid" style={{ marginTop: 12 }}>
             <TextField
@@ -482,9 +560,9 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
               type="date"
               value={form.startDate}
               onChange={(e) => set('startDate', e.target.value)}
-            />
+            error={errors.start_date} />
             {(form.jobType === 'video' || form.jobType === 'writing') && <>
-              <TextField label="초안 전달일 (선택)" type="date" value={form.draftDeliveryExempt ? '' : form.draftDeliveryDate} disabled={form.draftDeliveryExempt} onChange={(e) => set('draftDeliveryDate', e.target.value)} />
+              <TextField label="초안 전달일 (선택)" type="date" value={form.draftDeliveryExempt ? '' : form.draftDeliveryDate} disabled={form.draftDeliveryExempt} onChange={(e) => set('draftDeliveryDate', e.target.value)} error={errors.draft_delivery_date} />
               <label className="checkbox span-2"><input type="checkbox" checked={form.draftDeliveryExempt} onChange={(e) => { const checked = e.target.checked; setForm((cur) => ({ ...cur, draftDeliveryExempt: checked, draftDeliveryDate: checked ? '' : cur.draftDeliveryDate })) }} /><span>초안 전달 없음</span></label>
             </>}
             <fieldset className="field span-2 revision-policy-field">
@@ -513,14 +591,14 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
               type="date"
               value={form.contractEffectiveDate}
               onChange={(e) => set('contractEffectiveDate', e.target.value)}
-            />
+            error={errors.contract_effective_date} />
             <TextField
               label="대금 지급 예정일 (선택)"
               type="date"
               value={form.paymentExpectedDate}
               onChange={(e) => set('paymentExpectedDate', e.target.value)}
               hint="정산 페이지와 캘린더 일정에 함께 표시돼요."
-            />
+            error={errors.payment_expected_date} />
             <TextField
               label={deliverablesLabelForJob(form.jobType)}
               placeholder={deliverablesPlaceholderForJob(form.jobType)}
@@ -528,14 +606,14 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
               onChange={(e) => set('deliverablesSummary', e.target.value)}
               maxLength={500}
               fieldClassName={form.jobType === 'writing' || form.jobType === 'marketing' ? undefined : 'span-2'}
-            />
+            error={errors.deliverables_summary} />
             {form.jobType === 'writing' && (
               <SelectField
                 label="작성 유형 (선택)"
                 options={[...WRITING_TYPE_OPTIONS]}
                 value={form.writingType}
                 onChange={(e) => set('writingType', e.target.value as FormState['writingType'])}
-              />
+              error={errors.writing_type} />
             )}
             {form.jobType === 'marketing' && (
               <SelectField
@@ -543,7 +621,7 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
                 options={[...MARKETING_TYPE_OPTIONS]}
                 value={form.marketingType}
                 onChange={(e) => set('marketingType', e.target.value as FormState['marketingType'])}
-              />
+              error={errors.marketing_type} />
             )}
             {form.jobType === 'video' && (
               <>
@@ -555,7 +633,7 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
                     const next = e.target.value as FormState['collaborationType']
                     setForm((cur) => ({ ...cur, collaborationType: next, pplExposureMinutes: next === 'ppl' ? cur.pplExposureMinutes : '' }))
                   }}
-                />
+                error={errors.collaboration_type} />
                 {form.collaborationType === 'ppl' && (
                   <TextField
                     label="PPL 노출 시간 (분, 선택)"
@@ -564,8 +642,7 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
                     step={1}
                     value={form.pplExposureMinutes}
                     onChange={(e) => set('pplExposureMinutes', e.target.value)}
-                    error={errors.ppl_exposure_minutes}
-                  />
+                  error={errors.ppl_exposure_minutes} />
                 )}
               </>
             )}
@@ -593,13 +670,13 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
                       label="광고 집행 예산 (선택)"
                       value={form.adBudget}
                       onChange={(v) => set('adBudget', v)}
-                    />
+                    error={errors.ad_budget} />
                     <SelectField
                       label="광고비 부담 방식 (선택)"
                       options={[...AD_COST_OPTIONS]}
                       value={form.adCostResponsibility}
                       onChange={(e) => set('adCostResponsibility', e.target.value as FormState['adCostResponsibility'])}
-                    />
+                    error={errors.ad_cost_responsibility} />
                   </>
                 )}
                 <TextField
@@ -609,14 +686,14 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
                   onChange={(e) => set('marketingKpi', e.target.value)}
                   maxLength={500}
                   fieldClassName="span-2"
-                />
+                error={errors.marketing_kpi} />
                 <SelectField
                   label="성과 보장 조건"
                   options={[...PERF_OBLIGATION_OPTIONS]}
                   value={form.performanceObligation}
                   onChange={(e) => set('performanceObligation', e.target.value as FormState['performanceObligation'])}
                   fieldClassName="span-2"
-                />
+                error={errors.performance_obligation} />
               </>
             )}
             <TextField
@@ -626,7 +703,7 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
               onChange={(e) => set('usageScope', e.target.value)}
               maxLength={500}
               fieldClassName="span-2"
-            />
+            error={errors.usage_scope} />
           </div>
         </details>
         {project && (
@@ -638,6 +715,15 @@ function ProjectFormDialog({ title, initial, project, canSaveDefault, onClose }:
           />
         )}
       </form>
+      <ConfirmDialog
+        open={confirmIncomplete}
+        title="완료하시겠습니까?"
+        confirmLabel="나중에 입력하고 저장"
+        cancelLabel="돌아가서 입력"
+        onClose={() => { setConfirmIncomplete(false); setDetailsOpen(true) }}
+        onConfirm={save}
+        pending={saving}
+      />
       {(mutation.isError || remove.isError) && (
         <div className="alert alert-error" role="alert" style={{ marginTop: 16 }}>
           {messageOf(mutation.error ?? remove.error)}

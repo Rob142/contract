@@ -9,6 +9,7 @@ import {
   type SelectHTMLAttributes,
 } from 'react'
 import { NativeSelect } from './ui/native-select'
+import { normalizeDateInput } from '../lib/dateInput'
 
 export interface FieldShellProps {
   id?: string
@@ -142,7 +143,7 @@ function EditorialDateInput({
           aria-describedby={describedBy}
           onChange={(e) => {
             const raw = e.target.value.replace(/[^\d-]/g, '').slice(0, 10)
-            emit(raw)
+            emit(normalizeDateInput(raw))
           }}
         />
         <button

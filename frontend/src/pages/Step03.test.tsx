@@ -258,6 +258,8 @@ describe('첫 프로젝트 직군 선택', () => {
       if (remember) checkbox.click()
     })
     await act(async () => control('프로젝트 만들기', 'button').click())
+    expect(postCalls()).toHaveLength(0)
+    await act(async () => control('나중에 입력하고 저장', 'button').click())
     await check(() => expect(host.querySelector('output')?.dataset.location).toBe('/projects/new-project'))
     expect(postCalls().map(([url, req]) => [url, req?.method])).toEqual(remember
       ? [['/api/v1/projects', 'POST'], ['/api/v1/users/me', 'PATCH']]
@@ -285,10 +287,65 @@ describe('첫 프로젝트 직군 선택', () => {
       input('거래처 이름', '거래처')
       control('프로젝트 만들기', 'button').click()
     })
+    expect(postCalls()).toHaveLength(0)
+    await act(async () => control('나중에 입력하고 저장', 'button').click())
     await check(() => expect(postCalls()).toHaveLength(1))
     expect(JSON.parse(String(postCalls()[0]?.[1]?.body))).toMatchObject({
       revision_policy: 'unspecified', included_revisions: null, use_template: false,
     })
+  })
+})
+
+describe('프로젝트 입력 오류와 선택 항목 확인', () => {
+  async function openForm() {
+    qc.setQueryData(keys.clients, [])
+    fetchMock.mockImplementation(async (_url, request) => request?.method === 'POST'
+      ? Response.json({ id: 'new-project' }) : Response.json([]))
+    await render('/projects', <NewProjectDialog defaultJobType="education" onClose={() => {}} />)
+    await act(async () => {
+      input('프로젝트명', '서비스 기획 교육')
+      input('거래처 이름', '검수 거래처')
+    })
+  }
+
+  it('8자리 날짜를 변환하고 선택 항목 확인 취소 시 입력을 보존하며 승인 후 한 번만 생성한다', async () => {
+    await openForm()
+    await act(async () => input('최종 납기 (선택)', '20270101'))
+    await act(async () => control('프로젝트 만들기', 'button').click())
+    expect(postCalls()).toHaveLength(0)
+    expect(host.textContent).toContain('완료하시겠습니까?')
+    expect(host.textContent).not.toContain('아직 입력하지 않은 선택 항목')
+    await act(async () => control('돌아가서 입력', 'button').click())
+    expect(host.querySelector('details')?.open).toBe(true)
+    const start = [...host.querySelectorAll('label')].find((label) => label.textContent === '시작일 (선택)')!
+    expect(start.parentElement?.classList.contains('field-needs-attention')).toBe(false)
+    expect(start.parentElement?.textContent).not.toContain('나중에 작성')
+    expect(start.control?.getAttribute('aria-invalid')).toBeNull()
+    expect(host.querySelector<HTMLInputElement>('input[placeholder="YYYY-MM-DD"]')?.value).toBe('2027-01-01')
+    await act(async () => control('프로젝트 만들기', 'button').click())
+    await act(async () => control('나중에 입력하고 저장', 'button').click())
+    await check(() => expect(postCalls()).toHaveLength(1))
+    expect(JSON.parse(String(postCalls()[0]?.[1]?.body))).toMatchObject({
+      due_date: '2027-01-01', start_date: null, usage_scope: null, revision_policy: 'unspecified',
+    })
+  })
+
+  it('존재하지 않는 날짜와 필수 항목 누락은 구체적으로 표시하고 확인으로 우회하지 못한다', async () => {
+    await openForm()
+    await act(async () => {
+      input('프로젝트명', '')
+      input('최종 납기 (선택)', '20270230')
+    })
+    await act(async () => control('프로젝트 만들기', 'button').click())
+    expect(postCalls()).toHaveLength(0)
+    expect(host.textContent).not.toContain('완료하시겠습니까?')
+    expect(host.textContent).toContain('실제 날짜를 입력해 주세요')
+    expect(host.querySelectorAll('[aria-invalid="true"]').length).toBe(2)
+    expect(document.activeElement).toBe(host.querySelector('[tabindex="-1"][role="alert"]'))
+    await act(async () => input('프로젝트명', '다시 입력'))
+    expect(host.querySelectorAll('[aria-invalid="true"]').length).toBe(1)
+    await act(async () => input('최종 납기 (선택)', '20270228'))
+    expect(host.querySelectorAll('[aria-invalid="true"]').length).toBe(0)
   })
 })
 
