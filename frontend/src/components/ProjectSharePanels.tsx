@@ -494,8 +494,15 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
   )
 }
 
-// ---------------------------------------------------------------- 첨부 (결과물·증빙)
+// ---------------------------------------------------------------- 첨부 (자료·파일)
 const KIND_LABEL: Record<AttachmentKind, string> = { deliverable: '결과물', draft: '시안', evidence: '증빙', other: '기타' }
+/** 종류를 고를 때 보이는 한 줄 안내. 시안·결과물·검수가 헷갈리지 않게 각자 쓰임을 알려 준다 */
+const KIND_HINT: Record<AttachmentKind, string> = {
+  draft: '고객이 공유 페이지에서 고르고, 이미지면 핀으로 의견을 남길 수 있어요.',
+  deliverable: "고객에게 보여 주기만 해요. 승인이 필요하면 위의 '검수 요청'으로 보내 주세요.",
+  evidence: '나만 볼 수 있어요. 세금계산서·영수증 같은 기록용이에요.',
+  other: '나만 볼 수 있어요.',
+}
 const KIND_BADGE: Record<AttachmentKind, string> = {
   deliverable: 'badge badge-green',
   draft: 'badge badge-blue',
@@ -587,10 +594,10 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
       <div className="card-head">
         <div>
           <h2 id="attach-title" className="card-title">
-            결과물·증빙
+            자료·파일
           </h2>
           <p className="muted small" style={{ margin: '2px 0 0' }}>
-            결과물은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요.
+            결과물·시안은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요.
           </p>
         </div>
         {(list.data?.length ?? 0) > 0 && <span className="badge badge-gray">{list.data?.length}건</span>}
@@ -677,6 +684,9 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
             </button>
           ))}
         </div>
+        <p className="muted small" style={{ margin: 0 }}>
+          {KIND_HINT[kind]}
+        </p>
 
         <div className="form-grid">
           <div className="field">
@@ -1160,7 +1170,7 @@ export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobT
       {drafts.length === 0 ? (
         <EmptyState title="올린 시안이 없어요.">
           <p className="muted small">
-            납품·검수 탭에서 종류를 <strong>시안</strong>으로 골라 이미지를 올리면 공유 페이지의 시안 보드에 표시돼요.
+            아래 자료·파일에서 종류를 <strong>시안</strong>으로 골라 이미지를 올리면 공유 페이지의 시안 보드에 표시돼요.
           </p>
         </EmptyState>
       ) : (

@@ -143,7 +143,7 @@ describe('paired project actions', () => {
   })
   it('lets a freelancer add files, add links or choose existing files in the review request form', () => {
     const html = ownerPage('deliveries')
-    expect(html).toContain('결과물·증빙')
+    expect(html).toContain('자료·파일')
     const request = html.split('aria-label="검수 요청"')[1]?.split('</form>')[0]
     expect(request).toContain('검수에 추가할 파일')
     expect(request).toContain('링크 추가')

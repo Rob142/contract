@@ -1160,10 +1160,11 @@ export function ProjectDetailPage() {
 
       {section === 'deliveries' && (
         <div className="stack">
-          <FreelancerProjectTools id={p.id} section="deliveries" />
-          <ClientProjectView id={p.id} embedded section="deliveries" />
+          {/* 일하는 순서대로: 방향 고르기(시안·셀렉) → 완성본 검수 → 자료 */}
           <DraftBoardCard projectId={p.id} jobType={p.job_type} />
           {p.job_type === 'photography' && <SelectionCard projectId={p.id} />}
+          <FreelancerProjectTools id={p.id} section="deliveries" />
+          <ClientProjectView id={p.id} embedded section="deliveries" />
           <AttachmentsCard projectId={p.id} tasks={tasks.data ?? []} />
         </div>
       )}

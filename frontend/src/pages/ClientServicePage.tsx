@@ -802,7 +802,7 @@ export function ClientInvitePage() {
           className="btn btn-primary"
         >
           {workspace_id && project_id && isReviewInvite
-            ? '결과물·검수로 이동'
+            ? '납품·검수로 이동'
             : workspace_id ? '참여한 작업 공간으로 이동' : '내 작업 공간 보기'}
         </Link>
       </section>
