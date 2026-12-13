@@ -459,6 +459,10 @@
 .plans .dialog-foot { flex-wrap: wrap; }
 .plans .plan-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding-top: 12px; border-top: 1px solid var(--plan-line); font-size: 11px; }
 
+@media (max-width: 1024px) {
+  .plans .plan-footer { padding-inline-end: 68px; overflow-wrap: anywhere; }
+}
+
 @container subscription (max-width: 840px) {
   .plans .plan-option { padding: 13px; }
   .plans .plan-option header { flex-wrap: wrap; }
