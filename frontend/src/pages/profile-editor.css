@@ -368,6 +368,13 @@
 }
 .profile-save .alert { margin: 0; }
 
+@media (min-width: 901px) {
+  .fh-stage .app-main:has(> .profile-editor) {
+    /* 56px button + 24px inset + 16px gap, minus the centered main's outer margin. */
+    padding-inline-end: clamp(28px, calc(96px + (1220px - 100%) / 2), 96px);
+  }
+}
+
 @media (min-width: 901px) and (max-width: 1023px) {
   .profile-preview {
     top: 66px;
