@@ -438,6 +438,23 @@ it('S6-05/06 101번째 프로젝트로 카드를 만들고 저장을 연타해�
   expect(host.querySelector('dialog[open]')).toBeNull()
 })
 
+async function openProfilePanel(label: string) {
+  const panel = host.querySelector(`section[aria-label="${label}"]`)
+  const disclosure = panel?.querySelector<HTMLButtonElement>('h2 button[aria-expanded="false"]')
+  expect(disclosure).toBeTruthy()
+  await act(async () => disclosure?.click())
+}
+
+async function clickProfileButton(label: string) {
+  const target = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  expect(target?.disabled, label).toBe(false)
+  await act(async () => target?.click())
+}
+
+function profilePreview() {
+  return host.querySelector('article[aria-label="공개 프로필 고객 화면"]')
+}
+
 it('제공 업무별 범위와 가격을 추가하고 각각 저장한다', async () => {
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
   respond((url, options) => {
@@ -447,30 +464,27 @@ it('제공 업무별 범위와 가격을 추가하고 각각 저장한다', asyn
     return json({ items: [] })
   })
   await render('/client-profile', '/client-profile', <ProfileEditor />)
-  await change('#profile-service-input', '영상 편집')
-  await click('추가')
-  const scopeInputs = host.querySelectorAll<HTMLTextAreaElement>('textarea[name^="scope-"]')
-  expect(scopeInputs).toHaveLength(2)
+  await openProfilePanel('제공 업무')
+  await clickProfileButton('로고 디자인 수정')
   await change('textarea[name="scope-saved-0"]', '로고 2개')
-  const secondScope = scopeInputs[1]
-  expect(secondScope).toBeDefined()
-  await change(`textarea[name="${secondScope?.name}"]`, '영상 1편')
-  const secondPrice = host.querySelectorAll<HTMLInputElement>('input[name^="price-"]')[1]
-  await change(`input[name="${secondPrice?.name}"]`, '500000')
+  await click('업무 추가')
+  await change('input[name="name-new-0"]', '영상 편집')
+  await change('textarea[name="scope-new-0"]', '영상 1편')
+  await change('input[name="price-new-0"]', '500000')
   await change('input[name="revisions-new-0"]', '2')
   await change('input[name="days-new-0"]', '5')
-  const rename = host.querySelector<HTMLButtonElement>('button[aria-label="영상 편집 이름 수정"]')
-  await act(async () => rename?.click())
-  await change('input[aria-label="영상 편집 이름 수정"]', '숏폼 편집')
-  await click('완료')
-  expect(host.textContent).toContain('업무 세부 사항')
-  expect(secondScope?.value).toBe('영상 1편')
-  expect(secondPrice?.value).toBe('500000')
-  await change('#profile-service-input', '임시 업무')
-  await click('추가')
-  const remove = host.querySelector<HTMLButtonElement>('button[aria-label="임시 업무 삭제"]')
-  expect(remove).toBeTruthy()
-  await act(async () => remove?.click())
+  await clickProfileButton('로고 디자인 수정')
+  await clickProfileButton('영상 편집 수정')
+  await change('input[name="name-new-0"]', '숏폼 편집')
+  expect(host.querySelector<HTMLTextAreaElement>('textarea[name="scope-new-0"]')?.value).toBe('영상 1편')
+  expect(host.querySelector<HTMLInputElement>('input[name="price-new-0"]')?.value).toBe('500000')
+  await click('수정 반영')
+  await clickProfileButton('로고 디자인 수정')
+  await change('textarea[name="scope-saved-0"]', '취소할 수정')
+  await click('취소')
+  await click('업무 추가')
+  await change('input[name="name-new-1"]', '임시 업무')
+  await clickProfileButton('임시 업무 삭제')
   await click('프로필 저장')
   const body = JSON.parse(String(writes('/profile')[0]?.[1]?.body))
   expect(body.service_items).toMatchObject([
@@ -478,6 +492,157 @@ it('제공 업무별 범위와 가격을 추가하고 각각 저장한다', asyn
     { name: '숏폼 편집', scope: '영상 1편', price: '500000', revisions: 2, days: 5 },
   ])
   expect(body.services).toEqual(['로고 디자인', '숏폼 편집'])
+})
+
+it('단계를 오가며 작성한 소개와 업무를 미리보고 저장 후 다시 불러온다', async () => {
+  let persisted = { ...expert, scope: '로고 1개', price_type: 'from', price: '1800000.00' }
+  respond((url, options) => {
+    if (url.pathname.endsWith('/profile')) {
+      if (options?.method === 'PUT') persisted = { ...persisted, ...JSON.parse(String(options.body)) }
+      return json(persisted)
+    }
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  await change('input[name="headline"]', '브랜드를 만드는 디자이너')
+  await click('다음 · 업무')
+  expect(host.querySelector('nav[aria-label="프로필 편집 단계"] [aria-current="step"]')?.textContent).toBe('업무')
+  await clickProfileButton('로고 디자인 수정')
+  expect(host.querySelector<HTMLInputElement>('input[name="price-saved-0"]')?.value).toBe('1800000')
+  await change('textarea[name="scope-saved-0"]', '로고와 안내서')
+  await change('input[name="price-saved-0"]', '2400000')
+  await change('select[name="vat"]', 'included')
+  await click('다음 · 작업')
+  await click('미리보기로')
+  expect(profilePreview()?.textContent).toContain('브랜드를 만드는 디자이너')
+  expect(profilePreview()?.textContent).toContain('로고와 안내서')
+  expect(profilePreview()?.textContent).toContain('2,400,000원부터')
+  expect(profilePreview()?.textContent).toContain('부가세 포함')
+  expect(host.querySelectorAll('input[name="headline"]')).toHaveLength(1)
+  await click('프로필 저장')
+  await vi.waitFor(() => expect(host.textContent).toContain('프로필을 저장했어요.'))
+  expect(writes('/profile')).toHaveLength(1)
+  await act(async () => root.render(null))
+  qc.clear()
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  expect(host.querySelector<HTMLInputElement>('input[name="headline"]')?.value).toBe('브랜드를 만드는 디자이너')
+  expect(profilePreview()?.textContent).toContain('2,400,000원부터')
+})
+
+it('저장에 실패하면 열린 업무를 유지하고 성공 뒤 취소하면 저장된 값으로 돌아간다', async () => {
+  let attempts = 0
+  respond((url, options) => {
+    if (url.pathname.endsWith('/profile') && options?.method === 'PUT') {
+      return ++attempts === 1 ? failure(503, 'unavailable', '잠시 후 다시 시도해 주세요.') : json({})
+    }
+    if (url.pathname.endsWith('/profile')) return json({ ...expert, scope: '로고 1개' })
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  await click('업무')
+  await click('업무 추가')
+  await change('input[name="name-new-0"]', '영상 편집')
+  await change('textarea[name="scope-new-0"]', '영상 1편')
+  await click('미리보기')
+  await click('프로필 저장')
+  await vi.waitFor(() => expect(host.textContent).toContain('프로필을 저장하지 못했어요.'))
+  await click('업무')
+  expect(host.querySelector<HTMLTextAreaElement>('textarea[name="scope-new-0"]')?.value).toBe('영상 1편')
+  await click('미리보기')
+  await click('프로필 저장')
+  await vi.waitFor(() => expect(host.textContent).toContain('프로필을 저장했어요.'))
+  await click('업무')
+  expect(host.querySelector('textarea[name="scope-new-0"]')).toBeNull()
+  await clickProfileButton('영상 편집 수정')
+  await change('textarea[name="scope-new-0"]', '취소할 범위')
+  await click('취소')
+  expect(profilePreview()?.textContent).toContain('영상 1편')
+  expect(profilePreview()?.textContent).not.toContain('취소할 범위')
+})
+
+it('미리보기에서 저장할 때 빠진 업무 범위가 있는 단계와 입력란을 연다', async () => {
+  respond((url) => {
+    if (url.pathname.endsWith('/profile')) return json({ ...expert, scope: '' })
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  await click('미리보기')
+  await click('프로필 저장')
+  const scope = host.querySelector('textarea[name="scope-saved-0"]')
+  expect(scope).toBeTruthy()
+  expect(document.activeElement).toBe(scope)
+  expect(scope?.getAttribute('aria-invalid')).toBe('true')
+  expect(host.querySelector('nav[aria-label="프로필 편집 단계"] [aria-current="step"]')?.textContent).toBe('업무')
+  expect(host.querySelector('section[aria-label="제공 업무"] [role="alert"]')?.textContent).toContain('범위')
+  expect(writes('/profile')).toHaveLength(0)
+})
+
+it.each([
+  { status: 409, code: 'public_portfolio_required', message: '사진 5장 이상이 있는 전체 공개 카드가 필요합니다.', focused: 'published' },
+  { status: 503, code: 'unavailable', message: '프로필을 저장하지 못했어요.', focused: 'save-error' },
+])('저장 오류 $code가 돌아오면 미리보기에서 다시 시도할 수 있다', async ({ status, code, message, focused }) => {
+  const saving = deferredResponse()
+  let attempts = 0
+  respond((url, options) => {
+    if (url.pathname.endsWith('/profile') && options?.method === 'PUT') {
+      return ++attempts === 1 ? saving.response : json({})
+    }
+    if (url.pathname.endsWith('/profile')) return json({ ...expert, scope: '로고 1개' })
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  expect(host.textContent).toContain('전문가 찾기 공개 조건 미충족')
+  await click('미리보기')
+  const publication = host.querySelector<HTMLInputElement>('input[name="published"]')
+  await act(async () => publication?.click())
+  await click('프로필 저장')
+  await click('이전 · 작업')
+  await saving.finish(failure(status, code, message))
+  const form = host.querySelector('form[aria-label="공개 프로필 저장"]')
+  expect(form?.querySelector('[role="alert"]')?.textContent).toContain(message)
+  expect(document.activeElement?.id).toMatch(new RegExp(`-${focused}$`))
+  await act(async () => publication?.click())
+  await click('프로필 저장')
+  await vi.waitFor(() => expect(form?.textContent).toContain('프로필을 저장했어요.'))
+  expect(writes('/profile').map(([, request]) => JSON.parse(String(request?.body)).published)).toEqual([true, false])
+})
+
+it('미리보기는 공개된 검증 카드와 허락받은 작업만 보여준다', async () => {
+  const assets = Array.from({ length: 5 }, (_, index) => ({ attachment_id: `photo-${index}`, is_photo: true }))
+  const card = { id: 'public-card', title: '전체 공개 카드', status: 'ready', visibility: 'public', share_slug: 'public-card', assets }
+  const work = {
+    title: '허락받은 외부 작업', description: '결과물', contribution: '개발',
+    url: 'https://example.com/work', image_url: 'javascript:alert(1)', assets_consent: true,
+    client_name: '미허락 고객 이름', feedback: '미허락 피드백', client_name_consent: false, feedback_consent: false,
+  }
+  respond((url) => {
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    if (url.pathname.endsWith('/profile')) return json({ ...expert, portfolio: [
+      work,
+      { ...work, title: '권한 없는 작업', assets_consent: false },
+      { ...work, title: '위험한 주소 작업', url: 'javascript:alert(1)' },
+    ] })
+    return json({ items: [
+      card,
+      { ...card, id: 'private', title: '비공개 카드', visibility: 'private' },
+      { ...card, id: 'link-only', title: '링크 공개 카드', visibility: 'link' },
+      { ...card, id: 'incomplete', title: '사진 부족 카드', assets: assets.slice(0, 4) },
+    ] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  const preview = profilePreview()
+  expect(host.textContent).toContain('전문가 찾기 공개 조건 충족')
+  expect(preview?.textContent).toContain('전체 공개 카드')
+  expect(preview?.textContent).toContain('허락받은 외부 작업')
+  for (const text of ['비공개 카드', '링크 공개 카드', '사진 부족 카드', '권한 없는 작업', '위험한 주소 작업', '미허락 고객 이름', '미허락 피드백']) {
+    expect(preview?.textContent).not.toContain(text)
+  }
+  expect(preview?.querySelector('a[href="https://example.com/work"]')?.getAttribute('rel')).toBe('noopener noreferrer')
+  expect(preview?.querySelector('[src^="javascript"], [href^="javascript"]')).toBeNull()
 })
 
 it.each([
@@ -777,6 +942,8 @@ it('S6-07 외부 작업은 제한을 확인하고 목록에 넣은 뒤 편집할
     return json({ items: [] })
   })
   await render('/client-profile', '/client-profile', <ProfileEditor />)
+  await openProfilePanel('외부 작업')
+  await click('작업 추가')
   const workForm = 'form[aria-label="작업 추가"]'
   await change(`${workForm} input[name=title]`, '가'.repeat(101))
   await change(`${workForm} textarea[name=description]`, '작업 설명')
@@ -796,7 +963,7 @@ it('S6-07 외부 작업은 제한을 확인하고 목록에 넣은 뒤 편집할
   expect(host.querySelector<HTMLInputElement>(`${form} input[name=assets_consent]`)?.checked).toBe(true)
   await change(`${form} input[name=title]`, '바꾼 작업')
   await click('목록에 수정 반영')
-  expect(host.querySelector('.cs-member h3')?.textContent).toBe('바꾼 작업')
+  expect(host.querySelector('section[aria-label="외부 작업"] li strong')?.textContent).toBe('바꾼 작업')
 })
 
 it('URL.parse가 없는 브라우저에서 외부 작업 주소를 검증하고 추가한다', async () => {
@@ -808,23 +975,76 @@ it('URL.parse가 없는 브라우저에서 외부 작업 주소를 검증하고 
     return json({ items: [] })
   })
   await render('/client-profile', '/client-profile', <ProfileEditor />)
+  await openProfilePanel('외부 작업')
+  await click('작업 추가')
   const form = 'form[aria-label="작업 추가"]'
   await change(`${form} input[name=title]`, '외부 작업')
   await change(`${form} textarea[name=description]`, '작업 설명')
   await change(`${form} textarea[name=contribution]`, '맡은 역할')
   await change(`${form} input[name=url]`, 'ftp://example.com')
-  await act(async () => host.querySelector<HTMLInputElement>(`${form} input[name=assets_consent]`)?.click())
-  await click('목록에 추가')
-  expect(host.querySelector(`${form} [role=alert]`)?.textContent).toContain('주소를 확인해 주세요.')
-  expect(host.querySelector('.cs-member h3')).toBeNull()
+  async function expectFieldError(name: string, message: string) {
+    await click('목록에 추가')
+    const field = host.querySelector(`${form} [name=${name}]`)
+    const error = host.querySelector(`${form} [role=alert]`)
+    expect(error?.textContent).toContain(message)
+    expect(document.activeElement).toBe(field)
+    expect(field?.getAttribute('aria-invalid')).toBe('true')
+    expect(field?.getAttribute('aria-describedby')).toBe(error?.id)
+    expect(host.querySelector('section[aria-label="외부 작업"] li strong')).toBeNull()
+  }
+  await expectFieldError('url', '작업 주소를 확인해 주세요.')
   await change(`${form} input[name=url]`, 'https://example.com')
   await change(`${form} input[name=image_url]`, 'ftp://example.com/photo.png')
-  await click('목록에 추가')
-  expect(host.querySelector(`${form} [role=alert]`)?.textContent).toContain('주소를 확인해 주세요.')
-  expect(host.querySelector('.cs-member h3')).toBeNull()
+  await expectFieldError('image_url', '이미지 주소를 확인해 주세요.')
   await change(`${form} input[name=image_url]`, 'https://example.com/photo.png')
+  await change(`${form} input[name=client_name]`, '고객')
+  await change(`${form} textarea[name=feedback]`, '피드백')
+  for (const [name, message] of [
+    ['assets_consent', '작업물 공개 권한'],
+    ['client_name_consent', '고객 이름 공개 동의'],
+    ['feedback_consent', '피드백 공개 동의'],
+  ] as const) {
+    await expectFieldError(name, message)
+    await act(async () => host.querySelector<HTMLInputElement>(`${form} input[name=${name}]`)?.click())
+  }
   await click('목록에 추가')
-  expect(host.querySelector('.cs-member h3')?.textContent).toBe('외부 작업')
+  expect(host.querySelector('section[aria-label="외부 작업"] li strong')?.textContent).toBe('외부 작업')
+})
+
+it('작업 단계의 미완성 입력을 보존하고 추가·제거를 프로필 저장에 반영한다', async () => {
+  respond((url) => {
+    if (url.pathname.endsWith('/profile')) return json({ ...expert, scope: '로고 1개' })
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  await click('작업')
+  await click('작업 추가')
+  const form = 'form[aria-label="작업 추가"]'
+  await change(`${form} input[name=title]`, '새 대표작')
+  await click('미리보기로')
+  await click('프로필 저장')
+  expect(writes('/profile')).toHaveLength(0)
+  expect(host.querySelector('nav[aria-label="프로필 편집 단계"] [aria-current="step"]')?.textContent).toBe('작업')
+  expect(host.querySelector<HTMLInputElement>(`${form} input[name=title]`)?.value).toBe('새 대표작')
+  await change(`${form} textarea[name=description]`, '고객 작업 설명')
+  await change(`${form} textarea[name=contribution]`, '담당 범위')
+  await change(`${form} input[name=url]`, 'https://example.com/work')
+  await act(async () => host.querySelector<HTMLInputElement>(`${form} input[name=assets_consent]`)?.click())
+  await click('목록에 추가')
+  expect(profilePreview()?.textContent).toContain('새 대표작')
+  await click('미리보기로')
+  await click('프로필 저장')
+  await vi.waitFor(() => expect(host.textContent).toContain('프로필을 저장했어요.'))
+  expect(JSON.parse(String(writes('/profile')[0]?.[1]?.body)).portfolio).toMatchObject([
+    { title: '새 대표작', assets_consent: true, url: 'https://example.com/work' },
+  ])
+  await click('이전 · 작업')
+  await clickProfileButton('새 대표작 프로필에서 제거')
+  expect(profilePreview()?.textContent).not.toContain('새 대표작')
+  await click('미리보기로')
+  await click('프로필 저장')
+  expect(JSON.parse(String(writes('/profile')[1]?.[1]?.body)).portfolio).toEqual([])
 })
 
 it('S7-QA-02 작업 공간을 바꾸면 이전 초대 링크와 양식이 사라진다', async () => {
