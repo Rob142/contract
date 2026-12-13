@@ -274,6 +274,10 @@ export function ProjectsPage() {
         </Button>
       </div>
 
+      {counts && counts.active >= 5 && <p className="small" role="status">
+        진행 중 {counts.active}개 · 무료 요금제 기준은 5개예요. 현재는 계속 등록할 수 있어요.{' '}
+        <Link to="/plans?view=compare" className="link-strong">요금제 비교</Link>
+      </p>}
       {/* Corbel Mono 4 KPI Bento */}
       <div className="@container">
         <section aria-label="프로젝트 요약" className="grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4">

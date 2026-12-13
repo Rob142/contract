@@ -150,6 +150,45 @@ export interface paths {
         patch: operations["update_me_api_v1_users_me_patch"];
         trace?: never;
     };
+    "/api/v1/users/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Avatar */
+        get: operations["read_avatar_api_v1_users_me_avatar_get"];
+        /** Update Avatar */
+        put: operations["update_avatar_api_v1_users_me_avatar_put"];
+        post?: never;
+        /** Delete Avatar */
+        delete: operations["delete_avatar_api_v1_users_me_avatar_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/plan-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plan Usage
+         * @description 요금제 화면에 보여 줄 실제 사용량. 남의 작업공간·다른 사람 파일은 세지 않는다.
+         */
+        get: operations["plan_usage_api_v1_users_me_plan_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/resident-number": {
         parameters: {
             query?: never;
@@ -3985,6 +4024,11 @@ export interface components {
              */
             from_contract: boolean;
         };
+        /** Body_update_avatar_api_v1_users_me_avatar_put */
+        Body_update_avatar_api_v1_users_me_avatar_put: {
+            /** File */
+            file: string;
+        };
         /** Body_upload_contract_api_v1_contracts_post */
         Body_upload_contract_api_v1_contracts_post: {
             /** File */
@@ -5375,6 +5419,8 @@ export interface components {
             task_id?: string | null;
             /** Invoice Id */
             invoice_id?: string | null;
+            /** Memo */
+            memo?: string | null;
         };
         /** LlmModelCreate */
         LlmModelCreate: {
@@ -6281,6 +6327,8 @@ export interface components {
             job_type: "dev" | "design" | "video" | "marketing" | "writing" | "translation" | "education" | "consulting" | "photography" | "other";
             /** Services */
             services: string[];
+            /** Service Items */
+            service_items?: components["schemas"]["ProfileService"][] | null;
             /** Scope */
             scope: string;
             /** Price */
@@ -6320,6 +6368,19 @@ export interface components {
             rights: string;
             /** Portfolio */
             portfolio?: components["schemas"]["PortfolioWork"][];
+        };
+        /** ProfileService */
+        ProfileService: {
+            /** Name */
+            name: string;
+            /** Scope */
+            scope: string;
+            /** Price */
+            price?: number | string | null;
+            /** Revisions */
+            revisions?: number | null;
+            /** Days */
+            days?: number | null;
         };
         /** ProjectCounts */
         ProjectCounts: {
@@ -8318,6 +8379,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_avatar_api_v1_users_me_avatar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    update_avatar_api_v1_users_me_avatar_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_update_avatar_api_v1_users_me_avatar_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_avatar_api_v1_users_me_avatar_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    plan_usage_api_v1_users_me_plan_usage_get: {
+        parameters: {
+            query?: {
+                workspace?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

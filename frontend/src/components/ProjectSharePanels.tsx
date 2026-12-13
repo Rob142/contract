@@ -494,8 +494,17 @@ export function RevisionCard({ projectId, included }: { projectId: string; inclu
   )
 }
 
-// ---------------------------------------------------------------- 첨부 (결과물·증빙)
+// ---------------------------------------------------------------- 첨부 (자료·파일)
 const KIND_LABEL: Record<AttachmentKind, string> = { deliverable: '결과물', draft: '시안', evidence: '증빙', other: '기타' }
+/** 시안 보드를 쓰는 직군. 이 직군에서는 시안을 보드에서 올리고, 자료·파일에서는 시안 종류를 빼서 올리는 곳을 하나로 둔다 */
+const DRAFT_BOARD_JOB_TYPES: ReadonlySet<string> = new Set(['design', 'photography'])
+/** 종류를 고를 때 보이는 한 줄 안내. 시안·결과물·검수가 헷갈리지 않게 각자 쓰임을 알려 준다 */
+const KIND_HINT: Record<AttachmentKind, string> = {
+  draft: '고객이 공유 페이지에서 고르고, 이미지면 핀으로 의견을 남길 수 있어요.',
+  deliverable: "고객에게 보여 주기만 해요. 승인이 필요하면 위의 '검수 요청'으로 보내 주세요.",
+  evidence: '나만 볼 수 있어요. 세금계산서·영수증 같은 기록용이에요.',
+  other: '나만 볼 수 있어요.',
+}
 const KIND_BADGE: Record<AttachmentKind, string> = {
   deliverable: 'badge badge-green',
   draft: 'badge badge-blue',
@@ -510,24 +519,47 @@ const DOC_TYPES = [
   ['other', '기타'],
 ] as const
 
-export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks: Task[] }) {
-  const list = useAttachments(projectId)
+/**
+ * 자료 올리기 폼. 자료·파일과 시안 보드가 제목·단계·캡션·파일·링크를 같은 방식으로 받는다.
+ * 파일은 예전처럼 고르는 즉시 올리고, 실패하면 제목·단계·캡션 입력을 그대로 남겨 바로 고칠 수 있다.
+ * 성공했을 때만 입력을 비운다.
+ */
+export function AttachmentUploadForm({
+  projectId,
+  kind,
+  tasks,
+  idPrefix,
+  titlePlaceholder = '예: 1차 시안 PDF, 세금계산서',
+  captionLabel = '사진 설명(캡션)',
+  fileLabel = '+ 파일 선택해서 올리기',
+  fileHint = 'PDF, 이미지, 문서, 압축 파일 등 · 파일은 고르면 바로 올라가고, 외부 링크도 붙여넣을 수 있어요',
+  onUploaded,
+}: {
+  projectId: string
+  kind: AttachmentKind
+  tasks: Task[]
+  idPrefix: string
+  titlePlaceholder?: string
+  captionLabel?: string
+  fileLabel?: string
+  fileHint?: string
+  onUploaded?: () => void
+}) {
   const actions = useAttachmentActions(projectId)
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [kind, setKind] = useState<AttachmentKind>('deliverable')
+  const [title, setTitle] = useState('')
   const [taskId, setTaskId] = useState('')
   const [docType, setDocType] = useState('')
   const [issuedOn, setIssuedOn] = useState('')
   const [amount, setAmount] = useState('')
-  const [title, setTitle] = useState('')
   const [url, setUrl] = useState('')
   const [memo, setMemo] = useState('')
-  const hasPhotoCaption = kind === 'deliverable' || kind === 'draft'
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
-
   const [linkError, setLinkError] = useState<string | null>(null)
-  const error = linkError ?? errorText(actions.addFile.error ?? actions.addLink.error ?? actions.remove.error)
-  // 올린 뒤에는 단계·증빙 정보를 비운다. 다음 자료에 이전 단계가 따라붙지 않게 한다 (종류는 유지)
+  // 결과물·시안은 캡션과 함께 공유 페이지에 보인다
+  const hasPhotoCaption = kind === 'deliverable' || kind === 'draft'
+  const pending = actions.addFile.isPending || actions.addLink.isPending
+  const error = linkError ?? errorText(actions.addFile.error ?? actions.addLink.error)
+
+  // 올린 뒤에만 비운다. 실패하면 제목·단계·캡션을 그대로 두어 다시 고칠 수 있게 한다 (종류는 유지)
   const resetForm = () => {
     setTitle('')
     setUrl('')
@@ -544,12 +576,10 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
     setLinkError(null)
     actions.addFile.reset()
     actions.addLink.reset()
-    actions.remove.reset()
   }
 
-  const onFile = () => {
-    const file = fileRef.current?.files?.[0]
-    if (!file) return
+  // 파일은 고르는 즉시 올린다. 고른 순간의 종류·제목·단계·캡션을 그대로 담아 보낸다
+  const uploadFile = (file: File) => {
     clearErrors()
     const form = new FormData()
     form.append('file', file)
@@ -563,9 +593,9 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
       if (amount) form.append('amount', amount)
     }
     actions.addFile.mutate(form, {
-      onSuccess: resetForm,
-      onSettled: () => {
-        if (fileRef.current) fileRef.current.value = '' // 같은 파일을 다시 고를 수 있게
+      onSuccess: () => {
+        resetForm()
+        onUploaded?.()
       },
     })
   }
@@ -577,33 +607,165 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
       return
     }
     actions.addLink.mutate(
-      { title: title.trim() || url.trim(), url: url.trim(), kind, task_id: taskId || null },
-      { onSuccess: resetForm },
+      {
+        title: title.trim() || url.trim(),
+        url: url.trim(),
+        kind,
+        task_id: taskId || null,
+        // 링크로 올려도 캡션을 함께 보낸다. 비어 있을 때는 보내지 않는다
+        ...(hasPhotoCaption && memo.trim() ? { memo: memo.trim() } : {}),
+      },
+      {
+        onSuccess: () => {
+          resetForm()
+          onUploaded?.()
+        },
+      },
     )
   }
+
+  return (
+    <form className="attach-panel" onSubmit={onLink}>
+      <div className="form-grid">
+        <div className="field">
+          <label className="field-label" htmlFor={`${idPrefix}-title-input`}>
+            제목 (선택)
+          </label>
+          <input
+            id={`${idPrefix}-title-input`}
+            className="input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={titlePlaceholder}
+            maxLength={200}
+          />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor={`${idPrefix}-task-select`}>
+            연결할 단계 (선택)
+          </label>
+          <CustomSelect id={`${idPrefix}-task-select`} triggerClassName="input" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+            <option value="">단계 선택 안 함</option>
+            {tasks.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </CustomSelect>
+        </div>
+        {kind === 'evidence' && (
+          <>
+            <div className="field">
+              <label className="field-label" htmlFor={`${idPrefix}-doctype`}>
+                증빙 종류
+              </label>
+              <CustomSelect id={`${idPrefix}-doctype`} triggerClassName="input" value={docType} onChange={(e) => setDocType(e.target.value)}>
+                <option value="">선택 안 함</option>
+                {DOC_TYPES.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </CustomSelect>
+            </div>
+            <TextField label="발행일" type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} />
+            <div className="field span-2">
+              <label className="field-label" htmlFor={`${idPrefix}-amount`}>
+                금액 (원)
+              </label>
+              <input
+                id={`${idPrefix}-amount`}
+                className="input"
+                inputMode="numeric"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
+                placeholder="예: 1500000"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {hasPhotoCaption && (
+        <label className="field">
+          <span className="field-label">{captionLabel}</span>
+          <input id={`${idPrefix}-memo`} className="input" value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={300} />
+        </label>
+      )}
+      <div className="attach-upload-row">
+        <input
+          type="file"
+          className="visually-hidden"
+          id={`${idPrefix}-file`}
+          disabled={pending}
+          onChange={(e) => {
+            const picked = e.currentTarget.files?.[0]
+            e.currentTarget.value = '' // 같은 파일을 다시 고를 수 있게
+            if (picked) uploadFile(picked)
+          }}
+        />
+        <label htmlFor={`${idPrefix}-file`} className="attach-dropzone" aria-disabled={pending}>
+          <strong>{actions.addFile.isPending ? '올리는 중…' : fileLabel}</strong>
+          <span className="muted small">{fileHint}</span>
+        </label>
+        <div className="inline-add" style={{ flex: 1 }}>
+          <input
+            className="input"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="또는 https:// 외부 링크 붙여넣기"
+            aria-label="링크"
+          />
+          <button type="submit" className="btn btn-secondary" disabled={!url.trim() || pending}>
+            링크 추가
+          </button>
+        </div>
+      </div>
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  )
+}
+
+export function AttachmentsCard({ projectId, tasks, jobType }: { projectId: string; tasks: Task[]; jobType?: string }) {
+  const list = useAttachments(projectId)
+  const actions = useAttachmentActions(projectId)
+  const [pickedKind, setKind] = useState<AttachmentKind>('deliverable')
+  // 시안 보드가 보이면 시안은 위의 시안 보드에서 올리고 관리한다
+  const draftsOnBoard = DRAFT_BOARD_JOB_TYPES.has(jobType ?? '') || (list.data ?? []).some((a) => a.kind === 'draft')
+  const kind: AttachmentKind = draftsOnBoard && pickedKind === 'draft' ? 'deliverable' : pickedKind
+  const kinds = (['deliverable', 'draft', 'evidence', 'other'] as const).filter((k) => !(draftsOnBoard && k === 'draft'))
+  const files = (list.data ?? []).filter((a) => !(draftsOnBoard && a.kind === 'draft'))
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const error = errorText(actions.remove.error)
 
   return (
     <section className="card" aria-labelledby="attach-title">
       <div className="card-head">
         <div>
           <h2 id="attach-title" className="card-title">
-            결과물·증빙
+            자료·파일
           </h2>
           <p className="muted small" style={{ margin: '2px 0 0' }}>
-            결과물은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요.
+            {draftsOnBoard
+              ? '결과물은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요. 시안은 위의 시안 보드에서 올려요.'
+              : '결과물·시안은 클라이언트 공유 페이지에 공개되고, 증빙·기타는 나만 볼 수 있어요.'}
           </p>
         </div>
-        {(list.data?.length ?? 0) > 0 && <span className="badge badge-gray">{list.data?.length}건</span>}
+        {files.length > 0 && <span className="badge badge-gray">{files.length}건</span>}
       </div>
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
         <LoadError error={list.error} onRetry={() => void list.refetch()} />
-      ) : (list.data ?? []).length === 0 ? (
+      ) : files.length === 0 ? (
         <EmptyState title="올린 자료가 없어요." />
       ) : (
         <ul className="attach-list">
-          {(list.data ?? []).map((a) => {
+          {files.map((a) => {
             const fileUrl = `/api/v1/attachments/${a.id}/file`
             return (
               <li key={a.id} className="attach-item">
@@ -640,7 +802,7 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
                         className="btn btn-danger-text btn-sm"
                         disabled={actions.remove.isPending}
                         onClick={() => {
-                          clearErrors()
+                          actions.remove.reset()
                           actions.remove.mutate(a.id, { onSettled: () => setConfirmDelete(null) })
                         }}
                       >
@@ -662,9 +824,9 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
         </ul>
       )}
 
-      <form className="attach-panel" onSubmit={onLink}>
+      <div className="stack-sm">
         <div className="period-segmented" role="tablist" aria-label="자료 종류">
-          {(['deliverable', 'draft', 'evidence', 'other'] as const).map((k) => (
+          {kinds.map((k) => (
             <button
               key={k}
               type="button"
@@ -677,100 +839,12 @@ export function AttachmentsCard({ projectId, tasks }: { projectId: string; tasks
             </button>
           ))}
         </div>
+        <p className="muted small" style={{ margin: 0 }}>
+          {KIND_HINT[kind]}
+        </p>
+      </div>
 
-        <div className="form-grid">
-          <div className="field">
-            <label className="field-label" htmlFor="attach-title-input">
-              제목 (선택)
-            </label>
-            <input
-              id="attach-title-input"
-              className="input"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="예: 1차 시안 PDF, 세금계산서"
-              maxLength={200}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="attach-task-select">
-              연결할 단계 (선택)
-            </label>
-            <CustomSelect id="attach-task-select" triggerClassName="input" value={taskId} onChange={(e) => setTaskId(e.target.value)}>
-              <option value="">단계 선택 안 함</option>
-              {tasks.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
-                </option>
-              ))}
-            </CustomSelect>
-          </div>
-          {kind === 'evidence' && (
-            <>
-              <div className="field">
-                <label className="field-label" htmlFor="attach-doctype">
-                  증빙 종류
-                </label>
-                <CustomSelect id="attach-doctype" triggerClassName="input" value={docType} onChange={(e) => setDocType(e.target.value)}>
-                  <option value="">선택 안 함</option>
-                  {DOC_TYPES.map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
-                </CustomSelect>
-              </div>
-              <TextField label="발행일" type="date" value={issuedOn} onChange={(e) => setIssuedOn(e.target.value)} />
-              <div className="field span-2">
-                <label className="field-label" htmlFor="attach-amount">
-                  금액 (원)
-                </label>
-                <input
-                  id="attach-amount"
-                  className="input"
-                  inputMode="numeric"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
-                  placeholder="예: 1500000"
-                />
-              </div>
-            </>
-          )}
-        </div>
-
-        {hasPhotoCaption && (
-          <label className="field">
-            <span className="field-label">사진 설명(캡션)</span>
-            <input className="input" value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={300} />
-          </label>
-        )}
-        <div className="attach-upload-row">
-          <input
-            ref={fileRef}
-            type="file"
-            className="visually-hidden"
-            id="attach-file"
-            disabled={actions.addFile.isPending}
-            onChange={onFile}
-          />
-          <label htmlFor="attach-file" className="attach-dropzone" aria-disabled={actions.addFile.isPending}>
-            <strong>{actions.addFile.isPending ? '파일 올리는 중…' : '+ 파일 선택해서 올리기'}</strong>
-            <span className="muted small">PDF, 이미지, 문서, 압축 파일 등</span>
-          </label>
-          <div className="inline-add" style={{ flex: 1 }}>
-            <input
-              className="input"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="또는 https:// 외부 링크 붙여넣기"
-              aria-label="링크"
-            />
-            <button type="submit" className="btn btn-secondary" disabled={!url.trim() || actions.addLink.isPending}>
-              링크 추가
-            </button>
-          </div>
-        </div>
-      </form>
+      <AttachmentUploadForm projectId={projectId} kind={kind} tasks={tasks} idPrefix="attach" />
       {error && (
         <p className="field-error" role="alert">
           {error}
@@ -1122,10 +1196,18 @@ export function SelectionCard({ projectId }: { projectId: string }) {
 }
 
 // ---------------------------------------------------------------- 시안 보드·핀 피드백
-export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobType: string }) {
+export function DraftBoardCard({ projectId, jobType, tasks = [] }: { projectId: string; jobType: string; tasks?: Task[] }) {
   const board = useDraftBoard(projectId)
   const pinActions = usePinActions(projectId)
+  const fileActions = useAttachmentActions(projectId)
+  // 시안의 설명(캡션)·단계는 첨부 목록에서 가져온다. 시안 보드 응답에는 캡션이 실리지 않는다
+  // (아래 자료·파일 카드와 같은 목록 요청을 함께 써서 요청을 두 번 보내지 않는다)
+  const details = useAttachments(projectId)
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [active, setActive] = useState<string | null>(null)
+  const detailOf = (id: string) => (details.data ?? []).find((a) => a.id === id)
+  const stageOf = (taskId: string | null) => (taskId ? tasks.find((t) => t.id === taskId)?.title : undefined)
+  const fileError = errorText(fileActions.remove.error)
 
   if (board.isPending) return <Loading />
   if (board.isError) {
@@ -1140,8 +1222,8 @@ export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobT
   }
   const { drafts, choice } = board.data
   const history = board.data.history ?? []
-  // 디자인이 아닌 직군은 시안을 올렸을 때만 보여 준다
-  if (drafts.length === 0 && jobType !== 'design') return null
+  // 디자인·사진은 빈 보드에서도 바로 올릴 수 있게 보여 주고, 다른 직군은 시안을 올렸을 때만 보여 준다
+  if (drafts.length === 0 && !DRAFT_BOARD_JOB_TYPES.has(jobType)) return null
 
   return (
     <section className="card stack-sm" aria-labelledby="drafts-title">
@@ -1149,24 +1231,48 @@ export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobT
         <h2 id="drafts-title" className="card-title">
           시안 보드
         </h2>
-        {choice && <span className="badge badge-green">선택: {choice.draft_title}</span>}
+        {choice && (
+          <span className={choice.attachment_id ? 'badge badge-green' : 'badge badge-gray'}>
+            선택: {choice.draft_title}
+            {choice.attachment_id ? '' : ' · 삭제된 시안'}
+          </span>
+        )}
       </div>
       {choice && (
         <p className="muted small">
           {choice.chooser_name}님이 {stamp(choice.created_at)}에 <strong>{choice.draft_title}</strong>(으)로 진행을 선택했어요.
           {choice.note && ` 메모: ${choice.note}`} 이후 방향을 크게 바꾸는 요청은 범위 밖 작업으로 추가 견적을 안내할 수 있어요.
+          {!choice.attachment_id && ' 시안 파일은 지워졌지만 선택한 제목과 기록은 남아 있어요.'}
+        </p>
+      )}
+      <AttachmentUploadForm
+        projectId={projectId}
+        kind="draft"
+        tasks={tasks}
+        idPrefix="draft"
+        titlePlaceholder="시안 이름 (선택, 예: A안 블루)"
+        captionLabel="파일 설명(캡션)"
+        fileLabel="+ 시안 올리기"
+        fileHint="위의 설명·단계와 함께 파일이나 링크로 바로 올라가요 · 이미지·PDF·PSD·AI·ZIP 등"
+      />
+      {fileError && (
+        <p className="field-error" role="alert">
+          {fileError}
         </p>
       )}
       {drafts.length === 0 ? (
         <EmptyState title="올린 시안이 없어요.">
           <p className="muted small">
-            납품·검수 탭에서 종류를 <strong>시안</strong>으로 골라 이미지를 올리면 공유 페이지의 시안 보드에 표시돼요.
+            시안 이미지나 파일을 올리면 고객이 공유 페이지에서 고르고, 이미지 위에 핀으로 의견을 남길 수 있어요. 피그마·드라이브 같은
+            외부 링크도 붙여넣어 올릴 수 있어요.
           </p>
         </EmptyState>
       ) : (
         <ul className="draft-grid">
           {drafts.map((d) => {
             const open = d.pins.filter((p) => !p.resolved_at).length
+            const stage = stageOf(d.task_id)
+            const caption = detailOf(d.id)?.memo
             return (
               <li key={d.id} className={choice?.attachment_id === d.id ? 'draft-card is-chosen' : 'draft-card'}>
                 {d.is_image ? (
@@ -1184,13 +1290,40 @@ export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobT
                 )}
                 <div className="draft-meta">
                   <strong>{d.title}</strong>
+                  {stage && <span className="muted small">{stage}</span>}
                   {choice?.attachment_id === d.id && <span className="badge badge-green">선택됨</span>}
                   {d.pins.length > 0 && (
                     <span className={open > 0 ? 'badge badge-amber' : 'badge badge-gray'}>
                       {open > 0 ? `핀 ${open}개 남음` : '핀 모두 반영'}
                     </span>
                   )}
+                  {confirmDelete === d.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-danger-text btn-sm"
+                        disabled={fileActions.remove.isPending}
+                        onClick={() => {
+                          fileActions.remove.reset()
+                          fileActions.remove.mutate(d.id, { onSettled: () => setConfirmDelete(null) })
+                        }}
+                      >
+                        정말 삭제
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmDelete(null)}>
+                        취소
+                      </button>
+                    </>
+                  ) : d.pins.length > 0 ? (
+                    // 핀 의견이 달린 시안을 지우면 고객이 남긴 의견도 함께 사라진다. 삭제 대신 이유를 알려 준다
+                    <span className="muted small">고객 핀 의견 {d.pins.length}개가 있어 삭제할 수 없어요</span>
+                  ) : (
+                    <button type="button" className="link-button small" onClick={() => setConfirmDelete(d.id)}>
+                      삭제
+                    </button>
+                  )}
                 </div>
+                {caption && <p className="muted small">{caption}</p>}
                 {d.pins.length > 0 && (
                   <ol className="pin-list">
                     {d.pins.map((p) => (
@@ -1227,6 +1360,12 @@ export function DraftBoardCard({ projectId, jobType }: { projectId: string; jobT
             {history.map((h) => (
               <li key={h.id} className="small">
                 {h.draft_title} · {h.chooser_name} · {stamp(h.created_at)}
+                {h.attachment_id === null && (
+                  <>
+                    {' '}
+                    <span className="badge badge-gray">삭제됨</span>
+                  </>
+                )}
               </li>
             ))}
           </ul>

@@ -220,7 +220,7 @@ describe('프로젝트 검수 참여 초대 발급·관리', () => {
 })
 
 describe('프로젝트 검수 참여 초대 수락', () => {
-  it.each([true, false])('공간 선택 없이 표시된 권한으로 수락하고 결과물·검수로 이동한다 (can_review=%s)', async (canReview) => {
+  it.each([true, false])('공간 선택 없이 표시된 권한으로 수락하고 납품·검수로 이동한다 (can_review=%s)', async (canReview) => {
     fetchMock.mockImplementation(async (url) => {
       if (url === previewPath) return Response.json(pending(canReview))
       if (url === acceptPath) return Response.json({
@@ -244,7 +244,7 @@ describe('프로젝트 검수 참여 초대 수락', () => {
     }))
   })
 
-  it('수락 후 이동이 실행되지 않으면 영수증의 결과물·검수 링크를 표시한다', async () => {
+  it('수락 후 이동이 실행되지 않으면 영수증의 납품·검수 링크를 표시한다', async () => {
     fetchMock.mockResolvedValueOnce(Response.json(pending(true))).mockResolvedValueOnce(Response.json({
       workspace_id: 'workspace', project_id: 'project', invite_kind: 'project_review',
     }))
@@ -269,7 +269,7 @@ describe('프로젝트 검수 참여 초대 수락', () => {
     expect(host.querySelector('form')).toBeNull()
   })
 
-  it('이미 수락한 검수 초대는 서버가 확인한 결과물·검수 링크를 표시한다', async () => {
+  it('이미 수락한 검수 초대는 서버가 확인한 납품·검수 링크를 표시한다', async () => {
     fetchMock.mockResolvedValue(Response.json(receipt))
     await render(invitePath, <ClientInvitePage />)
     await check(() => expect(host.textContent).toContain('이미 수락한 초대입니다'))

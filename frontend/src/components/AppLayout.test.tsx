@@ -374,16 +374,38 @@ describe('공통 셸 메뉴와 이동', () => {
     await press('ArrowDown')
     expect(document.activeElement).toBe(items[1])
     await press('End')
-    expect(document.activeElement).toBe(items[2])
+    expect(document.activeElement).toBe(items.at(-1))
     await press('ArrowDown')
     expect(document.activeElement).toBe(items[0])
     await press('ArrowUp')
-    expect(document.activeElement).toBe(items[2])
+    expect(document.activeElement).toBe(items.at(-1))
     await press('Home')
     expect(document.activeElement).toBe(items[0])
     await press('Escape')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it.each([
+    ['/dashboard', 'Free 체험', '/plans'],
+    ['/client/experts?workspace=ws-1', 'Client Free 체험', '/plans?workspace=ws-1'],
+  ])('첫 방문 %s에서 모바일 프로필 메뉴에 기본 체험 플랜과 요금제 링크를 제공한다', async (path, plan, destination) => {
+    await render(path)
+    const trigger = get('.fh-mobile-avatar-btn')
+    expect(trigger.getAttribute('aria-label')).toContain(plan)
+    await click(trigger)
+    const link = get<HTMLAnchorElement>('[role="menu"][aria-label="프로필 및 설정"] a[href^="/plans"]')
+    expect(link.textContent).toContain(plan)
+    expect(link.getAttribute('href')).toBe(destination)
+    await press('ArrowDown')
+    await press('ArrowDown')
+    expect(document.activeElement).toBe(link)
+    await press('Escape')
+    expect(document.activeElement).toBe(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    await click(trigger)
+    await click(get('[role="menu"][aria-label="프로필 및 설정"] a[href^="/plans"]'))
+    expect(host.querySelector('output')?.textContent).toBe(destination)
   })
 
   it('알림이 없어도 메뉴를 열고 Escape로 알림 버튼에 돌아온다', async () => {

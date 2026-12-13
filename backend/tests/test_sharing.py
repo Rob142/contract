@@ -329,6 +329,26 @@ def test_attachments_link_file_and_public_deliverables(client: TestClient) -> No
     assert client.get(f"{API}/attachments/{att_id}/file").status_code == 404
 
 
+def test_link_attachment_saves_and_returns_optional_memo(client: TestClient) -> None:
+    p, _ = setup_shared(client)
+    base = f"{API}/projects/{p['id']}/attachments/link"
+    created = client.post(
+        base, json={"title": "참고", "url": "https://example.com/1", "memo": "  고객 확인용  "}
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["memo"] == "고객 확인용"
+    # 다시 조회해도 설명이 남는다
+    [listed] = client.get(f"{API}/projects/{p['id']}/attachments").json()
+    assert listed["memo"] == "고객 확인용"
+    # 파일 첨부와 같은 길이 제한(1,000자)을 쓰고, 빈 설명은 저장하지 않는다
+    blank = client.post(base, json={"title": "빈 설명", "url": "https://example.com/2", "memo": "   "})
+    assert blank.status_code == 201 and blank.json()["memo"] is None
+    too_long = client.post(
+        base, json={"title": "긴 설명", "url": "https://example.com/3", "memo": "가" * 1001}
+    )
+    assert too_long.status_code == 422
+
+
 def test_other_owners_cannot_touch_sharing(client: TestClient) -> None:
     p, _ = setup_shared(client)
     att = client.post(

@@ -4,7 +4,7 @@ import { ArrowUpRight, Grid2X2, List, Search } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 
 import { CustomSelect } from '@/components/ui/custom-select'
-import { cs, useCS, type Profile, type Work } from '../api/clientService'
+import { cs, useCS, type Profile, type ProfileService, type Work } from '../api/clientService'
 import { usePortfolio } from '../api/sharing'
 import { useMe } from '../api/auth'
 import {
@@ -47,7 +47,8 @@ function ExpertCard({
   const [failedImage, setFailedImage] = useState<string | null>(null)
   const isList = view === 'conditions'
   const job = JOBS.find(([key]) => key === profile.job_type)?.[1] ?? profile.job_type
-  const conditions = [VAT[profile.vat], profile.days ? `약 ${profile.days}일` : null, profile.revisions == null ? null : `포함 수정 ${profile.revisions}회`]
+  const multipleServices = (profile.service_items?.length ?? 0) > 1
+  const conditions = [VAT[profile.vat], !multipleServices && profile.days ? `약 ${profile.days}일` : null, multipleServices || profile.revisions == null ? null : `포함 수정 ${profile.revisions}회`]
     .filter((value): value is string => Boolean(value))
 
   return (
@@ -102,11 +103,11 @@ function ExpertCard({
           'mt-auto flex min-w-0 flex-col border-t border-[var(--cb-line)] pt-4',
           isList && 'sm:mt-0 sm:w-[38%] sm:shrink-0 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0',
         )}>
-          <strong className="text-lg font-bold tracking-[-.035em] text-[var(--cb-text)]">{formatExpertPrice(profile)}</strong>
+          <strong className="text-lg font-bold tracking-[-.035em] text-[var(--cb-text)]">{multipleServices ? '업무별 가격 확인' : formatExpertPrice(profile)}</strong>
           <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--cb-muted)]">
             {conditions.map((condition) => <span key={condition}>{condition}</span>)}
           </div>
-          {profile.scope && <p className="mt-3 line-clamp-2 text-xs leading-5 text-[var(--cb-muted)]">{profile.scope}</p>}
+          {!multipleServices && profile.scope && <p className="mt-3 line-clamp-2 text-xs leading-5 text-[var(--cb-muted)]">{profile.scope}</p>}
           {profile.available_from && (
             <p className="mt-2 text-xs text-[var(--cb-muted)]">{formatFullDate(profile.available_from)}부터 작업 가능</p>
           )}
@@ -332,9 +333,40 @@ export function ProfileEditor() {
   const [editingWorks, setEditingWorks] = useState(false)
   const [resetKey, setResetKey] = useState(0)
   const [workIndex, setWorkIndex] = useState<number | null>(null)
+  const [serviceNames, setServiceNames] = useState<{ id: string; name: string; initial: ProfileService }[] | null>(null)
+  const nextServiceId = useRef(0)
+  const [serviceInput, setServiceInput] = useState('')
+  const [serviceError, setServiceError] = useState('')
+  const [editingServiceId, setEditingServiceId] = useState<string | null>(null)
+  const [editingServiceName, setEditingServiceName] = useState('')
   if (profile.isPending) return <p role="status">프로필을 불러오는 중…</p>
   if (profile.error) return <ErrorNotice error={profile.error} />
   const p = profile.data as Partial<Profile>
+  const services = serviceNames ?? (p.service_items?.length ? p.service_items : (p.services ?? []).map((name) => ({
+    name, scope: p.scope ?? '', price: p.price ?? null, revisions: p.revisions ?? null, days: p.days ?? null,
+  }))).map((initial, index) => ({ id: `saved-${index}`, name: initial.name, initial }))
+  const addService = () => {
+    const name = serviceInput.trim()
+    if (!name) return
+    if (name.length > 80 || services.length >= 20 || services.some((item) => item.name === name)) {
+      setServiceError('업무는 중복 없이 80자 이내로 최대 20개까지 추가해 주세요.')
+      return
+    }
+    const id = `new-${nextServiceId.current++}`
+    setServiceNames([...services, { id, name, initial: { name, scope: '', price: null, revisions: null, days: null } }])
+    setServiceInput('')
+    setServiceError('')
+  }
+  const renameService = (id: string) => {
+    const name = editingServiceName.trim()
+    if (!name || name.length > 80 || services.some((item) => item.id !== id && item.name === name)) {
+      setServiceError('업무 이름은 중복 없이 1자 이상 80자 이내로 입력해 주세요.')
+      return
+    }
+    setServiceNames(services.map((item) => item.id === id ? { ...item, name } : item))
+    setEditingServiceId(null)
+    setServiceError('')
+  }
   const portfolio = editingWorks ? works : (p.portfolio ?? [])
   const work = workIndex === null ? undefined : portfolio[workIndex]
   const hasPublicCard = cards.data?.items.some((item) =>
@@ -363,32 +395,50 @@ export function ProfileEditor() {
       <div className="cs-two-columns">
         <section className="cs-card">
           <ActionForm
-            key={p.id ?? 'new'}
             title="전문 업무와 서비스"
             label="프로필 저장"
-            onSubmit={(d) =>
-              cs('PUT', '/profile', {
+            onSubmit={(d) => {
+              if (serviceInput.trim()) throw new Error('입력 중인 업무를 추가해 주세요.')
+              if (editingServiceId) throw new Error('업무 이름 수정을 완료해 주세요.')
+              if (!services.length) throw new Error('제공 업무를 한 개 이상 추가해 주세요.')
+              const serviceItems = services.map(({ id, name }) => ({
+                name,
+                scope: str(d, `scope-${id}`),
+                price: str(d, `price-${id}`) || null,
+                revisions: str(d, `revisions-${id}`) === '' ? null : Number(str(d, `revisions-${id}`)),
+                days: str(d, `days-${id}`) === '' ? null : Number(str(d, `days-${id}`)),
+              }))
+              const firstService = serviceItems[0]
+              if (!firstService) throw new Error('제공 업무를 한 개 이상 추가해 주세요.')
+              const priceType = str(d, 'price_type')
+              for (const item of serviceItems) {
+                if (!item.scope || [...item.scope].length > 2000) {
+                  throw new Error(`${item.name}의 포함 수량 및 범위를 2,000자 이내로 입력해 주세요.`)
+                }
+                if (item.price === null && priceType !== 'quote') {
+                  throw new Error(`${item.name}의 가격을 입력해 주세요.`)
+                }
+              }
+              return cs('PUT', '/profile', {
                 published: d.has('published'),
                 headline: str(d, 'headline'),
                 bio: str(d, 'bio'),
                 job_type: str(d, 'job_type'),
-                services: str(d, 'services')
-                  .split(',')
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-                scope: str(d, 'scope'),
-                price: str(d, 'price') || null,
-                price_type: str(d, 'price_type'),
+                services: serviceItems.map((item) => item.name),
+                service_items: serviceItems,
+                scope: firstService.scope,
+                price: firstService.price,
+                price_type: priceType,
                 vat: str(d, 'vat'),
                 exclusions: str(d, 'exclusions'),
-                revisions: str(d, 'revisions') === '' ? null : Number(str(d, 'revisions')),
-                days: str(d, 'days') ? Number(str(d, 'days')) : null,
+                revisions: firstService.revisions,
+                days: firstService.days,
                 available_from: str(d, 'available_from') || null,
                 originals: str(d, 'originals'),
                 rights: str(d, 'rights'),
                 portfolio,
               })
-            }
+            }}
           >
             <Input
               label="한 줄 소개"
@@ -403,18 +453,50 @@ export function ProfileEditor() {
               value={p.job_type ?? me.data?.job_type ?? undefined}
               options={JOBS}
             />
-            <Input
-              label="제공 업무 (쉼표로 구분)"
-              name="services"
-              value={p.services?.join(', ')}
-              required
-            />
-            <Area
-              label="가격에 포함된 범위·수량"
-              name="scope"
-              value={p.scope}
-              required
-            />
+            <div className="cs-field">
+              <label htmlFor="profile-service-input">제공 업무 *</label>
+              <div className="row">
+                <input id="profile-service-input" className="input" value={serviceInput} maxLength={80}
+                  onChange={(event) => setServiceInput(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); addService() } }}
+                  placeholder="업무를 입력한 뒤 추가해 주세요" />
+                <button type="button" className="btn btn-secondary" onClick={addService}>추가</button>
+              </div>
+              {serviceError && <p role="alert" className="field-error">{serviceError}</p>}
+              <div className="row" aria-label="추가된 제공 업무">
+                {services.map((item) => (
+                  <span key={item.id} className="badge badge-gray">
+                    {editingServiceId === item.id ? (
+                      <>
+                        <input className="input" aria-label={`${item.name} 이름 수정`} value={editingServiceName} maxLength={80}
+                          onChange={(event) => setEditingServiceName(event.target.value)}
+                          onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); renameService(item.id) } }} />
+                        <button type="button" onClick={() => renameService(item.id)}>완료</button>
+                        <button type="button" onClick={() => { setEditingServiceId(null); setServiceError('') }}>취소</button>
+                      </>
+                    ) : (
+                      <>
+                        {item.name}
+                        <button type="button" aria-label={`${item.name} 이름 수정`} onClick={() => { setEditingServiceId(item.id); setEditingServiceName(item.name); setServiceError('') }}>수정</button>
+                        <button type="button" aria-label={`${item.name} 삭제`} onClick={() => setServiceNames(services.filter((s) => s.id !== item.id))}>×</button>
+                      </>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <h3>업무 세부 사항</h3>
+            {services.map((item) => (
+              <fieldset key={item.id} className="grid min-w-0 gap-3 rounded-xl border border-[var(--cb-line)] p-4 sm:grid-cols-3">
+                <legend className="px-1 font-semibold">{item.name}</legend>
+                <div className="min-w-0 sm:col-span-3">
+                  <Area label="포함 수량 및 범위" name={`scope-${item.id}`} value={item.initial.scope} required />
+                </div>
+                <Input label="가격 (원)" name={`price-${item.id}`} type="number" min="0" max="99999999999999" value={item.initial.price ?? ''} />
+                <Input label="포함 수정 횟수" name={`revisions-${item.id}`} type="number" min="0" max="99" value={item.initial.revisions ?? ''} />
+                <Input label="예상 작업일 수" name={`days-${item.id}`} type="number" min="1" max="365" value={item.initial.days ?? ''} />
+              </fieldset>
+            ))}
             <Select
               label="가격 방식"
               name="price_type"
@@ -424,13 +506,6 @@ export function ProfileEditor() {
                 ['fixed', '정액'],
                 ['from', '시작 가격'],
               ]}
-            />
-            <Input
-              label="제시 금액 (원)"
-              name="price"
-              type="number"
-              min="0"
-              value={p.price ?? ''}
             />
             <Select
               label="부가세"
@@ -442,22 +517,6 @@ export function ProfileEditor() {
               label="제외 비용 (제작·인쇄비 등)"
               name="exclusions"
               value={p.exclusions}
-            />
-            <Input
-              label="포함 수정 횟수"
-              name="revisions"
-              type="number"
-              min="0"
-              max="99"
-              value={p.revisions ?? ''}
-            />
-            <Input
-              label="예상 작업일 수"
-              name="days"
-              type="number"
-              min="1"
-              max="365"
-              value={p.days ?? ''}
             />
             <Input
               label="작업 가능 시작일"

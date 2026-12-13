@@ -1042,6 +1042,32 @@ describe('공자 AI 작업 흐름', () => {
     }
   })
 
+  it('AI 분석 동의가 꺼진 프로젝트에서는 예상 차감을 보여 주지 않는다', async () => {
+    qc.setQueryData(keys.projectList('active'), projects)
+    let enabled = false
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path) => {
+      if (path === '/api/v1/ai/credits') return Response.json(SAMPLE_CREDITS)
+      if (path === '/api/v1/projects/A/ai/drafts') {
+        return Response.json({ ai_external_enabled: enabled, ai_call_budget: 12, drafts: [] })
+      }
+      return Response.json({})
+    }))
+    await render(<AiManagerWidget user={USER} defaultOpen />)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+
+    expect(host.querySelector('.ai-consent-bar')?.textContent).toContain('기본 정리만 실행돼요')
+    expect(host.textContent).not.toContain('예상 잔액')
+    expect(host.textContent).not.toContain('AI 사용 시')
+
+    // 동의를 켜면 유료 AI가 가능해지므로 다시 예상 차감을 보여 준다
+    enabled = true
+    await act(async () => qc.invalidateQueries({ queryKey: ['ai-drafts', 'A'] }))
+    expect(host.querySelector('.ai-consent-bar')).toBeNull()
+    expect(host.textContent).toContain('AI 사용 시 1개 차감 · 예상 잔액 26개')
+  })
+
   it('같은 토스트를 연달아 보내면 알림 한 개로 병합한다', async () => {
     await render(<ContractToast />)
     await act(async () => {

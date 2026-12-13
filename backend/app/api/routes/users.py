@@ -1,15 +1,29 @@
+import struct
 import uuid
+from io import BytesIO
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, Response
-from sqlalchemy import func, select, update
+from fastapi import APIRouter, Depends, File, Response, UploadFile
+from PIL import Image, UnidentifiedImageError
+from sqlalchemy import distinct, func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session_token
 from app.core.audit import record_audit
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import decrypt_secret, encrypt_secret, hash_password, token_digest, verify_password
+from app.core.storage import user_storage_bytes
 from app.core.url_safety import validate_api_base
-from app.db.models import User, UserSession
+from app.db.models import (
+    Attachment,
+    ClientProjectLink,
+    Project,
+    StoredFile,
+    User,
+    UserSession,
+    WorkspaceMember,
+)
 from app.db.session import get_db
 from app.schemas.users import LlmModelCreate, PasswordChangeIn, ResidentNumberOut, UserOut, UserUpdate
 
@@ -17,6 +31,11 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 # null로 비울 수 없는 필드
 _REQUIRED_FIELDS = {"name", "job_type", "default_llm_mode", "preferred_mode"}
+
+# 프로필 사진: JPG/PNG만, 2MB·4천만 화소까지
+_AVATAR_MAX_BYTES = 2 * 1024 * 1024
+_AVATAR_MAX_PIXELS = 40_000_000
+_AVATAR_MEDIA_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg"}
 
 
 def _sync_active_llm_fields(user: User) -> None:
@@ -42,6 +61,132 @@ def _sync_active_llm_fields(user: User) -> None:
 @router.get("/me", response_model=UserOut)
 def read_me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+def _avatar_path(user: User) -> Path:
+    return Path(get_settings().storage_root) / "avatars" / str(user.id)
+
+
+def _avatar_media_type(data: bytes) -> str:
+    for signature, media_type in ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg")):
+        if data.startswith(signature):
+            return media_type
+    raise AppError(404, "not_found", "profile image not found")
+
+
+def _check_avatar_image(data: bytes) -> None:
+    """사진을 실제로 열어 보고 손상되었거나 JPG/PNG가 아니면 거부한다."""
+    try:
+        with Image.open(BytesIO(data)) as image:
+            if image.format not in _AVATAR_MEDIA_TYPES:
+                raise AppError(422, "invalid_avatar", "JPG 또는 PNG 사진을 올려 주세요.")
+            if image.width * image.height > _AVATAR_MAX_PIXELS:
+                raise AppError(422, "invalid_avatar", "사진이 너무 큽니다. 더 작은 사진을 올려 주세요.")
+            image.verify()
+        with Image.open(BytesIO(data)) as image:
+            image.load()
+    except AppError:
+        raise
+    except Image.DecompressionBombError:
+        raise AppError(422, "invalid_avatar", "사진이 너무 큽니다. 더 작은 사진을 올려 주세요.") from None
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, struct.error):
+        raise AppError(
+            422, "invalid_avatar", "사진 파일이 손상되었습니다. 다른 JPG 또는 PNG 사진을 올려 주세요."
+        ) from None
+
+
+@router.get("/me/avatar")
+def read_avatar(user: User = Depends(get_current_user)) -> Response:
+    path = _avatar_path(user)
+    # 존재 확인과 열기를 따로 하지 않고 한 번만 읽어, 읽는 중 삭제돼도 500이 나지 않게 한다
+    try:
+        with path.open("rb") as stored:
+            data = stored.read(_AVATAR_MAX_BYTES + 1)
+    except FileNotFoundError:
+        raise AppError(404, "not_found", "profile image not found") from None
+    if len(data) > _AVATAR_MAX_BYTES:
+        raise AppError(404, "not_found", "profile image not found")
+    return Response(
+        data,
+        media_type=_avatar_media_type(data),
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.put("/me/avatar", status_code=204, response_class=Response)
+async def update_avatar(file: UploadFile = File(...), user: User = Depends(get_current_user)) -> None:
+    data = await file.read(_AVATAR_MAX_BYTES + 1)
+    if len(data) > _AVATAR_MAX_BYTES:
+        raise AppError(413, "avatar_too_large", "사진은 2MB 이하로 올려 주세요.")
+    _check_avatar_image(data)
+    path = _avatar_path(user)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}-{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_bytes(data)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@router.delete("/me/avatar", status_code=204, response_class=Response)
+def delete_avatar(user: User = Depends(get_current_user)) -> None:
+    _avatar_path(user).unlink(missing_ok=True)
+
+
+@router.get("/me/plan-usage")
+def plan_usage(
+    workspace: uuid.UUID | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """요금제 화면에 보여 줄 실제 사용량. 남의 작업공간·다른 사람 파일은 세지 않는다."""
+    if workspace is not None:
+        is_owner = db.scalar(
+            select(func.count())
+            .select_from(WorkspaceMember)
+            .where(
+                WorkspaceMember.workspace_id == workspace,
+                WorkspaceMember.user_id == user.id,
+                WorkspaceMember.role == "owner",
+            )
+        )
+        if not is_owner:
+            raise AppError(404, "not_found", "workspace not found")
+        projects = db.scalar(
+            select(func.count(distinct(Project.id)))
+            .join(ClientProjectLink, ClientProjectLink.project_id == Project.id)
+            .where(ClientProjectLink.workspace_id == workspace, Project.status == "active")
+        )
+        seats = db.scalar(
+            select(func.count()).select_from(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace)
+        )
+        return {"projects": int(projects or 0), "seats": int(seats or 0)}
+
+    owned = (StoredFile.owner_id == user.id, StoredFile.deleted_at.is_(None))
+    project_id = (
+        select(Attachment.project_id)
+        .where(Attachment.file_id == StoredFile.id, Attachment.owner_id == user.id)
+        .order_by(Attachment.created_at)
+        .limit(1)
+        .scalar_subquery()
+    )
+    largest = db.execute(
+        select(StoredFile.original_name, StoredFile.size_bytes, project_id)
+        .where(*owned)
+        .order_by(StoredFile.size_bytes.desc(), StoredFile.id)
+        .limit(10)
+    )
+    used = user_storage_bytes(db, user.id)
+    projects = db.scalar(
+        select(func.count(Project.id)).where(Project.owner_id == user.id, Project.status == "active")
+    )
+    return {
+        "projects": int(projects or 0),
+        "used": used,
+        "limit": get_settings().max_user_storage_mb * 1024 * 1024,
+        "files": [{"name": name, "size": size, "project": pid} for name, size, pid in largest],
+    }
 
 
 @router.get("/me/resident-number", response_model=ResidentNumberOut)

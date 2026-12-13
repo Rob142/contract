@@ -114,12 +114,21 @@ class PortfolioWork(Input):
         return self
 
 
+class ProfileService(Input):
+    name: str = Field(min_length=1, max_length=80)
+    scope: str = Field(min_length=1, max_length=2000)
+    price: Won | None = None
+    revisions: int | None = Field(default=None, ge=0, le=99)
+    days: int | None = Field(default=None, ge=1, le=365)
+
+
 class ProfileIn(Input):
     published: bool = False
     headline: str = Field(min_length=1, max_length=150)
     bio: str = Field(default="", max_length=3000)
     job_type: JobType
     services: list[str] = Field(min_length=1, max_length=20)
+    service_items: list[ProfileService] | None = Field(default=None, min_length=1, max_length=20)
     scope: str = Field(min_length=1, max_length=2000)
     price: Won | None = None
     price_type: Literal["fixed", "from", "quote"] = "quote"
@@ -139,6 +148,13 @@ class ProfileIn(Input):
         self.services = [s.strip() for s in self.services if s.strip()]
         if not self.services or any(len(s) > 80 for s in self.services):
             raise ValueError("제공 업무를 입력하세요 (항목당 80자 이하)")
+        if self.service_items is not None:
+            if any(not item.name.strip() or not item.scope.strip() for item in self.service_items):
+                raise ValueError("각 업무의 이름과 포함 범위를 입력하세요")
+            if self.services != [item.name for item in self.service_items]:
+                raise ValueError("제공 업무와 업무별 내용이 일치하지 않습니다")
+            if self.price_type != "quote" and any(item.price is None for item in self.service_items):
+                raise ValueError("각 업무의 가격을 입력하세요")
         return self
 
 

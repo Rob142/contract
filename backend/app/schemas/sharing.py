@@ -40,6 +40,7 @@ class LinkAttachmentIn(BaseModel):
     kind: AttachmentKind = "deliverable"
     task_id: UUID | None = None
     invoice_id: UUID | None = None
+    memo: str | None = Field(default=None, max_length=1000)
 
     @field_validator("url")
     @classmethod

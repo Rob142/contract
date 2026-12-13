@@ -4,7 +4,7 @@ import hashlib
 import mimetypes
 import os
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, NoReturn
 from uuid import UUID
 
@@ -1229,6 +1229,21 @@ def save_profile(body: ProfileIn, user: User = Depends(get_current_user), db: Db
     return dict(id=user.id, name=user.name, published=p.published, search_visible=p.published, **p.payload)
 
 
+def _price_with_vat(price: object, vat: str) -> Decimal | None:
+    """부가세 별도 가격은 원 단위(ROUND_HALF_UP) 부가세를 더한 합계로 비교한다.
+
+    부가세 포함·해당 없음은 등록 가격이 곧 합계다. 예전 프로필(vat 없음)은
+    저장 기본값과 같이 부가세 별도로 본다.
+    """
+    if price is None:
+        return None
+    amount = Decimal(str(price))
+    if vat != "excluded":
+        return amount
+    tax = (amount * Decimal("0.1")).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return amount + tax
+
+
 @router.get("/experts")
 def experts(
     q: str = Query(default="", max_length=150),
@@ -1246,17 +1261,35 @@ def experts(
             continue
         data = p.payload
         works = _expert_portfolio(db, u.id, data)
-        if job and data["job_type"] != job:
+        if job and data.get("job_type") != job:
             continue
         if search_query:
-            searchable = [u.name, data["headline"], data["bio"], *data["services"]]
+            searchable = [
+                u.name, data.get("headline", ""), data.get("bio", ""), *(data.get("services") or [])
+            ]
             for work in works:
                 searchable.extend(work.get(field, "") for field in ("title", "description", "contribution"))
             if search_query not in " ".join(searchable).casefold():
                 continue
-        price = data.get("price")
-        if budget is not None and price is not None and Decimal(price) > budget:
-            continue
+        # 업무별 가격이 있으면 예산에 드는 업무가 하나라도 있는 사람만 남긴다.
+        service_prices = [
+            (str(item.get("name") or "").strip(), item.get("price"))
+            for item in (data.get("service_items") or [])
+            if isinstance(item, dict)
+        ] or [("", data.get("price"))]
+        # 견적 협의(quote)는 금액이 확정 가격이 아니므로 예산으로 거르지 않는다.
+        quote_only = data.get("price_type") == "quote"
+        # 부가세 별도(excluded)면 세금 포함 합계로, 포함·해당 없음은 등록 가격으로 비교한다.
+        vat = data.get("vat") or "excluded"
+        affordable: list[str] = []
+        if budget is not None and not quote_only:
+            totals = [(name, _price_with_vat(value, vat)) for name, value in service_prices]
+            affordable = [
+                name for name, total in totals if total is not None and total <= budget
+            ]
+            known = [total for _, total in totals if total is not None]
+            if known and len(known) == len(totals) and not affordable:
+                continue
         available = data.get("available_from")
         if due and available and date.fromisoformat(available) > due:
             continue
@@ -1266,9 +1299,16 @@ def experts(
         if q:
             reasons.append("프로필 또는 작업 사례에 검색어 포함")
         if budget is not None:
-            reasons.append(
-                "제시 시작 가격이 예산 이하 · 최종 견적 확인 필요" if price is not None else "가격 협의 필요"
-            )
+            vat_prefix = "부가세 포함 " if vat == "excluded" else ""
+            if quote_only or not affordable:
+                reasons.append("가격 협의 필요")
+            elif any(name for name, _ in service_prices):
+                affordable_names = [name for name, _ in service_prices if name in affordable]
+                names = ", ".join(f"‘{name}’" for name in affordable_names[:2])
+                more = f" 등 {len(affordable_names)}개" if len(affordable_names) > 2 else ""
+                reasons.append(f"{names}{more} 업무가 {vat_prefix}예산 이내 · 최종 견적 확인 필요")
+            else:
+                reasons.append(f"{vat_prefix}제시 가격이 예산 이하 · 최종 견적 확인 필요")
         if due:
             days = data.get("days")
             if available and days:

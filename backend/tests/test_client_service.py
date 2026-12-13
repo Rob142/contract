@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.db.models import ClientInvitation, ClientProjectLink
+from app.db.models import ClientInvitation, ClientProjectLink, FreelancerProfile
 from app.db.session import get_sessionmaker
 
 P = "/api/v1/client-service"
@@ -124,6 +124,7 @@ PROFILE = dict(
     scope="3 graphics",
     price="3300000",
     price_type="fixed",
+    vat="not_applicable",
     revisions=2,
     days=20,
     portfolio=[
@@ -270,6 +271,92 @@ def test_tasks_are_private_until_published(client):
     assert f.put(P + f"/projects/{p}/published-tasks", json=dict(task_ids=[t["id"]])).status_code == 200
     task = a.get(P + f"/projects/{p}").json()["tasks"][0]
     assert task["title"] == "Internal note" and "hourly_rate" not in task
+
+
+def test_profile_service_details_are_saved_and_budget_search_uses_all_services(client):
+    freelancer, _ = actor(client, "service-owner@example.com", "freelancer")
+    buyer, _ = actor(client, "service-buyer@example.com")
+    published_portfolio(freelancer)
+    items = [
+        dict(name="촬영", scope="1회 촬영", price="3000000", revisions=0, days=3),
+        dict(name="편집", scope="영상 1편", price="500000", revisions=2, days=5),
+    ]
+    body = {**PROFILE, "published": True, "services": [i["name"] for i in items], "service_items": items}
+    response = freelancer.put(P + "/profile", json=body)
+    assert response.status_code == 200
+    assert freelancer.get(P + "/profile").json()["service_items"] == items
+    assert buyer.get(P + "/experts", params={"budget": "500000"}).json()[0]["service_items"] == items
+    assert buyer.get(P + "/experts", params={"budget": "400000"}).json() == []
+    assert freelancer.put(P + "/profile", json={**body, "services": ["촬영"]}).status_code == 422
+
+
+def test_budget_reason_names_the_service_that_fits_and_quote_stays_negotiable(client):
+    freelancer, freelancer_id = actor(client, "service-owner@example.com", "freelancer")
+    buyer, _ = actor(client, "service-buyer@example.com")
+    published_portfolio(freelancer)
+    assert freelancer.put(P + "/profile", json={**PROFILE, "published": True}).status_code == 200
+    # 예전에 저장한 프로필(업무별 가격 없음)은 제시 금액으로 거르고, 응답에 없던 키를 만들지 않는다
+    with get_sessionmaker()() as db:
+        stored = db.get(FreelancerProfile, UUID(freelancer_id))
+        assert stored is not None
+        stored.payload = {k: v for k, v in stored.payload.items() if k != "service_items"}
+        db.commit()
+    [legacy] = buyer.get(P + "/experts", params={"budget": "3300000"}).json()
+    assert "service_items" not in legacy
+    assert legacy["reasons"] == ["제시 가격이 예산 이하 · 최종 견적 확인 필요"]
+    items = [
+        dict(name="촬영", scope="1회 촬영", price="3000000", revisions=0, days=3),
+        dict(name="편집", scope="영상 1편", price="500000", revisions=2, days=5),
+    ]
+    body = {**PROFILE, "published": True, "services": [i["name"] for i in items], "service_items": items}
+    assert freelancer.put(P + "/profile", json=body).status_code == 200
+    [by_service] = buyer.get(P + "/experts", params={"budget": "500000"}).json()
+    assert by_service["reasons"] == ["‘편집’ 업무가 예산 이내 · 최종 견적 확인 필요"]
+    [all_services] = buyer.get(P + "/experts", params={"budget": "3000000"}).json()
+    assert all_services["reasons"] == ["‘촬영’, ‘편집’ 업무가 예산 이내 · 최종 견적 확인 필요"]
+    # 견적 협의는 금액이 확정 가격이 아니므로 예산으로 걸러지지 않는다
+    quoted = {**PROFILE, "published": True, "price_type": "quote", "price": "9900000", "service_items": None}
+    assert freelancer.put(P + "/profile", json=quoted).status_code == 200
+    [negotiated] = buyer.get(P + "/experts", params={"budget": "100000"}).json()
+    assert negotiated["reasons"] == ["가격 협의 필요"]
+
+
+def test_budget_search_uses_vat_inclusive_won_total(client):
+    freelancer, freelancer_id = actor(client, "vat-owner@example.com", "freelancer")
+    buyer, _ = actor(client, "vat-buyer@example.com")
+    published_portfolio(freelancer)
+    item = dict(name="자문", scope="90분", price="456789", revisions=0, days=1)
+    body = {
+        **PROFILE,
+        "published": True,
+        "vat": "excluded",
+        "services": ["자문"],
+        "service_items": [item],
+        "price": "456789",
+    }
+    assert freelancer.put(P + "/profile", json=body).status_code == 200
+    # 456,789원의 부가세 45,678.9원을 원 단위 ROUND_HALF_UP으로 올려 합계 502,468원
+    assert buyer.get(P + "/experts", params={"budget": "502467"}).json() == []
+    [matched] = buyer.get(P + "/experts", params={"budget": "502468"}).json()
+    assert matched["reasons"] == ["‘자문’ 업무가 부가세 포함 예산 이내 · 최종 견적 확인 필요"]
+
+    # 부가세 포함 가격은 등록 금액이 곧 합계다
+    included = {**body, "vat": "included"}
+    assert freelancer.put(P + "/profile", json=included).status_code == 200
+    assert buyer.get(P + "/experts", params={"budget": "456788"}).json() == []
+    assert len(buyer.get(P + "/experts", params={"budget": "456789"}).json()) == 1
+
+    # 예전 프로필(service_items·vat 없음)은 저장 기본값처럼 부가세 별도로 본다
+    with get_sessionmaker()() as db:
+        stored = db.get(FreelancerProfile, UUID(freelancer_id))
+        assert stored is not None
+        stored.payload = {
+            k: v for k, v in stored.payload.items() if k not in ("service_items", "vat")
+        }
+        db.commit()
+    assert buyer.get(P + "/experts", params={"budget": "456789"}).json() == []
+    [legacy] = buyer.get(P + "/experts", params={"budget": "502468"}).json()
+    assert legacy["reasons"] == ["부가세 포함 제시 가격이 예산 이하 · 최종 견적 확인 필요"]
 
 
 def test_marketplace_opt_in_and_separate_publication_consents(client):

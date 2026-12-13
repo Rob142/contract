@@ -253,6 +253,7 @@ export function AiManagerWidget(props: { user: User; defaultOpen?: boolean }) {
 function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; defaultOpen?: boolean }) {
   const location = useLocation()
   const isClientMode = location.pathname === '/client' || location.pathname.startsWith('/client/')
+    || (location.pathname === '/plans' && Boolean(new URLSearchParams(location.search).get('workspace')))
   const routeProjectId = projectIdFromPath(location.pathname)
 
   const [open, setOpen] = useState(defaultOpen)
@@ -308,8 +309,14 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
   const creditBalance = credits.data?.balance
   const hasServerAi = Boolean(credits.data?.has_server_ai)
   const canUsePaidAi = hasServerAi && (creditBalance ?? 0) > 0
-  const showAiConsent = canUsePaidAi && aiDrafts.data?.ai_external_enabled === false
-  const briefCreditNote = canUsePaidAi ? ' · 2크레딧' : ''
+  // 프로젝트 AI 분석 동의가 꺼져 있으면 서버가 기본 정리(무료)로만 답한다
+  const projectAiBlocked = Boolean(activeProjectId) && aiDrafts.data?.ai_external_enabled === false
+  const willUsePaidAi = canUsePaidAi && !projectAiBlocked
+  const costs = credits.data?.costs
+  const expectedCost = resolvedIntent === 'chat' ? costs?.ai_chat ?? 1
+    : activeProjectId ? costs?.extract_brief ?? 2 : costs?.project_draft ?? 2
+  const showAiConsent = canUsePaidAi && projectAiBlocked
+  const briefCreditNote = willUsePaidAi ? ' · 2크레딧' : ''
   const isRuleOnly = credits.data !== undefined && (!hasServerAi || (creditBalance ?? 0) <= 0)
   const isLowCredit = creditBalance !== undefined && creditBalance <= 5
 
@@ -919,6 +926,13 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
           </div>
 
           <form className="ai-chat-foot" onSubmit={(e) => void handleSubmit(e)}>
+            {willUsePaidAi && creditBalance !== undefined && (
+              <div className="small muted">
+                {creditBalance < expectedCost
+                  ? <Link to="/plans?view=credits" onClick={closeWidget}>크레딧 부족 · 충전과 요금제 비교</Link>
+                  : `AI 사용 시 ${expectedCost}개 차감 · 예상 잔액 ${creditBalance - expectedCost}개`}
+              </div>
+            )}
             {showAiConsent && (
               <div className="ai-consent-bar">
                 <span>이 프로젝트는 AI 분석이 꺼져 있어 기본 정리만 실행돼요</span>

@@ -97,17 +97,22 @@ def get_storage() -> FileStorage:
     return LocalFileStorage(get_settings().storage_root)
 
 
-def enforce_user_storage_quota(db: Session, owner_id: UUID, new_bytes: int) -> None:
-    settings = get_settings()
-    limit_bytes = settings.max_user_storage_mb * 1024 * 1024
-    # 소유자 행을 잠가 같은 사용자의 동시 업로드가 한도를 넘기지 못하게 직렬화한다
-    db.execute(select(User.id).where(User.id == owner_id).with_for_update(key_share=True))
+def user_storage_bytes(db: Session, owner_id: UUID) -> int:
+    """사용자가 지금 쓰는 저장 용량. 한도 검사와 사용량 조회가 같은 기준을 쓴다."""
     used = db.execute(
         select(func.coalesce(func.sum(StoredFile.size_bytes), 0)).where(
             StoredFile.owner_id == owner_id, StoredFile.deleted_at.is_(None)
         )
     ).scalar_one()
-    if int(used) + new_bytes > limit_bytes:
+    return int(used)
+
+
+def enforce_user_storage_quota(db: Session, owner_id: UUID, new_bytes: int) -> None:
+    settings = get_settings()
+    limit_bytes = settings.max_user_storage_mb * 1024 * 1024
+    # 소유자 행을 잠가 같은 사용자의 동시 업로드가 한도를 넘기지 못하게 직렬화한다
+    db.execute(select(User.id).where(User.id == owner_id).with_for_update(key_share=True))
+    if user_storage_bytes(db, owner_id) + new_bytes > limit_bytes:
         raise AppError(
             413,
             "storage_quota_exceeded",

@@ -254,7 +254,7 @@ export function useAttachmentActions(projectId: string) {
   }
   return {
     addLink: useMutation({
-      mutationFn: (body: { title: string; url: string; kind?: AttachmentKind; task_id?: string | null; invoice_id?: string | null }) =>
+      mutationFn: (body: { title: string; url: string; kind?: AttachmentKind; task_id?: string | null; invoice_id?: string | null; memo?: string }) =>
         api<Attachment>('POST', `/projects/${projectId}/attachments/link`, body),
       onSuccess: refresh,
     }),

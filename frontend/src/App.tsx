@@ -18,6 +18,7 @@ const RegisterPage = lazyPage(() => import('./pages/RegisterPage'), 'RegisterPag
 const DashboardPage = lazyPage(() => import('./pages/DashboardPage'), 'DashboardPage')
 const CorbelMockupPage = lazyPage(() => import('./pages/CorbelMockupPage'), 'CorbelMockupPage')
 const ClientSharePage = lazyPage(() => import('./pages/ClientSharePage'), 'ClientSharePage')
+const PlansPage = lazyPage(() => import('./pages/PlansPage'), 'PlansPage')
 const PublicPortfolioPage = lazyPage(() => import('./pages/PublicPortfolioPage'), 'PublicPortfolioPage')
 const PortfolioPage = lazyPage(() => import('./pages/PortfolioPage'), 'PortfolioPage')
 const SettlementPage = lazyPage(() => import('./pages/SettlementPage'), 'SettlementPage')
@@ -89,6 +90,7 @@ export function App() {
           <Route path="settlement" element={<SettlementPage />} />
           <Route path="portfolio" element={<PortfolioPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="plans" element={<PlansPage />} />
           <Route path="verify-email" element={<VerifyEmailPage />} />
         </Route>
 

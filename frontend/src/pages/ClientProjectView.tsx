@@ -284,7 +284,7 @@ export function ClientProjectView({
             {[
               ['overview', '개요'],
               ['schedule', '일정·작업'],
-              ['deliveries', '결과물·검수'],
+              ['deliveries', '납품·검수'],
               ['conversation', '대화·자료'],
               ['finance', '계약·정산'],
               ['members', '참여자'],

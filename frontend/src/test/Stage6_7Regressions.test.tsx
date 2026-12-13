@@ -6,16 +6,21 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import type { Inquiry } from '../api/clientService'
+import type { User } from '../api/auth'
+import { AppLayout } from '../components/AppLayout'
 import { GuestOnly, RequireAuth } from '../components/RouteGuards'
 import { LoginPage } from '../pages/LoginPage'
 import { ClientDraftBoard } from '../components/ClientDraftBoard'
 import { ClientInvitePage, ClientServicePage } from '../pages/ClientServicePage'
 import { ClientProjectView } from '../pages/ClientProjectView'
 import { ExpertsView, ProfileEditor } from '../pages/ExpertsView'
+import { ExpertProfileDrawer } from '../pages/ExpertProfileDrawer'
 import { PortfolioPage } from '../pages/PortfolioPage'
 import { ClientSharePage } from '../pages/ClientSharePage'
 import { InquiriesView } from '../pages/InquiriesView'
 import { PublicPortfolioPage } from '../pages/PublicPortfolioPage'
+import { PlansPage } from '../pages/PlansPage'
+import { SettingsPage } from '../pages/SettingsPage'
 
 const user = { id: 'client', name: '고객', email: 'client@example.com', email_verified: true, preferred_mode: 'client' }
 const workspace = { id: 'ws', name: '작업 공간 A', role: 'owner' }
@@ -27,7 +32,7 @@ const publicProject = {
   drafts: [{ id: 'draft', title: '시안', is_image: true, pins: [] }], revision_requests: [],
 }
 const expert = {
-  id: 'expert', name: '전문가 김작업', job_type: 'design', headline: '브랜드 디자인', services: ['로고 디자인'],
+  id: 'expert', name: '전문가 김작업', job_type: 'design', headline: '브랜드 디자인', bio: '', services: ['로고 디자인'],
   price_type: 'quote', portfolio: [],
 }
 const inquiry = {
@@ -405,6 +410,170 @@ it('S6-05/06 101번째 프로젝트로 카드를 만들고 저장을 연타해�
   expect(writes('/portfolio')[0]?.[1]?.body).toContain('"project_id":"project-101"')
   await creation.finish(json({}, 201))
   expect(host.querySelector('dialog[open]')).toBeNull()
+})
+
+it('제공 업무별 범위와 가격을 추가하고 각각 저장한다', async () => {
+  vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+  respond((url, options) => {
+    if (url.pathname.endsWith('/profile') && options?.method === 'PUT') return json({})
+    if (url.pathname.endsWith('/profile')) return json({ ...expert, scope: '기존 범위' })
+    if (url.pathname.endsWith('/users/me')) return json(user)
+    return json({ items: [] })
+  })
+  await render('/client-profile', '/client-profile', <ProfileEditor />)
+  await change('#profile-service-input', '영상 편집')
+  await click('추가')
+  const scopeInputs = host.querySelectorAll<HTMLTextAreaElement>('textarea[name^="scope-"]')
+  expect(scopeInputs).toHaveLength(2)
+  await change('textarea[name="scope-saved-0"]', '로고 2개')
+  const secondScope = scopeInputs[1]
+  expect(secondScope).toBeDefined()
+  await change(`textarea[name="${secondScope?.name}"]`, '영상 1편')
+  const secondPrice = host.querySelectorAll<HTMLInputElement>('input[name^="price-"]')[1]
+  await change(`input[name="${secondPrice?.name}"]`, '500000')
+  await change('input[name="revisions-new-0"]', '2')
+  await change('input[name="days-new-0"]', '5')
+  const rename = host.querySelector<HTMLButtonElement>('button[aria-label="영상 편집 이름 수정"]')
+  await act(async () => rename?.click())
+  await change('input[aria-label="영상 편집 이름 수정"]', '숏폼 편집')
+  await click('완료')
+  expect(host.textContent).toContain('업무 세부 사항')
+  expect(secondScope?.value).toBe('영상 1편')
+  expect(secondPrice?.value).toBe('500000')
+  await change('#profile-service-input', '임시 업무')
+  await click('추가')
+  const remove = host.querySelector<HTMLButtonElement>('button[aria-label="임시 업무 삭제"]')
+  expect(remove).toBeTruthy()
+  await act(async () => remove?.click())
+  await click('프로필 저장')
+  const body = JSON.parse(String(writes('/profile')[0]?.[1]?.body))
+  expect(body.service_items).toMatchObject([
+    { name: '로고 디자인', scope: '로고 2개' },
+    { name: '숏폼 편집', scope: '영상 1편', price: '500000', revisions: 2, days: 5 },
+  ])
+  expect(body.services).toEqual(['로고 디자인', '숏폼 편집'])
+})
+
+it.each([
+  ['excluded', '부가세 별도', '200원', '2200'],
+  ['included', '부가세 포함', '182원', '2000'],
+  ['not_applicable', '부가세 해당 없음', '0원', '2000'],
+])('업무 두 개의 예상 비용을 부가세 조건 %s에 맞춰 계산하고 기존 의뢰에 담는다', async (vat, taxLabel, tax, total) => {
+  respond((url) => url.pathname.endsWith('/inquiries') ? json(inquiry) : json({}))
+  const profile = {
+    ...expert,
+    vat, price_type: 'fixed', scope: '로고 1종', price: '1150',
+    exclusions: '', available_from: null, revisions: null, days: null, originals: '', rights: '',
+    services: ['로고 디자인', '영상 편집'],
+    service_items: [
+      { name: '로고 디자인', scope: '로고 1종', price: '1150', revisions: 2, days: 3 },
+      { name: '영상 편집', scope: '영상 1편', price: '850', revisions: 0, days: 5 },
+    ],
+  }
+  await render('/experts', '/experts', <ExpertProfileDrawer profile={profile} wid="ws" canInquire ownProfile={false} onClose={() => {}} />)
+  await click('의뢰 범위·비용')
+  const choices = [...host.querySelectorAll<HTMLInputElement>('article input[type=checkbox]')]
+  expect(choices).toHaveLength(2)
+  for (const choice of choices) await act(async () => choice.click())
+  const summary = host.querySelector('[aria-live="polite"]')
+  expect(summary?.textContent).toContain(taxLabel + tax)
+  await click('선택한 업무로 의뢰 작성')
+  await click('예상 합계를 예산에 넣기')
+  expect(host.querySelector<HTMLInputElement>('input[name="budget"]')?.value).toBe(total)
+  await change('input[name="title"]', '신규 작업')
+  await change('textarea[name="purpose"]', '브랜드 소개')
+  await change('textarea[name="scope"]', '인쇄판도 부탁드려요.')
+  await change('textarea[name="deliverables"]', '이미지와 영상')
+  await click('의뢰 초안 저장')
+  expect(writes('/workspaces/ws/inquiries')).toHaveLength(1)
+  const body = JSON.parse(String(writes('/workspaces/ws/inquiries')[0]?.[1]?.body))
+  expect(body.scope).toContain('로고 디자인 · 영상 편집')
+  expect(body.scope).toContain('인쇄판도 부탁드려요.')
+  expect(body.scope).toContain(taxLabel)
+  expect(body.budget).toBe(total)
+  expect(body.send).toBe(false)
+  expect(body).not.toHaveProperty('service_items')
+})
+
+it('업무별 정보가 없는 전문가에게 기존 단독 의뢰를 저장한다', async () => {
+  respond((url) => url.pathname.endsWith('/inquiries') ? json(inquiry) : json({}))
+  const profile = {
+    ...expert, vat: 'excluded', scope: '로고 1종', price: null, exclusions: '',
+    available_from: null, revisions: null, days: null, originals: '', rights: '',
+  }
+  await render('/experts', '/experts', <ExpertProfileDrawer
+    profile={profile} wid="ws" canInquire ownProfile={false} startInInquiry onClose={() => {}} />)
+  expect(button('공개 업무에서 선택')).toBeUndefined()
+  await change('input[name="title"]', '로고 요청')
+  await change('textarea[name="purpose"]', '행사 안내')
+  await change('textarea[name="scope"]', '로고 1종')
+  await change('textarea[name="deliverables"]', 'PNG 한 장')
+  await click('의뢰 초안 저장')
+  const body = JSON.parse(String(writes('/workspaces/ws/inquiries')[0]?.[1]?.body))
+  expect(body.scope).toBe('로고 1종')
+  expect(body.budget).toBeNull()
+})
+
+it('결제 체험은 월·연 플랜만 기억하고 계정과 작업 공간을 바꿔도 섞이지 않는다', async () => {
+  respond((url) => {
+    if (url.pathname.endsWith('/workspaces')) return json([workspace, { ...workspace, id: 'other' }])
+    if (url.pathname.endsWith('/me/plan-usage')) {
+      if (url.searchParams.get('workspace') === 'forbidden') return failure(404)
+      return json(url.searchParams.has('workspace') ? { projects: 3, seats: 2 } : { projects: 1, used: 0, limit: 1024 })
+    }
+    if (url.pathname.endsWith('/ai/credits')) return json({ balance: 17 })
+    return failure(404)
+  })
+  async function openPage(path: string, account = user as User) {
+    await act(async () => root.render(null))
+    await render(path, '*', <Routes>
+      <Route element={<AppLayout user={account} />}>
+        <Route path="/plans" element={<PlansPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+      </Route>
+    </Routes>)
+  }
+  async function choosePlan(name: string) {
+    const card = [...host.querySelectorAll('article')].find((element) => element.querySelector('h3')?.textContent === name)
+    expect(card).toBeTruthy()
+    expect(card?.textContent).toContain(name === 'Pro' ? '199,000원 / 년' : '49,900원 / 월')
+    const select = card?.querySelector('button')
+    expect(select?.disabled).toBe(false)
+    await act(async () => select?.click())
+  }
+
+  await openPage('/plans?view=compare')
+  await vi.waitFor(() => expect(button('연 결제 · 2개월 할인')).toBeTruthy())
+  await click('연 결제 · 2개월 할인')
+  await choosePlan('Pro')
+  await click('실패 체험')
+  expect(host.querySelector('.fh-profile-card')?.textContent).not.toContain('Pro 체험 중')
+  await click('결제수단 변경 후 재시도 체험')
+  await click('체험에 적용')
+  expect(host.querySelector('.fh-profile-card')?.textContent).toContain('Pro 체험 중')
+  expect(host.querySelector('.fh-mobile-avatar-btn')?.getAttribute('aria-label')).toContain('Pro 체험 중')
+
+  await openPage('/plans?workspace=ws&view=compare')
+  await vi.waitFor(() => expect(button('월 결제')).toBeTruthy())
+  expect(host.querySelector('.fh-profile-card')?.textContent).not.toContain('Pro 체험 중')
+  await choosePlan('Business')
+  await click('체험에 적용')
+  await vi.waitFor(() => expect(host.querySelector('.fh-profile-card')?.textContent).toContain('Business 체험 중'))
+  await openPage('/plans?workspace=other')
+  await vi.waitFor(() => expect(host.querySelector('main')?.textContent).toContain('Client Free 체험'))
+  expect(host.querySelector('.fh-profile-card')?.textContent).not.toContain('Business 체험 중')
+  await openPage('/plans?workspace=forbidden')
+  await vi.waitFor(() => expect(host.querySelector('main [role="alert"]')?.textContent).toContain('작업 공간 소유자만'))
+  expect(host.querySelector('main')?.textContent).not.toContain('Business 체험 중')
+
+  await openPage('/settings')
+  expect(host.querySelector('main')?.textContent).toContain('Pro 체험 중')
+  await openPage('/plans')
+  await vi.waitFor(() => expect(host.querySelector('main')?.textContent).toContain('199,000원 / 년'))
+  await openPage('/plans', { ...user, id: 'another-user' } as User)
+  await vi.waitFor(() => expect(host.querySelector('main')?.textContent).toContain('Free 체험'))
+  expect(host.querySelector('.fh-profile-card')?.textContent).not.toContain('Pro 체험 중')
+  expect(fetchMock.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
 })
 
 it('S6-07 외부 작업은 제한을 확인하고 목록에 넣은 뒤 편집할 수 있다', async () => {

@@ -20,8 +20,8 @@ function makeQc() {
 
 const SAMPLE_USER: User = {
   id: 'u-1',
-  email: 'taehee@example.com',
-  name: '김태희',
+  email: 'sample.user@example.invalid',
+  name: '홍길동',
   job_type: 'video',
   preferred_mode: 'freelancer',
   default_llm_mode: 'ask',
@@ -32,18 +32,18 @@ const SAMPLE_USER: User = {
   local_llm_api_base: null,
   has_local_llm_api_key: false,
   llm_models: [],
-  issuer_name: '김태희',
-  issuer_display_name: '태희 스튜디오',
-  issuer_contact: 'billing@studio.kr',
-  issuer_email: 'billing@studio.kr',
-  issuer_phone: '010-1234-5678',
-  bank_name: '토스뱅크',
-  bank_account: '1000-1234-5678',
-  bank_account_holder: '김태희',
-  profile_urls: ['https://youtube.com/@taehee'],
+  issuer_name: '홍길동',
+  issuer_display_name: '테스트 스튜디오',
+  issuer_contact: '',
+  issuer_email: 'billing@studio.example.invalid',
+  issuer_phone: '',
+  bank_name: '테스트은행',
+  bank_account: '',
+  bank_account_holder: '홍길동',
+  profile_urls: ['https://example.invalid/@sample-user'],
   has_resident_number: true,
-  resident_first_six: '950412',
-  resident_seventh: '2',
+  resident_first_six: '000000',
+  resident_seventh: '0',
   email_verified: true,
   email_verified_at: '2026-12-01T00:00:00Z',
 }
@@ -90,9 +90,9 @@ describe('직군별 프로젝트 · 설정 · 통합 지급 예정일 UI', () =>
 
   it('SettingsPage는 프로필 URL, 예금주·분리 연락처, 마스킹된 주민등록번호와 전체 보기 버튼을 렌더링한다', () => {
     const qc = makeQc()
-    const html = renderToStaticMarkup(
+    const renderSettings = (hash: string) => renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/settings']}>
+        <MemoryRouter initialEntries={[`/settings${hash}`]}>
           <Routes>
             <Route element={<Outlet context={SAMPLE_USER} />}>
               <Route path="/settings" element={<SettingsPage />} />
@@ -101,14 +101,27 @@ describe('직군별 프로젝트 · 설정 · 통합 지급 예정일 UI', () =>
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    expect(html).toContain('프로필 URL 1')
-    expect(html).toContain('https://youtube.com/@taehee')
-    expect(html).toContain('발행자 이메일')
-    expect(html).toContain('발행자 전화번호')
-    expect(html).toContain('예금주')
-    expect(html).toContain('주민등록번호 (암호화 보관 · 선택)')
-    expect(html).toContain('950412 - 2******')
-    expect(html).toContain('전체 보기')
+    const profile = renderSettings('#profile')
+    expect(profile).toContain('프로필 URL 1')
+    expect(profile).toContain('https://example.invalid/@sample-user')
+    expect(profile).toContain('이메일 인증')
+    expect(profile).toContain('사진 선택')
+    expect(profile).toContain('사진 삭제')
+    expect(profile).toContain('/api/v1/users/me/avatar')
+    expect(profile).toContain('Free 체험')
+    expect(profile).toContain('href="/plans"')
+    expect(profile).not.toContain('발행자 이메일')
+
+    const issuer = renderSettings('#issuer')
+    expect(issuer).toContain('발행자 이메일')
+    expect(issuer).toContain('발행자 전화번호')
+    expect(issuer).toContain('예금주')
+    expect(issuer).toContain('주민등록번호 (암호화 보관 · 선택)')
+    expect(issuer).toContain('000000 - 0******')
+    expect(issuer).toContain('전체 보기')
+    expect(issuer).not.toContain('이메일 인증')
+    expect(renderSettings('#ai')).toContain('href="/plans?view=credits"')
+    expect(renderSettings('#security')).not.toContain('이메일 인증')
   })
 
   it('SettlementPage는 전체 직군 통합 계약 대금 지급 예정일 카드를 표시한다', () => {

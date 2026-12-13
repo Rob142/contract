@@ -1,0 +1,100 @@
+.plans .settings-tabs,
+.plan-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.plans .settings-tabs a[aria-current="page"] {
+  background: var(--cb-well);
+  color: var(--cb-text);
+}
+.plans-note {
+  padding: 16px;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface-2);
+  border-radius: 12px;
+  margin: 14px 0;
+  line-height: 1.65;
+}
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px;
+}
+.plan-grid > * {
+  min-width: 0;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.plan-grid > [data-selected="true"],
+.plans .plan-row [aria-pressed="true"] {
+  border-color: var(--cb-line-2);
+  background: var(--cb-well);
+}
+.plan-grid strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-grid article button {
+  margin-top: auto;
+}
+.plan-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  line-height: 1.6;
+  background: var(--cb-surface);
+}
+.plan-content :is(h3, p) {
+  margin: 0;
+}
+.plan-content label {
+  display: block;
+}
+.plan-content input,
+.plan-content select {
+  max-width: 100%;
+}
+.plan-content progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--cb-text);
+}
+.plan-scroll {
+  overflow: auto;
+}
+.plan-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.plan-scroll :is(th, td) {
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--cb-line);
+  overflow-wrap: anywhere;
+}
+.plan-scroll td {
+  white-space: nowrap;
+}
+.plan-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--cb-surface);
+}
+.plans img {
+  max-height: 90px;
+  object-fit: contain;
+}
+@media (max-width: 620px) {
+  .plans .settings-tabs {
+    position: static;
+  }
+  .plans .dialog-foot {
+    flex-wrap: wrap;
+  }
+}

@@ -65,6 +65,30 @@ def test_draft_board_and_choice(client: TestClient) -> None:
     assert board["choice"]["attachment_id"] is None
 
 
+def test_delete_draft_with_pins_is_blocked(client: TestClient) -> None:
+    p, token = _shared(client)
+    draft = _upload(client, p["id"], "메인 시안.png")
+    visitor = anon(client)
+    visitor.post(
+        pub(token, f"/drafts/{draft['id']}/pins"),
+        json={"pins": [{"x": 10, "y": 10, "body": "로고"}]},
+    )
+    pin_id = client.get(f"{API}/projects/{p['id']}/drafts").json()["drafts"][0]["pins"][0]["id"]
+
+    blocked = client.delete(f"{API}/attachments/{draft['id']}")
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "attachment_pinned"
+    assert "핀" in blocked.json()["error"]["message"]
+
+    # 반영 완료한 핀도 고객 기록이라 삭제를 막고, 시안과 핀은 그대로 남는다
+    assert client.patch(f"{API}/pins/{pin_id}", json={"resolved": True}).status_code == 200
+    assert client.delete(f"{API}/attachments/{draft['id']}").status_code == 409
+    board = client.get(f"{API}/projects/{p['id']}/drafts").json()
+    assert board["drafts"][0]["id"] == draft["id"]
+    assert [(g["id"], g["body"]) for g in board["drafts"][0]["pins"]] == [(pin_id, "로고")]
+    assert board["drafts"][0]["pins"][0]["resolved_at"] is not None
+
+
 def test_choose_rejects_non_draft_and_foreign(client: TestClient) -> None:
     p, token = _shared(client)
     final = _upload(client, p["id"], "최종.png", kind="deliverable")

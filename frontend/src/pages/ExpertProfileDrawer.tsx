@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ExternalLink, ZoomIn } from 'lucide-react'
 
@@ -8,7 +8,8 @@ import { confirmDiscard, Dialog } from '../components/Dialog'
 import { ImageLightbox, isImagePath, type LightboxImage } from '../components/ImageLightbox'
 import { Button, buttonVariants } from '../components/ui/button'
 import { Card } from '../components/ui/card'
-import { formatExpertPrice, formatFullDate } from '../lib/format'
+import { formatExpertPrice, formatFullDate, formatWon } from '../lib/format'
+import { estimateServices } from '../lib/serviceEstimate'
 
 const VAT: Record<string, string> = {
   excluded: '부가세 별도',
@@ -44,8 +45,27 @@ export function ExpertProfileDrawer({
   const [send, setSend] = useState(false)
   const [result, setResult] = useState<'draft' | 'sent' | null>(null)
   const [gallery, setGallery] = useState<{ images: LightboxImage[]; initialIndex: number } | null>(null)
+  const [selectedNames, setSelectedNames] = useState<string[]>([])
+  const [budget, setBudget] = useState('')
+  const inquirySection = useRef<HTMLElement>(null)
+  const scopeSection = useRef<HTMLElement>(null)
+  const serviceItems = profile.service_items ?? []
+  const selectedServices = serviceItems.filter((item) => selectedNames.includes(item.name))
+  const estimate = estimateServices(selectedServices, profile.vat)
+  const estimateTotal = estimate ? formatWon(estimate.total.toString()) : null
+  const completeEstimate = estimate?.unpriced === 0 && profile.price_type === 'fixed'
   const canStartInquiry = canInquire && !ownProfile
   const showInquiry = canStartInquiry && section === 'inquiry'
+
+  function moveTo(next: 'scope' | 'inquiry') {
+    setSection(next)
+    requestAnimationFrame(() => (next === 'scope' ? scopeSection : inquirySection).current?.focus())
+  }
+
+  function toggleService(name: string, checked: boolean) {
+    setSelectedNames((names) => checked ? [...names, name] : names.filter((value) => value !== name))
+    setHasEdits(true)
+  }
 
   function close() {
     if (confirmDiscard(hasEdits)) onClose()
@@ -61,11 +81,20 @@ export function ExpertProfileDrawer({
 
   async function saveInquiry(data: FormData) {
     const sendNow = data.has('send')
+    const additionalScope = str(data, 'scope')
+    const selectedScope = selectedServices.length ? [
+      `선택한 업무: ${selectedServices.map((service) => service.name).join(' · ')}`,
+      estimateTotal && !estimate?.unpriced && `예상 합계: ${estimateTotal} (${VAT[profile.vat]}, 최종 견적은 협의)`,
+    ].filter(Boolean).join('\n') : ''
+    const scope = [selectedScope, additionalScope].filter(Boolean).join('\n\n')
+    if (!scope || [...scope].length > 3000) {
+      throw new Error('선택한 업무와 추가 요청을 합쳐 3,000자 이내로 작성해 주세요.')
+    }
     const created = await cs<Inquiry>('POST', `/workspaces/${wid}/inquiries`, {
       freelancer_id: profile.id,
       title: str(data, 'title'),
       purpose: str(data, 'purpose'),
-      scope: str(data, 'scope'),
+      scope,
       deliverables: str(data, 'deliverables'),
       budget: str(data, 'budget') || null,
       due_date: str(data, 'due_date') || null,
@@ -87,14 +116,38 @@ export function ExpertProfileDrawer({
 
   const inquiryLabel = send ? '의뢰 보내기' : '의뢰 초안 저장'
   const terms = [
-    ['예상 비용', [formatExpertPrice(profile), VAT[profile.vat]].filter(Boolean).join(' · ')],
-    ['기간·수정', `${profile.days == null ? '기간 협의' : `약 ${profile.days}일`}${profile.revisions == null ? '' : ` · 포함 수정 ${profile.revisions}회`}`],
+    ...(serviceItems.length
+      ? [['부가세', VAT[profile.vat] ?? '별도 확인']]
+      : [
+        ['예상 비용', [formatExpertPrice(profile), VAT[profile.vat]].filter(Boolean).join(' · ')],
+        ['기간·수정', `${profile.days == null ? '기간 협의' : `약 ${profile.days}일`}${profile.revisions == null ? '' : ` · 포함 수정 ${profile.revisions}회`}`],
+        ['제공 범위', profile.scope],
+      ]),
     ['작업 가능일', profile.available_from ? formatFullDate(profile.available_from) : '일정 협의'],
-    ['제공 범위', profile.scope],
     ['별도 협의', profile.exclusions || '별도 확인'],
     ['원본 파일', profile.originals],
     ['사용 권한', profile.rights],
   ]
+  const estimateSummary = selectedServices.length > 0 && (
+    <div aria-live="polite" className="grid gap-2 rounded-xl bg-[var(--cb-well)] p-4 text-sm">
+      <p className="font-semibold">{selectedServices.length}개 업무 선택</p>
+      {estimate ? (
+        <>
+          <dl className="grid gap-1.5 tabular-nums">
+            <div className="flex justify-between gap-2"><dt>공급가액</dt><dd>{formatWon(estimate.net.toString())}</dd></div>
+            <div className="flex justify-between gap-2"><dt>{VAT[profile.vat]}</dt><dd>{formatWon(estimate.tax.toString())}</dd></div>
+            <div className="flex justify-between gap-2 border-t border-[var(--cb-line)] pt-2 font-bold">
+              <dt>{estimate.unpriced ? '가격이 있는 업무의 예상 합계' : profile.price_type === 'from' ? '예상 시작 금액' : '예상 합계'}</dt>
+              <dd>{estimateTotal}</dd>
+            </div>
+          </dl>
+          <p className="text-xs text-[var(--cb-muted)]">
+            {estimate.unpriced ? `가격 협의가 필요한 업무 ${estimate.unpriced}개가 있어요.` : '최종 견적은 전문가와 협의해요.'}
+          </p>
+        </>
+      ) : <p className="text-[var(--cb-muted)]">예상 금액은 전문가와 협의해 주세요.</p>}
+    </div>
+  )
 
   return (
     <Dialog open onClose={close} title={profile.name} variant="drawer">
@@ -177,8 +230,26 @@ export function ExpertProfileDrawer({
         )}
 
         {section === 'scope' && (
-          <section className="grid gap-2">
+          <section ref={scopeSection} tabIndex={-1} aria-label="의뢰 범위와 비용" className="grid gap-2">
             <h3 className="text-lg font-bold">의뢰 범위·비용</h3>
+            {serviceItems.map((item, index) => (
+              <article key={`${item.name}-${index}`} className="min-w-0 rounded-xl border border-[var(--cb-line)] p-4">
+                {canStartInquiry && !result ? (
+                  <label className="flex cursor-pointer items-start gap-2 font-semibold">
+                    <input type="checkbox" className="mt-1 accent-[var(--cb-text)]" checked={selectedNames.includes(item.name)}
+                      onChange={(event) => toggleService(item.name, event.target.checked)} />
+                    <span className="[overflow-wrap:anywhere]">{item.name}</span>
+                  </label>
+                ) : <h4 className="font-semibold [overflow-wrap:anywhere]">{item.name}</h4>}
+                <p className="mt-2 whitespace-pre-wrap text-sm">{item.scope}</p>
+                <p className="mt-2 text-sm text-[var(--cb-muted)]">
+                  {item.price == null ? '가격 협의' : `${formatWon(item.price)}${profile.price_type === 'from' ? '부터' : ''}`}
+                  {item.revisions == null ? '' : ` · 수정 ${item.revisions}회`}
+                  {item.days == null ? '' : ` · 약 ${item.days}일`}
+                </p>
+              </article>
+            ))}
+            {estimateSummary}
             <dl className="divide-y divide-[var(--cb-line)]">
               {terms.map(([label, value]) => (
                 <div key={label} className="grid grid-cols-[5.25rem_minmax(0,1fr)] gap-2 py-3 text-sm">
@@ -190,7 +261,18 @@ export function ExpertProfileDrawer({
           </section>
         )}
 
-        <section hidden={!showInquiry}>
+        <section ref={inquirySection} tabIndex={-1} aria-label="의뢰 작성" hidden={!showInquiry}>
+          {showInquiry && serviceItems.length > 0 && !result && (
+            <div className="mb-4 grid justify-items-start gap-2">
+              {selectedServices.length > 0 && (
+                <div className="grid w-full gap-2">
+                  <p className="text-sm [overflow-wrap:anywhere]">{selectedServices.map((service) => service.name).join(' · ')}</p>
+                  {estimateSummary}
+                </div>
+              )}
+              <Button size="sm" onClick={() => moveTo('scope')}>{selectedServices.length ? '선택한 업무 변경' : '공개 업무에서 선택'}</Button>
+            </div>
+          )}
           {canStartInquiry && wid && (
             <div onChangeCapture={() => { if (!result) setHasEdits(true) }}>
               <ActionForm title="이 전문가에게 의뢰하기" onSubmit={saveInquiry}
@@ -199,9 +281,18 @@ export function ExpertProfileDrawer({
                 <fieldset className="grid gap-3" disabled={result !== null}>
                   <Input label="프로젝트 이름" name="title" required />
                   <Area label="목적·사용처" name="purpose" required />
-                  <Area label="필요한 업무와 수량" name="scope" required />
+                  <Area label={selectedServices.length ? '업무에 추가할 요청' : '필요한 업무와 수량'} name="scope" required={!selectedServices.length} />
                   <Area label="받을 결과물·파일·사용 범위" name="deliverables" required />
-                  <Input label="예산 상한 (원)" name="budget" type="number" min="0" />
+                  <label className="cs-field">
+                    <span>예산 상한 (원)</span>
+                    <input className="input" name="budget" type="number" min="0" value={budget} onChange={(event) => setBudget(event.target.value)} />
+                  </label>
+                  {estimate && completeEstimate && estimate.total <= 99999999999999n && (
+                    <Button size="sm" className="justify-self-start" onClick={() => {
+                      setBudget(estimate.total.toString())
+                      setHasEdits(true)
+                    }}>예상 합계를 예산에 넣기</Button>
+                  )}
                   <Input label="희망 납품일" name="due_date" type="date" />
                   <Area label="참고 자료·아직 정하지 못한 사항" name="references" />
                   <ReferenceFilesInput />
@@ -246,8 +337,8 @@ export function ExpertProfileDrawer({
         </section>
 
         {canStartInquiry && !showInquiry && (
-          <Button variant="primary" className="justify-self-start" onClick={() => setSection('inquiry')}>
-            {result ? '작성한 의뢰 보기' : '이 전문가에게 의뢰 작성'}
+          <Button variant="primary" className="justify-self-start" onClick={() => moveTo('inquiry')}>
+            {result ? '작성한 의뢰 보기' : selectedServices.length ? '선택한 업무로 의뢰 작성' : '이 전문가에게 의뢰 작성'}
           </Button>
         )}
         {ownProfile && (

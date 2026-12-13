@@ -54,6 +54,14 @@ export type Work = {
   feedback_consent: boolean
   verified?: boolean
 }
+export type ProfileService = {
+  name: string
+  scope: string
+  price: string | null
+  revisions: number | null
+  days: number | null
+}
+
 export type Profile = {
   id: string
   name: string
@@ -63,6 +71,7 @@ export type Profile = {
   bio: string
   job_type: string
   services: string[]
+  service_items?: ProfileService[] | null
   scope: string
   price: string | null
   price_type: string

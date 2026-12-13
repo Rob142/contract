@@ -17,7 +17,7 @@ import {
   Settings,
   Users,
 } from 'lucide-react'
-import { motion } from 'motion/react'
+import { motion, useReducedMotion } from 'motion/react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 
 import { useLogout, useUpdateMe, type User } from '../api/auth'
@@ -28,7 +28,8 @@ import { Badge } from '@/components/ui/badge'
 import { CB_EXPO } from '@/components/ui/corbel-charts'
 import { CustomSelect } from '@/components/ui/custom-select'
 import { normalizeActionText, summarizeNotifications, type InboxRow } from '../lib/actionSummary'
-import { avatarInitial } from '../lib/format'
+import { useDemoPlan } from '../lib/demoPlan'
+import { ProfileAvatar } from './ProfileAvatar'
 import { cn } from '@/lib/utils'
 import { clearTabContext, getTabWorkspace, setTabWorkspace } from '../lib/workspaceContext'
 import { AiManagerWidget } from './AiManagerWidget'
@@ -292,24 +293,29 @@ function NotificationBell({
   )
 }
 
+type ProfilePlans = { to: string; label?: string }
+
 function ProfileMenu({
   menu,
   logout,
   onLogout,
+  plans,
   mobile = false,
 }: {
   menu: ReturnType<typeof useShellMenu>
   logout: ReturnType<typeof useLogout>
   onLogout: () => void
+  plans: ProfilePlans
   mobile?: boolean
 }) {
+  const reduceMotion = useReducedMotion()
   if (!menu.open) return null
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6, scale: 0.97 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 6, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.16, ease: CB_EXPO }}
+      transition={{ duration: reduceMotion ? 0 : 0.16, ease: CB_EXPO }}
       className={cn(
         'fh-profile-popover rounded-[20px] border border-[var(--cb-line)] bg-[var(--cb-float)] p-1.5 shadow-[var(--cb-shadow-pop)]',
         mobile && 'fh-mobile-profile-popover',
@@ -325,6 +331,15 @@ function ProfileMenu({
         <MailCheck size={15} strokeWidth={2} aria-hidden="true" />
         <span>이메일 인증 확인</span>
       </Link>
+      {plans.label && (
+        <Link to={plans.to} role="menuitem" tabIndex={-1} className="fh-pop-item" onClick={menu.close}>
+          <Receipt size={15} strokeWidth={2} aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="block">요금제 및 사용량</span>
+            <small className="block text-[var(--cb-muted)]">{plans.label}</small>
+          </span>
+        </Link>
+      )}
       <div className="my-1 h-px bg-[var(--cb-line)]" role="separator" />
       {logout.isError && (
         <p className="px-2.5 pt-1 text-xs text-[var(--cb-down)]" role="alert">로그아웃하지 못했어요.</p>
@@ -362,7 +377,7 @@ function useProfileLogout() {
   return { logout, handleLogout }
 }
 
-function SidebarProfileCard({ user, collapsed }: { user: User; collapsed: boolean }) {
+function SidebarProfileCard({ user, collapsed, plans }: { user: User; collapsed: boolean; plans: ProfilePlans }) {
   const menu = useShellMenu()
   const { logout, handleLogout } = useProfileLogout()
 
@@ -371,26 +386,29 @@ function SidebarProfileCard({ user, collapsed }: { user: User; collapsed: boolea
       <button
         type="button"
         className="fh-profile-card flex w-full items-center gap-2.5 rounded-2xl px-2.5 py-2 text-left"
-        aria-label={`${user.name} 프로필 및 설정 메뉴`}
-        title={collapsed ? `${user.name} · 내 정보와 설정` : undefined}
+        aria-label={`${user.name} 프로필 및 설정 메뉴${plans.label ? ` · ${plans.label}` : ''}`}
+        title={collapsed ? [user.name, plans.label, '내 정보와 설정'].filter(Boolean).join(' · ') : undefined}
         {...menu.triggerProps}
       >
-        <span className="avatar fh-profile-avatar grid h-9 w-9 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]">
-          {avatarInitial(user.name)}
-        </span>
+        <ProfileAvatar name={user.name} userId={user.id} className="fh-profile-avatar grid h-9 w-9 flex-none place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]" />
         <span className="fh-profile-meta min-w-0 flex-1">
-          <strong className="block truncate text-[13px] font-semibold text-[var(--cb-text)]">{user.name}</strong>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+            <strong className="block min-w-0 truncate text-[13px] font-semibold text-[var(--cb-text)]">{user.name}</strong>
+            {plans.label && (
+              <span className="w-fit rounded-full bg-[var(--cb-well)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--cb-muted)]">{plans.label}</span>
+            )}
+          </span>
           <small className="block truncate text-[11.5px] text-[var(--cb-faint)]">{user.email}</small>
         </span>
         <ChevronUp size={15} strokeWidth={2} className="fh-profile-chev text-[var(--cb-faint)]" aria-hidden="true" />
       </button>
 
-      <ProfileMenu menu={menu} logout={logout} onLogout={handleLogout} />
+      <ProfileMenu menu={menu} logout={logout} onLogout={handleLogout} plans={plans} />
     </div>
   )
 }
 
-function MobileUserMenu({ user }: { user: User }) {
+function MobileUserMenu({ user, plans }: { user: User; plans: ProfilePlans }) {
   const menu = useShellMenu()
   const { logout, handleLogout } = useProfileLogout()
 
@@ -399,14 +417,12 @@ function MobileUserMenu({ user }: { user: User }) {
       <button
         type="button"
         className="fh-mobile-avatar-btn grid h-9 w-9 place-items-center rounded-full"
-        aria-label={`${user.name} 프로필 및 설정`}
+        aria-label={`${user.name} 프로필 및 설정${plans.label ? ` · ${plans.label}` : ''}`}
         {...menu.triggerProps}
       >
-        <span className="avatar grid h-8 w-8 place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]">
-          {avatarInitial(user.name)}
-        </span>
+        <ProfileAvatar name={user.name} userId={user.id} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--cb-pill)] text-xs font-bold text-[var(--cb-on-pill)]" />
       </button>
-      <ProfileMenu menu={menu} logout={logout} onLogout={handleLogout} mobile />
+      <ProfileMenu menu={menu} logout={logout} onLogout={handleLogout} plans={plans} mobile />
     </div>
   )
 }
@@ -500,12 +516,20 @@ export function AppLayout({ user }: { user: User }) {
 
   const workspaces = useCS<Workspace[]>('/workspaces', Boolean(user.id))
   const wsList = workspaces.data ?? []
-  const clientMode = location.pathname.startsWith('/client/') || location.pathname === '/client'
-  const notif = useShellNotifications(user.id, clientMode ? 'client' : 'freelancer')
   const search = new URLSearchParams(location.search)
   const urlWid = search.get('workspace') ?? ''
+  const clientMode = location.pathname.startsWith('/client/') || location.pathname === '/client'
+    || (location.pathname === '/plans' && Boolean(urlWid))
+  const notif = useShellNotifications(user.id, clientMode ? 'client' : 'freelancer')
   const tabWorkspace = getTabWorkspace(user.id)
   const activeWorkspaceId = urlWid || tabWorkspace || wsList[0]?.id || ''
+  const planWorkspaceId = clientMode ? activeWorkspaceId : ''
+  const canViewPlan = !planWorkspaceId || wsList.some((workspace) => workspace.id === planWorkspaceId && workspace.role === 'owner')
+  const demo = useDemoPlan(user.id, planWorkspaceId)
+  const plans: ProfilePlans = {
+    to: canViewPlan && planWorkspaceId ? `/plans?workspace=${encodeURIComponent(planWorkspaceId)}` : '/plans',
+    label: canViewPlan ? demo.label : undefined,
+  }
   const clientTarget = activeWorkspaceId
     ? `/client/experts?workspace=${encodeURIComponent(activeWorkspaceId)}`
     : '/client'
@@ -772,7 +796,7 @@ export function AppLayout({ user }: { user: User }) {
         </nav>
 
         <div className="fh-sidebar-foot border-t border-[var(--cb-line)] p-2.5">
-          <SidebarProfileCard user={user} collapsed={sidebarCollapsed} />
+          <SidebarProfileCard user={user} collapsed={sidebarCollapsed} plans={plans} />
         </div>
       </aside>
 
@@ -799,7 +823,7 @@ export function AppLayout({ user }: { user: User }) {
                 {clientMode ? '프리랜서로' : '클라이언트로'}
               </button>
               <NotificationBell data={notif} align="right" />
-              <MobileUserMenu user={user} />
+              <MobileUserMenu user={user} plans={plans} />
             </div>
           </div>
         </header>
