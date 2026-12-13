@@ -126,6 +126,32 @@ function submit(form: HTMLFormElement | null | undefined) {
 function writes(path: string) {
   return fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith(path) && options?.method !== 'GET')
 }
+async function clickLink(label: string) {
+  const scope = host.querySelector('nav[aria-label="구독 설정"]') ?? host
+  const link = [...scope.querySelectorAll('a')].find((item) => item.textContent?.trim() === label)
+  expect(link, label).toBeTruthy()
+  await act(async () => link?.click())
+}
+function planCard(name: string) {
+  return [...host.querySelectorAll('article')].find((item) => item.querySelector('h3')?.textContent === name)
+}
+async function openPlansPage(path: string, account: User = user as User) {
+  await act(async () => root.render(null))
+  await render(path, '*', <Routes>
+    <Route element={<AppLayout user={account} />}>
+      <Route path="/plans" element={<PlansPage />} />
+    </Route>
+  </Routes>)
+}
+function planRadio(label: string) {
+  return [...host.querySelectorAll<HTMLInputElement>('input[type=radio]')].find((input) =>
+    input.getAttribute('aria-label') === label
+    || input.closest('label')?.textContent?.includes(label)
+    || Boolean(input.id && host.querySelector(`label[for="${input.id}"]`)?.textContent?.includes(label)))
+}
+function planText() {
+  return host.querySelector('main')?.textContent ?? ''
+}
 
 it('S6-01/02 같은 시점의 수정 요청은 한 번만 전송하고 뒤에 고친 내용은 유지한다', async () => {
   const pending = deferredResponse()
@@ -537,13 +563,18 @@ it('결제 체험은 월·연 플랜만 기억하고 계정과 작업 공간을 
     const card = [...host.querySelectorAll('article')].find((element) => element.querySelector('h3')?.textContent === name)
     expect(card).toBeTruthy()
     expect(card?.textContent).toContain(name === 'Pro' ? '199,000원 / 년' : '49,900원 / 월')
+    if (name === 'Pro') expect(card?.textContent).toContain('39,800원 절약')
     const select = card?.querySelector('button')
+    expect(select?.textContent?.trim()).toBe(name + '로 변경')
     expect(select?.disabled).toBe(false)
     await act(async () => select?.click())
   }
 
   await openPage('/plans?view=compare')
   await vi.waitFor(() => expect(button('연 결제 · 2개월 할인')).toBeTruthy())
+  expect(planCard('Free')?.textContent).toContain('현재 플랜')
+  expect(planCard('Free')?.querySelector('button')?.textContent?.trim()).toBe('현재 이용 중')
+  expect(planCard('Free')?.querySelector('button')?.disabled).toBe(true)
   await click('연 결제 · 2개월 할인')
   await choosePlan('Pro')
   await click('실패 체험')
@@ -556,6 +587,8 @@ it('결제 체험은 월·연 플랜만 기억하고 계정과 작업 공간을 
   await openPage('/plans?workspace=ws&view=compare')
   await vi.waitFor(() => expect(button('월 결제')).toBeTruthy())
   expect(host.querySelector('.fh-profile-card')?.textContent).not.toContain('Pro 체험 중')
+  expect(planCard('Client Free')?.textContent).toContain('현재 플랜')
+  expect(planCard('Client Free')?.querySelector('button')?.textContent?.trim()).toBe('현재 이용 중')
   await choosePlan('Business')
   await click('체험에 적용')
   await vi.waitFor(() => expect(host.querySelector('.fh-profile-card')?.textContent).toContain('Business 체험 중'))
@@ -570,10 +603,171 @@ it('결제 체험은 월·연 플랜만 기억하고 계정과 작업 공간을 
   expect(host.querySelector('main')?.textContent).toContain('Pro 체험 중')
   await openPage('/plans')
   await vi.waitFor(() => expect(host.querySelector('main')?.textContent).toContain('199,000원 / 년'))
+  expect(host.querySelector('main')?.textContent).toContain('내 멤버십')
+  expect(host.querySelector('main')?.textContent).toContain('체험 제공 조건')
   await openPage('/plans', { ...user, id: 'another-user' } as User)
   await vi.waitFor(() => expect(host.querySelector('main')?.textContent).toContain('Free 체험'))
   expect(host.querySelector('.fh-profile-card')?.textContent).not.toContain('Pro 체험 중')
   expect(fetchMock.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+})
+
+it('요금제 화면은 실제 사용량과 체험 혜택·가상 충전을 섞지 않는다', async () => {
+  const key = 'fh-demo-plan-v1:' + JSON.stringify([user.id, ''])
+  localStorage.setItem(key, JSON.stringify({ plan: 'Starter', period: 'month' }))
+  respond((url) => {
+    if (url.pathname.endsWith('/users/me/plan-usage')) {
+      return json({ projects: 3, used: 999 * 1024, limit: 500 * 1024 * 1024, files: [] })
+    }
+    if (url.pathname.endsWith('/ai/credits')) return json({ balance: 17 })
+    if (url.pathname.endsWith('/workspaces')) return json([workspace])
+    return failure(404)
+  })
+  await openPlansPage('/plans')
+  await vi.waitFor(() => expect(planText()).toContain('실제 사용량'))
+  expect(planText()).toMatch(/진행 프로젝트[\s\S]{0,12}3/)
+  expect(planText()).toMatch(/저장 공간[\s\S]{0,20}999 ?KB/)
+  expect(planText()).toMatch(/500(\.0)? ?MB/)
+  expect(planText()).toContain('개인 AI 잔액')
+  expect(host.querySelector('[aria-label="저장 공간 자세히"]')).toBeTruthy()
+  expect(host.querySelector('[aria-label="개인 AI 잔액 자세히"]')).toBeTruthy()
+  await vi.waitFor(() => expect(planText()).toMatch(/17개/))
+  expect(planText()).toContain('체험 제공 조건')
+  expect(planText()).toContain('20개')
+  expect(planText()).toContain('30GB')
+  expect(planText()).toContain('200개')
+  expect(planText()).toContain('한도 안내 체험')
+
+  await change('#plan-scenario', 'projects')
+  expect(planText()).toMatch(/진행 21개 \/ 체험 한도 20개/)
+  expect(planText()).toMatch(/진행 프로젝트[\s\S]{0,12}3/)
+
+  await clickLink('AI 크레딧')
+  await vi.waitFor(() => expect(planText()).toMatch(/실제 개인 잔액[\s\S]{0,12}17개/))
+  expect(planText()).toMatch(/체험 제공량[\s\S]{0,12}200개/)
+  expect(planText()).toMatch(/가상 충전량[\s\S]{0,12}0개/)
+  expect(fetchMock.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+})
+
+it('연 결제는 확인 전에는 저장하지 않고 적용과 취소 뒤에도 주기를 지킨다', async () => {
+  respond((url) => {
+    if (url.pathname.endsWith('/users/me/plan-usage')) {
+      return json({ projects: 1, used: 0, limit: 500 * 1024 * 1024, files: [] })
+    }
+    if (url.pathname.endsWith('/ai/credits')) return json({ balance: 17 })
+    if (url.pathname.endsWith('/workspaces')) return json([workspace])
+    return failure(404)
+  })
+  const key = 'fh-demo-plan-v1:' + JSON.stringify([user.id, ''])
+  await openPlansPage('/plans?view=compare')
+  await vi.waitFor(() => expect(button('연 결제 · 2개월 할인')).toBeTruthy())
+  expect(planCard('Starter')?.textContent).toContain('9,900원')
+  await click('연 결제 · 2개월 할인')
+  expect(button('연 결제 · 2개월 할인')?.getAttribute('aria-pressed')).toBe('true')
+  expect(planCard('Starter')?.textContent).toContain('99,000원')
+  expect(planCard('Starter')?.textContent).toContain('년')
+  expect(localStorage.getItem(key)).toBeNull()
+
+  await click('Starter로 변경')
+  let dialog = host.querySelector('dialog[open]')
+  expect(dialog?.textContent).toContain('Starter')
+  expect(dialog?.textContent).toContain('연 결제')
+  expect(dialog?.textContent).toContain('99,000원')
+  await click('취소')
+  expect(host.querySelector('dialog[open]')).toBeNull()
+  expect(localStorage.getItem(key)).toBeNull()
+  expect(planCard('Starter')?.textContent).toContain('99,000원')
+
+  await click('Starter로 변경')
+  await click('체험에 적용')
+  expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toEqual({ plan: 'Starter', period: 'year' })
+  await vi.waitFor(() => expect(host.querySelector('.fh-profile-card')?.textContent).toContain('Starter 체험 중'))
+  expect(planText()).toContain('Starter')
+  expect(planText()).toContain('99,000원')
+
+  await clickLink('요금제 비교')
+  await vi.waitFor(() => expect(button('현재 이용 중')).toBeTruthy())
+  expect(button('현재 이용 중')?.disabled).toBe(true)
+  await click('월 결제')
+  await click('월 결제로 변경')
+  dialog = host.querySelector('dialog[open]')
+  expect(dialog?.textContent).toContain('Starter')
+  expect(dialog?.textContent).toContain('월 결제')
+  expect(dialog?.textContent).toContain('9,900원')
+  await click('취소')
+  expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toEqual({ plan: 'Starter', period: 'year' })
+  expect(fetchMock.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+})
+
+it('충전 실패 뒤 다시 시도하면 가상 충전량만 늘고 실제 잔액은 그대로다', async () => {
+  respond((url) => {
+    if (url.pathname.endsWith('/users/me/plan-usage')) {
+      return json({ projects: 1, used: 0, limit: 500 * 1024 * 1024, files: [] })
+    }
+    if (url.pathname.endsWith('/ai/credits')) return json({ balance: 17 })
+    if (url.pathname.endsWith('/workspaces')) return json([workspace])
+    return failure(404)
+  })
+  await openPlansPage('/plans?view=credits')
+  await vi.waitFor(() => expect(planText()).toContain('실제 개인 잔액'))
+  await vi.waitFor(() => expect(planText()).toMatch(/실제 개인 잔액[\s\S]{0,12}17개/))
+  expect(planText()).toMatch(/가상 충전량[\s\S]{0,12}0개/)
+
+  const pack = planRadio('300개 · 8,800원')
+  expect(pack, '300개 충전 선택').toBeTruthy()
+  await act(async () => pack?.click())
+  await click('충전 적용')
+  let dialog = host.querySelector('dialog[open]')
+  expect(dialog?.textContent).toContain('300개')
+  expect(dialog?.textContent).toContain('8,800원')
+  await click('실패 체험')
+  dialog = host.querySelector('dialog[open]')
+  expect(dialog?.textContent).toContain('결제 실패 체험')
+  expect(dialog?.textContent).toMatch(/결제.*(못했어요|되지 않았어요)/)
+  expect(planText()).toMatch(/가상 충전량[\s\S]{0,12}0개/)
+
+  await click('결제수단 변경 후 재시도 체험')
+  await click('체험에 적용')
+  await clickLink('AI 크레딧')
+  await vi.waitFor(() => expect(planText()).toMatch(/가상 충전량[\s\S]{0,12}300개/))
+  expect(planText()).toMatch(/실제 개인 잔액[\s\S]{0,12}17개/)
+
+  await clickLink('결제 내역')
+  await vi.waitFor(() => expect(planText()).toContain('300개'))
+  expect(planText()).toContain('8,800원')
+  expect(fetchMock.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true)
+})
+
+it('개인과 기업 요금제는 서로 다른 탭과 요금제를 쓰고 AI 잔액은 개인 구독에만 보여준다', async () => {
+  const personalKey = 'fh-demo-plan-v1:' + JSON.stringify([user.id, ''])
+  localStorage.setItem(personalKey, JSON.stringify({ plan: 'Pro', period: 'year' }))
+  respond((url) => {
+    if (url.pathname.endsWith('/users/me/plan-usage')) {
+      const wid = url.searchParams.get('workspace') ?? ''
+      return json(wid ? { projects: 2, seats: 3 } : { projects: 1, used: 0, limit: 500 * 1024 * 1024, files: [] })
+    }
+    if (url.pathname.endsWith('/ai/credits')) return json({ balance: 17 })
+    if (url.pathname.endsWith('/workspaces')) return json([workspace])
+    return failure(404)
+  })
+  await openPlansPage('/plans?view=seats')
+  await vi.waitFor(() => expect(planText()).toContain('Pro'))
+  let tabs = [...host.querySelectorAll('nav[aria-label="구독 설정"] a')].map((item) => item.textContent?.trim())
+  expect(tabs).toContain('고객 화면')
+  expect(tabs).not.toContain('팀 좌석')
+  expect(planText()).not.toContain('Client Free')
+  expect(planText()).toContain('개인 AI 잔액')
+  expect(host.querySelector('.fh-profile-card')?.textContent).toContain('Pro 체험 중')
+
+  await openPlansPage('/plans?workspace=ws&view=brand')
+  await vi.waitFor(() => expect(planText()).toContain('Client Free'))
+  tabs = [...host.querySelectorAll('nav[aria-label="구독 설정"] a')].map((item) => item.textContent?.trim())
+  expect(tabs).toContain('팀 좌석')
+  expect(tabs).not.toContain('고객 화면')
+  expect(planText()).not.toContain('Pro')
+  expect(planText()).not.toContain('개인 AI 잔액')
+  expect(planText()).toContain('내부 좌석')
+  await vi.waitFor(() => expect(host.querySelector('.fh-profile-card')?.textContent).toContain('Client Free 체험'))
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/users/me/plan-usage?workspace=ws'))).toBe(true)
 })
 
 it('S6-07 외부 작업은 제한을 확인하고 목록에 넣은 뒤 편집할 수 있다', async () => {
