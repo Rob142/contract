@@ -111,10 +111,12 @@ const REVIEW_FIELD_META: Record<RequiredReviewKey, { targetId: string; label: st
   payment_terms: { targetId: 'review-payment-terms', label: '지급 조건' },
 }
 
-const STAGE_RATIO = /(?:선\s*금|계\s*약\s*금|착\s*수\s*금|중\s*도\s*금|잔\s*금)(?:(?![+−-]\d)[^0-9%\n]){0,20}?([+−-]?)(\d+)(?:\.(\d+))?\s*%/g
+const TAX_RATIO = /(?:부가\s*(?:가치)?\s*세|VAT|원천\s*징수|세금)[^0-9%\n]{0,12}[+−-]?\d+(?:\.\d+)?\s*(?:%|프로|퍼센트)/gi
+const PAYMENT_RATIO = /(?<![\d.])([+−-]?)(\d+)(?:\.(\d+))?\s*(?:%|프로|퍼센트)/g
 
 export function paymentRatioError(text: string): string | undefined {
-  const ratios = text.split(/[,·ㆍ/\n]|그리고/).flatMap((part) => [...part.matchAll(STAGE_RATIO)])
+  const cleaned = text.replace(TAX_RATIO, ' ')
+  const ratios = [...cleaned.matchAll(PAYMENT_RATIO)]
   if (ratios.length === 0) return
   if (ratios.some(([, sign, whole, fraction]) => sign === '-' || sign === '−' || !/[1-9]/.test(whole + (fraction ?? '')))) {
     return '각 지급 비율은 0%보다 커야 해요.'

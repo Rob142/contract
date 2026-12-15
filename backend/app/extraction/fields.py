@@ -95,14 +95,15 @@ PERIOD_END = re.compile(
     _spaced("계약 기간", "용역 기간", "수행 기간") + r"[^\n]{0,40}?" + DATE + r"[^\n]{0,8}?" + DATE
 )
 # 단계 이름과 비율 사이에 다른 말이 끼어도 된다: "선금은 총 계약 금액의 50%인"
+# "계약 금액의 300%" 같은 문장이 "계약금"으로 오인식되지 않도록 뒤에 "액"이 붙는 경우는 제외한다.
 STAGE_RATIO = re.compile(
     "("
-    + _spaced("선금", "계약금", "착수금", "중도금", "잔금")
-    + r")(?:(?![+−-]\d)[^0-9%\n]){0,20}?([+−-]?\d+(?:\.\d+)?)\s*%"
+    + _spaced("선급금", "선금", "계약금", "착수금", "중도금", "잔금")
+    + r")(?!\s*액)(?:(?![+−-]\d)[^0-9%\n]){0,20}?([+−-]?\d+(?:\.\d+)?)\s*%"
 )
 REVISION = re.compile(_spaced("수정") + r"\s*(?:횟수|요청)?[^0-9\n]{0,10}(\d{1,2})\s*회")
 
-STAGE_NAMES = {"계약금": "선금", "착수금": "선금"}
+STAGE_NAMES = {"선급금": "선금", "계약금": "선금", "착수금": "선금"}
 
 
 def _iso(y: str, m: str, d: str) -> str | None:
@@ -116,6 +117,8 @@ def _iso(y: str, m: str, d: str) -> str | None:
 TERM_PARTS = re.compile(r"(?<!\d),|,(?!\d)|[·ㆍ]")
 NUMBERING = re.compile(r"^\s*(?:\(?\d{1,2}[.)]|[①-⑳]|[-•])\s*")
 PAY_CLAUSE = re.compile(r"^\s*(.*?)\s*(?:에|까지)?\s*(?:지급|지불|입금)")
+COLON_CLAUSE = re.compile(r"^\s*\)?\s*[:：]\s*(.+)$")
+TRAILING_AMOUNT_PAREN = re.compile(r"\s*\([^)]*(?:원|₩|￦)[^)]*\)\s*$")
 MAX_REQUIREMENT_CHARS = 30
 FULL_PAYMENT = re.compile(r"^\s*(.*?)\s*전\s*액\s*(?:지\s*급|지\s*불|입\s*금)(?:한다|합니다)?[.!]?\s*$")
 
@@ -126,6 +129,7 @@ def _stage_terms(text: str) -> list[tuple[str, str, Decimal]]:
     "계약 체결 후 선금 50%, 검수 완료 후 잔금 50%를 지급한다." → 요건이 단계 앞에 있다.
     "선금은 총 계약 금액의 50%인 500,000원으로 하며, 계약 체결일로부터 3영업일 이내에 지급한다."
     → 요건이 단계 뒤의 지급 문구에 있다.
+    "선급금 (30%): 계약 체결 후 7일 이내 (금 3,000만 원)" → 콜론 뒤 요건을 가져온다.
     """
     parts = TERM_PARTS.split(text)
     terms: list[tuple[str, str, Decimal]] = []
@@ -134,6 +138,9 @@ def _stage_terms(text: str) -> list[tuple[str, str, Decimal]]:
         for m in STAGE_RATIO.finditer(part):
             requirement = NUMBERING.sub("", part[last : m.start()]).strip(" .:;")
             last = m.end()
+            if not requirement:
+                if colon := COLON_CLAUSE.match(part[m.end() :]):
+                    requirement = TRAILING_AMOUNT_PAREN.sub("", colon.group(1)).strip(" .:;")
             if not requirement:
                 # 같은 줄 뒤쪽의 "… 이내에 지급한다"에서 요건을 가져온다
                 for later in parts[i + 1 :]:
@@ -186,6 +193,8 @@ def find_fields(lines: Sequence[TextLine]) -> list[FieldCandidate]:
         if full_payment is None and FULL_PAYMENT.fullmatch(text):
             full_payment = FieldCandidate("payment_terms", text.strip(), line.key)
         for name, term, ratio in _stage_terms(text):
+            if not (0 < ratio <= 100):
+                continue
             if name not in stages:
                 stages[name] = (term, ratio)
                 stage_block = stage_block or line.key

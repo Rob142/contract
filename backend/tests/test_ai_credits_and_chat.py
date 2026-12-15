@@ -560,6 +560,29 @@ def test_gongja_executes_real_calendar_and_task_actions_and_blocks_hallucination
     assert d3["executed_actions"] == []
     assert "새로고침" not in d3["reply"]
     assert "아직 저장되지 않았어요" in d3["reply"]
+    assert d3["credits_used"] == 0
+
+
+def test_gongja_free_greetings_guides_and_model_company_probes_charge_zero(client, monkeypatch):
+    _uid, pid = _register_and_project(client, "gongja-free@example.com", "김무료")
+    _enable_project_ai(client, pid)
+    called = False
+
+    class GuardProvider(_FakeChatProvider):
+        def generate_json(self, **kwargs):
+            nonlocal called
+            called = True
+            return super().generate_json(**kwargs)
+
+    monkeypatch.setattr(ai_chat, "_resolve_ai_provider", lambda _user: GuardProvider())
+
+    for prompt in ("안녕하세요", "할 수 있는게 뭐야", "크레딧 얼마야?", "너 모델 무슨 회사를 써?"):
+        res = client.post("/api/v1/ai/chat", json={"message": prompt, "project_id": pid})
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["credits_used"] == 0
+        assert data["credits_remaining"] == 30
+    assert called is False
 
 
 

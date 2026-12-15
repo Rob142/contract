@@ -1071,6 +1071,7 @@ def generate_project_draft_from_brief(
             provider = None
 
     if provider is not None:
+        delivered_paid_llm = False
         try:
             result = provider.generate_json(
                 system=GONGJA_DRAFT_PREFIX + (
@@ -1136,9 +1137,11 @@ def generate_project_draft_from_brief(
                 credits_used=credit_cost_for(action) if reservation_id is not None else 0,
                 credits_remaining=draft.credits_remaining, source_filename=filename,
             )
+            delivered_paid_llm = True
         except Exception as exc:
             logger.warning("project draft LLM fallback: user=%s error=%s", user_id, type(exc).__name__)
-            if reservation_id is not None:
+        finally:
+            if not delivered_paid_llm and reservation_id is not None:
                 db.rollback()
                 refund_credits(db, user_id, reservation_id, action_kind=action)
                 db.commit()

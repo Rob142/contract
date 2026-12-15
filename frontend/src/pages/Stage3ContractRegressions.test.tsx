@@ -315,7 +315,14 @@ it('원본 PDF 요청이 실패해도 뷰어에서 같은 원본을 다시 불�
   await render('/pdf', '/pdf', <PdfViewer url={url} page={1} onPageChange={() => {}} />)
   expect(host.textContent).toContain('PDF를 표시할 수 없어요')
   await act(async () => button('다시 불러오기').click())
-  expect(getDocument.mock.calls).toEqual([[{ url, withCredentials: true }], [{ url, withCredentials: true }]])
+  const expectedOptions = {
+    url,
+    withCredentials: true,
+    cMapUrl: '/pdfjs/cmaps/',
+    cMapPacked: true,
+    standardFontDataUrl: '/pdfjs/standard_fonts/',
+  }
+  expect(getDocument.mock.calls).toEqual([[expectedOptions], [expectedOptions]])
   expect(host.textContent).not.toContain('PDF를 표시할 수 없어요')
   expect(field('canvas').getAttribute('aria-label')).toBe('원본 1쪽')
   expect(host.textContent).toContain('1 / 1쪽')

@@ -181,6 +181,44 @@ def test_terms_with_trailing_requirements_become_stages() -> None:
     ]
 
 
+def test_seongeupgeum_and_penalty_clause_extraction() -> None:
+    from app.extraction.fields import TextLine, find_fields
+
+    lines = [
+        TextLine("p1-b024", "선급금 (30%): 계약 체결 후 7일 이내 (금 3,000만 원)"),
+        TextLine("p1-b025", "중도금 (30%): 디자인 시안 확정 및 핵심 API 연동 완료 후 (금 3,000만 원)"),
+        TextLine(
+            "p1-b026",
+            "잔금 (40%): 최종 검수 완료 및 앱스토어·구글플레이 상용 배포 승인 후 14일 이내 (금 4,000만 원)",
+        ),
+        TextLine(
+            "p2-b010",
+            "코드를 타 프로젝트에 재사용할 수 없으며, 이를 위반할 경우 계약 금액의 300%를 위약벌로 배상한다.",
+        ),
+    ]
+    value = next(f.value for f in find_fields(lines) if f.key == "payment_terms")
+    assert "300%" not in value
+    assert "선금 30%" in value
+    assert "중도금 30%" in value
+    assert "잔금 40%" in value
+    terms = parse_payment_terms(value, Decimal(100_000_000))
+    assert [(t.stage, t.label, t.amount) for t in terms] == [
+        ("deposit", "선금 30%", Decimal(30_000_000)),
+        ("interim", "중도금 30%", Decimal(30_000_000)),
+        ("balance", "잔금 40%", Decimal(40_000_000)),
+    ]
+
+
+def test_parse_payment_terms_accepts_freeform_stage_labels() -> None:
+    terms = parse_payment_terms("선급금 30%,중도금40%마지막 착수급 30%", Decimal(100_000_000))
+    assert [(t.stage, t.amount) for t in terms] == [
+        ("deposit", Decimal(30_000_000)),
+        ("interim", Decimal(40_000_000)),
+        ("balance", Decimal(30_000_000)),
+    ]
+    assert sum(t.amount for t in terms) == Decimal(100_000_000)
+
+
 def test_parse_payment_terms_splits_amount_exactly() -> None:
     terms = parse_payment_terms("계약 체결 후 선금 50%, 검수 완료 후 잔금 50%", Decimal(1000000))
     assert [(t.stage, t.label, t.amount, t.requirement) for t in terms] == [

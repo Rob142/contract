@@ -50,6 +50,15 @@ export function AuthLayout() {
           <Link to={loginHref} className="logo auth-mobile-logo">
             Freelance Hub
           </Link>
+          <aside className="auth-eval-notice" role="note" aria-label="관계자 외 이용 제한 안내">
+            <strong className="auth-eval-notice-title">
+              관계자 외 이용 제한 안내 (한양대학교 과제 평가용)
+            </strong>
+            <p className="auth-eval-notice-body">
+              본 사이트는 실제 서비스가 아닌 한양대학교 과제 평가 전용 시연 환경입니다. 관계자 외 무단 접속 및 이용을
+              금하며, 이로 인해 AI API 비용이 발생할 경우 법적 책임을 물을 수 있습니다.
+            </p>
+          </aside>
           <Outlet />
           <p className="auth-privacy">
             일을 맡기거나 받을 때 같은 계정을 사용해요.

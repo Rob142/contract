@@ -1,5 +1,4 @@
 import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -9,7 +8,8 @@ import {
 } from '../lib/pdfLifecycle'
 import { clampPage } from '../lib/pdfPage'
 
-GlobalWorkerOptions.workerSrc = workerUrl
+const PDFJS_ASSET_BASE = '/pdfjs/'
+GlobalWorkerOptions.workerSrc = `${PDFJS_ASSET_BASE}pdf.worker.min.mjs`
 
 export interface Highlight {
   page: number
@@ -47,9 +47,15 @@ export function PdfViewer({ url, page, onPageChange, highlight }: PdfViewerProps
     setAttempt((current) => current + 1)
   }
 
-  // 문서 열기 (같은 출처라 세션 쿠키가 함께 간다)
+  // 문서 열기 (같은 출처라 세션 쿠키가 함께 간다. 한글 CID 폰트를 위해 CMap과 표준 폰트를 같이 지정한다.)
   useEffect(() => {
-    const task = getDocument({ url, withCredentials: true })
+    const task = getDocument({
+      url,
+      withCredentials: true,
+      cMapUrl: `${PDFJS_ASSET_BASE}cmaps/`,
+      cMapPacked: true,
+      standardFontDataUrl: `${PDFJS_ASSET_BASE}standard_fonts/`,
+    })
     return mountPdfDocument(task, {
       onLoad: (loaded) => {
         setErrorUrl((prev) => (prev === url ? null : prev))

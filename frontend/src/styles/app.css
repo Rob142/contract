@@ -435,6 +435,39 @@ select.input {
   max-width: 400px;
 }
 
+.auth-eval-notice {
+  margin: 0 0 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #e6d6c3;
+  background: #fdf9f4;
+  color: #4a3723;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.auth-eval-notice-title {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #7c3f12;
+}
+
+.auth-eval-notice-body {
+  margin: 0;
+}
+
+[data-theme='dark'] .auth-eval-notice {
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+  color: #f3dfc6;
+}
+
+[data-theme='dark'] .auth-eval-notice-title {
+  color: #fbbf24;
+}
+
 .auth-form {
   width: 100%;
   max-width: 400px;

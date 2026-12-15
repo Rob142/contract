@@ -11,14 +11,25 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from app.extraction.fields import FULL_PAYMENT, STAGE_RATIO
 
 STAGE_KIND = {
+    "선급금": "deposit",
     "선금": "deposit",
     "계약금": "deposit",
     "착수금": "deposit",
     "중도금": "interim",
     "잔금": "balance",
 }
-DISPLAY_NAME = {"계약금": "선금", "착수금": "선금"}
+DISPLAY_NAME = {"선급금": "선금", "계약금": "선금", "착수금": "선금"}
 SEPARATORS = re.compile(r"[,·ㆍ/\n]|그리고")
+TAX_RATIO = re.compile(
+    r"(?:부가\s*(?:가치)?\s*세|VAT|원천\s*징수|세금)[^0-9%\n]{0,12}[+−-]?\d+(?:\.\d+)?\s*(?:%|프로|퍼센트)",
+    re.IGNORECASE,
+)
+GENERIC_RATIO = re.compile(r"(?<![\d.])([+−-]?\d+(?:\.\d+)?)\s*(?:%|프로|퍼센트)")
+STAGE_KEYWORD_RE = re.compile(
+    r"(선\s*급\s*금|선\s*금|계\s*약\s*금|착\s*수\s*금|중\s*도\s*금|잔\s*금)(?!\s*액)"
+)
+LEADING_SEP_RE = re.compile(r"^[\s,·ㆍ/+:;()\-•]+|(?:^(?:그리고|및)\s+)")
+TRAILING_SEP_RE = re.compile(r"[\s,·ㆍ/+:;()\-•]+$")
 
 
 @dataclass(frozen=True)
@@ -50,6 +61,57 @@ def _db_ratio(ratio: Decimal) -> Decimal | None:
     return norm if norm > 0 else None
 
 
+def _parse_generic_terms(text: str, total: Decimal) -> list[TermDraft]:
+    """자유 형식 비율 문자열('선급금 30%,중도금40%마지막 착수급 30%' 등)을 단계로 분할한다."""
+    cleaned = TAX_RATIO.sub(" ", text)
+    matches = list(GENERIC_RATIO.finditer(cleaned))
+    if not matches:
+        return []
+    ratios = [Decimal(m.group(1).replace("−", "-")) for m in matches]
+    if any(r <= 0 for r in ratios) or sum(ratios) != 100:
+        return []
+
+    amounts = split_amount(total, ratios)
+    count = len(matches)
+    drafts: list[TermDraft] = []
+    prev_end = 0
+    for idx, (match, ratio, amount) in enumerate(zip(matches, ratios, amounts, strict=True), start=1):
+        raw_prefix = cleaned[prev_end : match.start()]
+        prev_end = match.end()
+        prefix = TRAILING_SEP_RE.sub("", LEADING_SEP_RE.sub("", raw_prefix)).strip()
+        kw = STAGE_KEYWORD_RE.search(prefix)
+        if kw:
+            matched_name = re.sub(r"\s+", "", kw.group(1))
+            stage = STAGE_KIND.get(matched_name, "other")
+            display = DISPLAY_NAME.get(matched_name, matched_name)
+            requirement = TRAILING_SEP_RE.sub("", prefix[: kw.start()]).strip() or None
+        else:
+            if count == 1:
+                stage = "other"
+                display = prefix[:20] if prefix else "일시불"
+            elif idx == 1:
+                stage = "deposit"
+                display = prefix[:20] if prefix else "선금"
+            elif idx == count:
+                stage = "balance"
+                display = prefix[:20] if prefix else "잔금"
+            else:
+                stage = "interim"
+                display = prefix[:20] if prefix else f"{idx}차"
+            requirement = None
+        drafts.append(
+            TermDraft(
+                seq=idx,
+                stage=stage,
+                label=f"{display} {ratio.normalize():f}%",
+                ratio=_db_ratio(ratio),
+                amount=amount,
+                requirement=requirement,
+            )
+        )
+    return drafts
+
+
 def parse_payment_terms(text: str | None, total: Decimal) -> list[TermDraft]:
     if not text:
         return []
@@ -67,7 +129,7 @@ def parse_payment_terms(text: str | None, total: Decimal) -> list[TermDraft]:
 
     ratios = [ratio for _, ratio, _ in found]
     if any(ratio <= 0 for ratio in ratios) or sum(ratios) != 100:
-        return []
+        return _parse_generic_terms(text, total)
     amounts = split_amount(total, ratios)
     return [
         TermDraft(

@@ -59,6 +59,46 @@ _SAFE_HREF = re.compile(
     r"(/[A-Za-z0-9_/?=&%-]*)?(#[A-Za-z0-9_-]+)?$"
 )
 _CONTRACT_LOOKUP = re.compile(r"계약서(?:[\s.!?]*$|[^\n]*?(?:보여|찾아|열어|알려|조회|목록|어디|있어|확인))")
+_SIMPLE_GREETING = re.compile(
+    r"^(?:안녕(?:하세요|하십니까|히)?|하이|헬로|hello|hi|반가워(?:요)?|"
+    r"고마워(?:요)?|감사(?:해|해요|합니다)|수고(?:해|해요|하세요)|"
+    r"네|예|응|ㅇㅇ|ㅋㅋ+|ㅎㅎ+)[!?.~\s]*$",
+    re.I,
+)
+_FREE_GUIDE_QUERY = re.compile(
+    r"^(?:(?:너|당신|공자)(?:는|가)?\s*)?(?:누구(?:야|세요|인가요)?|자기소개(?:해\s*줘)?|"
+    r"(?:할\s*수\s*있는\s*(?:게|것|일)(?:이)?|뭐\s*할\s*수)\s*(?:뭐야|있어|있나요|알려\s*줘)?|"
+    r"(?:기능|사용법|도움말)(?:\s*(?:알려\s*줘|보여\s*줘|뭐야))?|"
+    r"(?:크레딧|잔여\s*크레딧|남은\s*크레딧|요금제?)(?:\s*(?:얼마|몇\s*개|기준|안내|알려|확인|보여).*)?)[!?.?\s]*$",
+    re.I,
+)
+
+
+def _free_local_chat_reply(message: str, remaining_credits: int) -> tuple[str, list[dict[str, str]]] | None:
+    """AI 호출 없이 즉시 답할 수 있는 단순 인사·자기소개·크레딧 안내는 0크레딧으로 처리한다."""
+    trimmed = message.strip()
+    if _SIMPLE_GREETING.fullmatch(trimmed):
+        return (
+            "안녕하세요! 일정 등록, 미수금·마감 확인, 요구서 정리 등 필요한 작업을 말씀해 주세요.",
+            [{"label": "대시보드 보기", "href": "/dashboard"}],
+        )
+    if _FREE_GUIDE_QUERY.fullmatch(trimmed):
+        lower = trimmed.lower()
+        if any(k in lower for k in ("크레딧", "요금")):
+            return (
+                f"현재 남은 AI 크레딧은 {remaining_credits}개예요. "
+                "실제 AI 답변·요구서 추출·계약서 분석을 수행할 때만 차감(질문 1·추출 2·분석 3)되며, "
+                "기본 일정 등록과 조회·안내는 0크레딧 무료예요.",
+                [{"label": "AI 크레딧·내역 보기", "href": "/settings#ai"}],
+            )
+        return (
+            INTRO_REPLY,
+            [
+                {"label": "대시보드 보기", "href": "/dashboard"},
+                {"label": "AI 크레딧 보기", "href": "/settings#ai"},
+            ],
+        )
+    return None
 
 
 def _fmt_won(amount: Decimal | int) -> str:
@@ -784,6 +824,20 @@ def answer_manager_question(
             "executed_actions": [],
         }
 
+    fresh_rem_pre = db.scalar(select(User.ai_credits_balance).where(User.id == user.id))
+    pre_remaining = int(fresh_rem_pre if fresh_rem_pre is not None else user.ai_credits_balance)
+    if (free_reply := _free_local_chat_reply(message, pre_remaining)) is not None:
+        reply_text, reply_links = free_reply
+        return {
+            "reply": reply_text,
+            "mode": "rule_fallback",
+            "model_id": PUBLIC_FALLBACK_LABEL,
+            "credits_used": 0,
+            "credits_remaining": pre_remaining,
+            "links": reply_links,
+            "executed_actions": [],
+        }
+
     selected_project = None
     if project_id is not None:
         selected_project = db.scalar(
@@ -872,6 +926,7 @@ def answer_manager_question(
             "question": message.strip(),
         }
         rejected = False
+        delivered_paid_llm = False
         try:
             res = provider.generate_json(
                 system=GONGJA_CHAT_SYSTEM_PROMPT,
@@ -879,26 +934,31 @@ def answer_manager_question(
                 schema=_chat_json_schema(),
                 max_output_tokens=700,
             )
-            reply = sanitize_model_leak(str(res.data.get("reply") or "").strip())
+            raw_reply = str(res.data.get("reply") or "").strip()
+            reply = sanitize_model_leak(raw_reply)
             if reply:
                 executed_actions: list[dict[str, Any]] = []
                 proposed_action = res.data.get("action")
                 raw_type = proposed_action.get("type") if isinstance(proposed_action, dict) else None
                 proposed_type = str(raw_type or "").strip()
                 done_action = _execute_chat_action(db, user, proposed_action, project_id, message)
+                replaced_by_guard = reply != raw_reply
                 if done_action is not None:
                     executed_actions.append(done_action)
                     if not done_action["created"]:
                         reply = f'{done_action["title"]} 일정은 이미 등록되어 있어요.'
                 elif proposed_type == "create_task" and _requests_action(message, proposed_type):
                     reply = "할 일을 추가할 프로젝트를 확인해 주세요. 아직 저장되지 않았어요."
+                    replaced_by_guard = True
                 elif proposed_type in _WRITE_REQUESTS and not _requests_action(message, proposed_type):
                     reply = "아직 저장되지 않았어요."
+                    replaced_by_guard = True
                 elif proposed_type == "create_calendar_event" or is_hallucinated_action_reply(reply):
                     reply = (
                         "일정이나 할 일을 바로 등록하려면 제목과 날짜(예: 12월 15일 클라이언트 미팅)를 "
                         "함께 알려 주세요. 아직 저장되지 않았어요."
                     )
+                    replaced_by_guard = True
 
                 raw_links = res.data.get("links") or []
                 links: list[dict[str, str]] = []
@@ -920,6 +980,25 @@ def answer_manager_question(
                         )
                         links = [{"label": act_label, "href": act["href"]}, *links][:2]
 
+                if replaced_by_guard:
+                    # 가드레일이 LLM 응답을 정적 안내로 대체한 경우 크레딧을 환불한다.
+                    if reservation_id is not None:
+                        refund_credits(db, user_id, reference_id=reservation_id, action_kind="ai_chat")
+                    db.commit()
+                    delivered_paid_llm = True
+                    fresh = db.scalar(select(User.ai_credits_balance).where(User.id == user_id))
+                    balance_after = int(fresh if fresh is not None else user.ai_credits_balance)
+                    return {
+                        "reply": reply,
+                        "mode": "llm",
+                        "model_id": PUBLIC_MODEL_LABEL,
+                        "credits_used": 0,
+                        "credits_remaining": balance_after,
+                        "links": links,
+                        "executed_actions": executed_actions,
+                    }
+
+                delivered_paid_llm = True
                 fresh = db.scalar(select(User.ai_credits_balance).where(User.id == user_id))
                 balance_after = int(fresh if fresh is not None else user.ai_credits_balance)
                 return {
@@ -936,13 +1015,14 @@ def answer_manager_question(
             logger.warning("ai_chat llm fallback: user=%s error=%s", user_id, type(exc).__name__)
         except Exception as exc:  # pragma: no cover
             logger.warning("ai_chat unexpected fallback: user=%s error=%s", user_id, type(exc).__name__)
-
-        db.rollback()
-        if reservation_id is not None:
-            refund_credits(db, user_id, reference_id=reservation_id, action_kind="ai_chat")
-        if project_id is not None and rejected:
-            release_project_ai_call(db, project_id)
-        db.commit()
+        finally:
+            if not delivered_paid_llm:
+                db.rollback()
+                if reservation_id is not None:
+                    refund_credits(db, user_id, reference_id=reservation_id, action_kind="ai_chat")
+                if project_id is not None and rejected:
+                    release_project_ai_call(db, project_id)
+                db.commit()
 
     reply, links = _rule_based_chat_reply(message, _collect_user_context(db, user, project_id))
     fresh_rem = db.scalar(select(User.ai_credits_balance).where(User.id == user_id))

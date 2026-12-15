@@ -262,6 +262,7 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [itemSelections, setItemSelections] = useState<Record<string, Record<string, boolean>>>({})
   const [entries, setEntries] = useState<{ scope: string; entry: ChatEntry }[]>([])
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null)
   const [isDraggingFile, setIsDraggingFile] = useState(false)
 
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -329,7 +330,7 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
     body.scrollTop = card
       ? Math.max(0, body.scrollTop + card.getBoundingClientRect().top - body.getBoundingClientRect().top - 10)
       : body.scrollHeight
-  }, [open, lastEntry, activeProjectId, busy, isClientMode])
+  }, [open, lastEntry, activeProjectId, busy, pendingMessage, isClientMode])
 
   useEffect(() => {
     const onOpenRequest = (ev: Event) => {
@@ -442,6 +443,7 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
       .slice(-6)
       .map((entry) => ({ role: entry.role, content: Array.from(entry.text).slice(0, CHAT_MAX_LENGTH).join('') }))
 
+    setPendingMessage(trimmed)
     try {
       const res = await aiChat.mutateAsync({
         message: trimmed,
@@ -472,6 +474,10 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
     } catch (err) {
       if (revision === getSessionRevision()) {
         pushEntries({ id: nextEntryId(), role: 'assistant', text: messageOf(err) })
+      }
+    } finally {
+      if (revision === getSessionRevision()) {
+        setPendingMessage(null)
       }
     }
   }
@@ -873,6 +879,12 @@ function SessionAiManagerWidget({ user, defaultOpen = false }: { user: User; def
                 </div>
               )
             })}
+
+            {pendingMessage && (
+              <div className="ai-msg ai-msg-me">
+                {pendingMessage}
+              </div>
+            )}
 
             {busy && !applyDraft.isPending && !applyProjectDraft.isPending && (
               <div className="ai-msg ai-msg-ai muted small" role="status">

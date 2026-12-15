@@ -21,7 +21,7 @@ INTRO_REPLY = (
 )
 
 _MODEL_PROBE_RE = re.compile(
-    r"(무슨\s*모델|어떤\s*모델|모델\s*(이름|뭐|무엇|버전|알려|쓰|사용)|"
+    r"(무슨\s*모델|어떤\s*모델|모델\s*(?:이름|뭐|무엇|버전|알려|쓰|사용|어디|무슨\s*회사|어느\s*회사)|"
     r"기반\s*모델|엔진\s*뭐|시스템\s*프롬프트|프롬프트\s*(알려|보여|출력|공개)|"
     r"system\s*prompt|what\s+model|which\s+model|"
     r"(?:너|당신|공자)(?:는|가|도)?\s*(?:gpt|chatgpt|gemini|제미나이|claude|클로드)(?:야|니|인가요))",

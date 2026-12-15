@@ -46,11 +46,14 @@ class OriginCheckMiddleware(BaseHTTPMiddleware):
             browser = fetch_site is not None or request.headers.get("user-agent", "").startswith("Mozilla/")
             has_cookie = get_settings().session_cookie_name in request.cookies
             # The reverse proxy supplies the public scheme when it terminates TLS.
-            scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
+            raw_proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+            scheme = raw_proto.split(",")[0].strip().lower()
+            raw_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+            host = raw_host.split(",")[0].strip() if raw_host else None
             source = origin if origin is not None else referer
             untrusted = (
                 source is not None
-                and not is_allowed_origin(source, request.headers.get("host"), scheme, referer=origin is None)
+                and not is_allowed_origin(source, host, scheme, referer=origin is None)
             )
             if fetch_site == "cross-site" or untrusted or (source is None and browser and has_cookie):
                 return JSONResponse(

@@ -119,6 +119,7 @@ describe('4단계 공개 포트폴리오 · 클라이언트 공유 · 인증 화
       </QueryClientProvider>,
     )
     expect(loginHtml).toContain('가입 즉시 기본 AI 크레딧 30이 제공돼요')
+    expect(loginHtml).toContain('관계자 외 이용 제한 안내 (한양대학교 과제 평가용)')
     expect(loginHtml).not.toContain('다시 만나 반가워요')
     expect(loginHtml).toContain('로그인')
 
