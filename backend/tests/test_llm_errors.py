@@ -9,10 +9,13 @@ from fastapi.testclient import TestClient
 from litellm import exceptions as E
 
 from app.analysis.llm import (
+    FallbackLlmProvider,
     LiteLlmProvider,
     LlmOutputError,
+    LlmResult,
     LlmTransientError,
     LlmUnavailableError,
+    get_provider,
 )
 from tests.conftest import register
 
@@ -191,3 +194,83 @@ def test_f05_allows_expected_local_and_commercial_urls(client: TestClient) -> No
         },
     )
     assert ok_comm.status_code == 201
+
+
+def test_commercial_provider_falls_back_to_gemini_on_primary_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("FH_LLM_COMMERCIAL_PROVIDER", "gemini")
+    monkeypatch.setenv("FH_AI_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("FH_AI_API_KEY", "sk-primary-test")
+    monkeypatch.setenv("FH_GEMINI_API_KEY", "gm-fallback-test")
+    monkeypatch.setenv("FH_GEMINI_MODEL", "gemini-2.5-flash")
+    get_settings.cache_clear()
+    try:
+        prov = get_provider("commercial")
+        assert isinstance(prov, FallbackLlmProvider)
+        assert prov.provider == "openai"
+
+        # Primary(OpenAI)가 한도 초과로 실패하면 Gemini 예비 모델로 자동 전환된다
+        def fail_primary(*_a: Any, **_kw: Any) -> LlmResult:
+            raise LlmTransientError("rate limited", "llm_rate_limited")
+
+        def ok_gemini(*_a: Any, **_kw: Any) -> LlmResult:
+            return LlmResult(
+                data={"status": "from_gemini"},
+                model_id="gemini-2.5-flash",
+                input_tokens=5,
+                output_tokens=3,
+            )
+
+        monkeypatch.setattr(prov._primary, "generate_json", fail_primary)
+        monkeypatch.setattr(prov._fallback, "generate_json", ok_gemini)
+
+        res = prov.generate_json("sys", "ping", SCHEMA, max_output_tokens=64)
+        assert res.data == {"status": "from_gemini"}
+        assert res.model_id == "gemini-2.5-flash"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_ai_chat_deducts_free_credits_when_falling_back_to_gemini(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+
+    register(client)
+    before = client.get(f"{API}/ai/credits").json()["balance"]
+    assert before == 30
+
+    monkeypatch.setenv("FH_LLM_COMMERCIAL_PROVIDER", "gemini")
+    monkeypatch.setenv("FH_AI_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("FH_AI_API_KEY", "sk-primary-test")
+    monkeypatch.setenv("FH_GEMINI_API_KEY", "gm-fallback-test")
+    monkeypatch.setenv("FH_GEMINI_MODEL", "gemini-2.5-flash")
+    get_settings.cache_clear()
+    try:
+        # OpenAI 호출은 인증 실패(만료)를 던지고, Gemini 예비 모델이 정상 응답한다
+        auth_err = E.AuthenticationError(message="expired", llm_provider="openai", model="gpt-4o-mini")
+        script(monkeypatch, [auth_err])
+        monkeypatch.setattr(
+            "app.analysis.llm.GeminiProvider.generate_json",
+            lambda _self, _s, _u, _sc, _m: LlmResult(
+                data={"reply": "제미나이 예비 연결로 정상 답변드려요.", "links": []},
+                model_id="gemini-2.5-flash",
+                input_tokens=10,
+                output_tokens=12,
+            ),
+        )
+        res = client.post(f"{API}/ai/chat", json={"message": "오늘 진행 중인 프로젝트 요약해 줘"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["mode"] == "llm"
+        assert body["credits_used"] == 1
+        assert body["credits_remaining"] == before - 1
+        assert "제미나이 예비 연결" in body["reply"]
+
+        after = client.get(f"{API}/ai/credits").json()["balance"]
+        assert after == before - 1
+    finally:
+        get_settings.cache_clear()

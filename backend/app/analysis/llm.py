@@ -286,6 +286,36 @@ class GeminiProvider:
         )
 
 
+class FallbackLlmProvider:
+    """기본 상용 모델이 인증·한도·장애로 실패하면 예비 모델(예: Gemini)로 자동 전환한다."""
+
+    mode: Mode = "commercial"
+
+    def __init__(self, primary: LlmProvider, fallback: LlmProvider) -> None:
+        self._primary = primary
+        self._fallback = fallback
+        self.provider = primary.provider
+        self.model_id = primary.model_id
+        self.api_base = getattr(primary, "api_base", None)
+
+    def generate_json(
+        self, system: str, user: str, schema: dict[str, Any], max_output_tokens: int
+    ) -> LlmResult:
+        try:
+            return self._primary.generate_json(system, user, schema, max_output_tokens)
+        except (LlmUnavailableError, LlmTransientError) as exc:
+            logger.warning(
+                "primary llm failed (provider=%s model=%s code=%s); "
+                "switching to fallback (provider=%s model=%s)",
+                self._primary.provider,
+                self._primary.model_id,
+                getattr(exc, "code", type(exc).__name__),
+                self._fallback.provider,
+                self._fallback.model_id,
+            )
+            return self._fallback.generate_json(system, user, schema, max_output_tokens)
+
+
 def parse_json_object(text: str) -> dict[str, Any]:
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     try:
@@ -577,7 +607,7 @@ def get_provider(mode: Mode, user: Any | None = None) -> LlmProvider:
         if not srv_key:
             raise LlmUnavailableError("llm_not_configured", "the commercial AI API key is not set")
         norm_model, prov = _normalize_commercial_model(srv_model or s.gemini_model, srv_base)
-        return LiteLlmProvider(
+        primary: LlmProvider = LiteLlmProvider(
             model_id=norm_model,
             api_key=srv_key,
             api_base=srv_base,
@@ -585,4 +615,12 @@ def get_provider(mode: Mode, user: Any | None = None) -> LlmProvider:
             provider_name=prov,
             mode="commercial",
         )
+        # 기본 상용 AI(예: OpenAI)가 만료·한도 초과 등으로 실패할 때 GEMINI_API_KEY가 있으면 자동 전환한다.
+        gemini_fallback_key = _clean(s.gemini_api_key)
+        if prov != "gemini" and gemini_fallback_key:
+            fallback: LlmProvider = GeminiProvider(
+                gemini_fallback_key, _clean(s.gemini_model) or "gemini-2.5-flash", s.llm_timeout_seconds
+            )
+            return FallbackLlmProvider(primary, fallback)
+        return primary
     raise LlmUnavailableError("llm_not_configured", f"unknown provider {srv_prov}")
